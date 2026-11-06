@@ -54,6 +54,13 @@ const TYPE_LABELS: Record<string, string> = {
 
 const PROPERTY_TYPES = ['HOME', 'ROOM', 'UNIQUE', 'COMMERCIAL', 'PG', 'HOTEL', 'COLIVING', 'HOSTEL_DORM'];
 
+const HOME_TYPES = [
+  { key: 'HOME', label: 'Homes', icon: '🏡' }, { key: 'ROOM', label: 'Rooms', icon: '🛏️' },
+  { key: 'HOTEL', label: 'Hotels', icon: '🏨' }, { key: 'PG', label: 'PG', icon: '🛌' },
+  { key: 'COLIVING', label: 'Co-living', icon: '👥' }, { key: 'HOSTEL_DORM', label: 'Hostels', icon: '🎒' },
+  { key: 'UNIQUE', label: 'Unique Stays', icon: '✨' }, { key: 'COMMERCIAL', label: 'Commercial', icon: '🏢' },
+];
+
 const SORT_OPTIONS = [
   { value: '', label: 'Relevance' },
   { value: 'price_asc', label: 'Price: Low → High' },
@@ -70,6 +77,8 @@ export default function ExploreScreen() {
   const [totalHits, setTotalHits] = useState(0);
   const [loading, setLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [trending, setTrending] = useState<Listing[]>([]);
+  const [trendingLoading, setTrendingLoading] = useState(true);
   const [searched, setSearched] = useState(false);
 
   // Experiences near you
@@ -141,6 +150,13 @@ export default function ExploreScreen() {
   ].filter(Boolean).length;
 
   useEffect(() => {
+    api.search({ size: '6' })
+      .then((r: any) => setTrending(r.listings ?? r.content ?? []))
+      .catch(() => setTrending([]))
+      .finally(() => setTrendingLoading(false));
+  }, []);
+
+  useEffect(() => {
     (async () => {
       try {
         const result = await api.getExperiences();
@@ -156,7 +172,7 @@ export default function ExploreScreen() {
   const doSearch = useCallback(async (overrides?: {
     type?: string; sort?: string; instant?: boolean; rating?: boolean; pMin?: string; pMax?: string;
   }) => {
-    if (!query.trim()) return;
+    if (!query.trim() && !(overrides?.type)) return;
     setLoading(true);
     setSearchError(null);
     const fType = overrides?.type ?? filterType;
@@ -167,7 +183,8 @@ export default function ExploreScreen() {
     const fMaxPrice = overrides?.pMax ?? maxPrice;
 
     try {
-      const params: Record<string, string> = { city: query.trim(), size: '20' };
+      const params: Record<string, string> = { size: '20' };
+      if (query.trim()) params.city = query.trim();
       if (fType) params.type = fType;
       if (fSort) params.sort = fSort;
       if (fInstant) params.instantBook = 'true';
@@ -177,7 +194,7 @@ export default function ExploreScreen() {
       const result = await api.search(params);
       setListings(result.listings ?? result.content ?? []);
       setTotalHits(result.totalHits ?? result.listings?.length ?? 0);
-      setSearchedCity(query.trim());
+      setSearchedCity(query.trim() || (fType ? (TYPE_LABELS[fType] ?? fType) : 'India'));
     } catch (e: any) {
       setListings([]);
       setTotalHits(0);
@@ -330,6 +347,18 @@ export default function ExploreScreen() {
         </TouchableOpacity>
       </View>
 
+      {/* Property type chips (same as web hero) */}
+      <View style={styles.typeStrip}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}>
+          {HOME_TYPES.map((t2) => (
+            <TouchableOpacity key={t2.key} style={styles.typePill}
+              onPress={() => { setFilterType(t2.key); doSearch({ type: t2.key }); }}>
+              <Text style={styles.typePillText}>{t2.icon} {t2.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      </View>
+
       {/* Filter chip bar — only shown after first search */}
       {searched && (
         <View style={styles.filterBar}>
@@ -425,10 +454,21 @@ export default function ExploreScreen() {
         <ActivityIndicator color="#f97316" style={{ marginTop: 40 }} size="large" />
       ) : (
         <FlatList
-          data={listings}
+          data={searched ? listings : trending}
           keyExtractor={(item) => item.id}
           renderItem={renderItem}
-          contentContainerStyle={listings.length === 0 ? styles.emptyContainer : styles.list}
+          contentContainerStyle={(searched ? listings : trending).length === 0 ? styles.emptyContainer : styles.list}
+          ListHeaderComponent={!searched ? (
+            <View>
+              <View style={styles.zeroBanner}>
+                <Text style={styles.zeroBannerTitle}>0% Zero Commission Platform</Text>
+                <Text style={styles.zeroBannerSub}>Hosts keep 100% of earnings. Verified listings across 50+ Indian cities.</Text>
+                <Text style={styles.zeroBannerStats}>10K+ Listings   ·   4.8 Avg Rating   ·   50+ Cities</Text>
+              </View>
+              <Text style={styles.trendingTitle}>Trending properties</Text>
+              {trendingLoading && <ActivityIndicator color="#003B95" style={{ marginVertical: 20 }} />}
+            </View>
+          ) : null}
           ListEmptyComponent={
             searched ? (
               <View style={styles.empty}>
@@ -445,6 +485,24 @@ export default function ExploreScreen() {
             )
           }
           ListFooterComponent={
+            <View>
+            {!searched && (
+              <View style={styles.hostSection}>
+                <Text style={styles.hostKicker}>FOR HOSTS</Text>
+                <Text style={styles.hostTitle}>Why hosts choose BhramanKaro</Text>
+                {[
+                  ['💰', '0% commission', 'Keep 100% of every booking. Pay a flat monthly subscription — ₹999/month.'],
+                  ['🤖', 'AI autopilot', 'Smart pricing, guest messaging, calendar optimization — AI runs your listing while you sleep.'],
+                  ['🛡️', 'Verified & insured', 'Every listing is verified by our team. Zero deposit micro-insurance protects every booking.'],
+                ].map(([ic, ti, de]) => (
+                  <View key={ti} style={styles.hostCard}>
+                    <Text style={{ fontSize: 28 }}>{ic}</Text>
+                    <Text style={styles.hostCardTitle}>{ti}</Text>
+                    <Text style={styles.hostCardDesc}>{de}</Text>
+                  </View>
+                ))}
+              </View>
+            )}
             <View style={styles.experiencesSection}>
               <View style={styles.experiencesHeader}>
                 <Text style={styles.experiencesTitle}>Experiences near you</Text>
@@ -476,6 +534,7 @@ export default function ExploreScreen() {
               ) : (
                 <Text style={styles.expEmptyText}>No experiences available yet.</Text>
               )}
+            </View>
             </View>
           }
         />
@@ -557,6 +616,20 @@ const styles = StyleSheet.create({
   container:          { flex: 1, backgroundColor: '#f9fafb' },
   hero:               { backgroundColor: '#003B95', paddingHorizontal: 16, paddingTop: 20, paddingBottom: 18 },
   heroTitle:          { color: '#fff', fontSize: 26, fontWeight: '700', letterSpacing: -0.4 },
+  typeStrip:          { backgroundColor: '#003B95', paddingBottom: 14 },
+  typePill:           { backgroundColor: 'rgba(255,255,255,0.92)', borderRadius: 100, paddingHorizontal: 12, paddingVertical: 7 },
+  typePillText:       { color: '#003B95', fontSize: 13, fontWeight: '600' },
+  zeroBanner:         { backgroundColor: '#f97316', padding: 16 },
+  zeroBannerTitle:    { color: '#fff', fontWeight: '800', fontSize: 15 },
+  zeroBannerSub:      { color: 'rgba(255,255,255,0.85)', fontSize: 12, marginTop: 2 },
+  zeroBannerStats:    { color: '#fff', fontWeight: '700', fontSize: 12, marginTop: 8 },
+  trendingTitle:      { fontSize: 20, fontWeight: '700', color: '#111827', paddingHorizontal: 16, paddingTop: 18, paddingBottom: 8 },
+  hostSection:        { backgroundColor: '#f8fafc', paddingHorizontal: 16, paddingVertical: 24 },
+  hostKicker:         { color: '#f97316', fontSize: 12, fontWeight: '700', letterSpacing: 0.5, textAlign: 'center' },
+  hostTitle:          { fontSize: 22, fontWeight: '800', color: '#0f172a', textAlign: 'center', marginTop: 4, marginBottom: 14 },
+  hostCard:           { backgroundColor: '#fff', borderRadius: 16, borderWidth: 1, borderColor: '#e2e8f0', padding: 18, marginBottom: 12 },
+  hostCardTitle:      { fontSize: 16, fontWeight: '700', color: '#0f172a', marginTop: 8 },
+  hostCardDesc:       { fontSize: 13, color: '#475569', marginTop: 4, lineHeight: 19 },
   heroSubtitle:       { color: 'rgba(255,255,255,0.8)', fontSize: 14, marginTop: 4 },
   searchRow:          { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16, backgroundColor: '#003B95', zIndex: 20 },
   input:              { flex: 1, borderWidth: 2, borderColor: '#FEBB02', borderRadius: 10, paddingHorizontal: 14, paddingVertical: 14, fontSize: 16, color: '#111827', backgroundColor: '#fff' },
