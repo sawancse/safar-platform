@@ -558,13 +558,13 @@ const styles = StyleSheet.create({
   hero:               { backgroundColor: '#003B95', paddingHorizontal: 16, paddingTop: 20, paddingBottom: 18 },
   heroTitle:          { color: '#fff', fontSize: 26, fontWeight: '700', letterSpacing: -0.4 },
   heroSubtitle:       { color: 'rgba(255,255,255,0.8)', fontSize: 14, marginTop: 4 },
-  searchRow:          { flexDirection: 'row', gap: 8, padding: 16, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
-  input:              { flex: 1, borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, backgroundColor: '#fff' },
-  searchBtn:          { backgroundColor: '#f97316', borderRadius: 12, paddingHorizontal: 16, justifyContent: 'center' },
-  searchBtnText:      { color: '#fff', fontWeight: '600', fontSize: 14 },
+  searchRow:          { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16, backgroundColor: '#003B95', zIndex: 20 },
+  input:              { flex: 1, borderWidth: 2, borderColor: '#FEBB02', borderRadius: 10, paddingHorizontal: 14, paddingVertical: 14, fontSize: 16, color: '#111827', backgroundColor: '#fff' },
+  searchBtn:          { backgroundColor: '#006CE4', borderRadius: 10, paddingHorizontal: 20, justifyContent: 'center', borderWidth: 2, borderColor: '#fff' },
+  searchBtnText:      { color: '#fff', fontWeight: '700', fontSize: 15 },
 
   // Autocomplete suggestions
-  suggestionsBox:     { position: 'absolute', top: 48, left: 0, right: 0, backgroundColor: '#fff', borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 12, zIndex: 100, elevation: 10, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.15, shadowRadius: 8, maxHeight: 240, overflow: 'hidden' },
+  suggestionsBox:     { position: 'absolute', top: 56, left: 0, right: 0, backgroundColor: '#fff', borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 12, zIndex: 100, elevation: 10, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.15, shadowRadius: 8, maxHeight: 240, overflow: 'hidden' },
   suggestionsLabel:   { fontSize: 10, fontWeight: '700', color: '#9ca3af', letterSpacing: 0.5, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 4 },
   suggestionItem:     { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
   suggestionIcon:     { fontSize: 18, width: 28, textAlign: 'center' },
