@@ -101,7 +101,7 @@ public class DigioAgreementProvider implements EsignProvider, EStampProvider {
                 String identifier = s.email() != null && !s.email().isBlank() ? s.email() : s.phone();
                 // Digio Gateway signing URL (confirm exact format for your account):
                 String url = gatewayUrl + "/#/gateway/login/" + documentId + "/" + identifier;
-                links.add(new EsignModels.SignerLink(s.partyRef(), url));
+                links.add(new EsignModels.SignerLink(s.partyRef(), url, identifier, s.name()));
             }
             log.info("[DIGIO] eSign envelope {} created ({} signers)", documentId, links.size());
             return new EsignModels.EsignEnvelope(documentId, status, links);
@@ -138,10 +138,28 @@ public class DigioAgreementProvider implements EsignProvider, EStampProvider {
 
     @Override
     public boolean verifyWebhook(String payload, String signature) {
-        // Digio doesn't HMAC-sign webhooks by default; gate on a shared secret token
-        // (configured in the Digio dashboard webhook URL / header). If unset, accept.
-        if (webhookSecret.isBlank()) return true;
-        return webhookSecret.equals(signature);
+        // Fail closed: without a configured group secret we cannot authenticate the caller.
+        if (webhookSecret.isBlank() || signature == null || signature.isBlank() || payload == null) return false;
+        try {
+            // ASSUMPTION (verify against sandbox): Digio signs the raw body with the Webhook Group
+            // secret using HMAC-SHA256, sent in X-Digio-Signature (hex or base64). Also accept the
+            // plain shared-secret value so a header-token setup keeps working.
+            javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+            mac.init(new javax.crypto.spec.SecretKeySpec(webhookSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            byte[] digest = mac.doFinal(payload.getBytes(StandardCharsets.UTF_8));
+            String sig = signature.trim();
+            if (sig.regionMatches(true, 0, "sha256=", 0, 7)) sig = sig.substring(7);
+            String hex = java.util.HexFormat.of().formatHex(digest);
+            String b64 = Base64.getEncoder().encodeToString(digest);
+            return constEq(hex, sig.toLowerCase()) || constEq(b64, sig) || constEq(webhookSecret, signature.trim());
+        } catch (Exception e) {
+            log.warn("[DIGIO] webhook verification error: {}", e.getMessage());
+            return false;
+        }
+    }
+
+    private static boolean constEq(String a, String b) {
+        return java.security.MessageDigest.isEqual(a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8));
     }
 
     @Override

@@ -32,7 +32,8 @@ public class SandboxAgreementProvider implements EsignProvider, EStampProvider {
         String documentId = "SBX-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase();
         List<EsignModels.SignerLink> links = req.signers().stream()
                 .map(s -> new EsignModels.SignerLink(s.partyRef(),
-                        baseUrl + "/api/v1/agreements/esign/sandbox-sign?doc=" + documentId + "&party=" + s.partyRef()))
+                        baseUrl + "/api/v1/agreements/esign/sandbox-sign?doc=" + documentId + "&party=" + s.partyRef(),
+                        s.email() != null && !s.email().isBlank() ? s.email() : s.phone(), s.name()))
                 .collect(Collectors.toList());
         log.info("[SANDBOX eSign] envelope {} created for agreement {} with {} signer(s)",
                 documentId, req.agreementId(), links.size());

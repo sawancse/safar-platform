@@ -15,7 +15,8 @@ public final class EsignModels {
     public record EsignCreateRequest(UUID agreementId, String documentName, byte[] pdf,
                                      List<EsignSigner> signers, String reason) {}
 
-    public record SignerLink(String partyRef, String signingUrl) {}
+    /** identifier = email/phone the provider knows the signer by (needed by Digio's JS SDK); name for UI labels. */
+    public record SignerLink(String partyRef, String signingUrl, String identifier, String name) {}
 
     /** Envelope created at the provider — carries per-signer Aadhaar signing links. */
     public record EsignEnvelope(String documentId, String status, List<SignerLink> signerLinks) {}
