@@ -44,6 +44,16 @@ type KycDocRow = {
   uploadedAt: string;
 };
 
+type ItemRow = {
+  id: string;
+  title: string;
+  heroPhotoUrl?: string;
+  photos?: string[] | null;
+  descriptionMd?: string;
+  basePricePaise?: number;
+  status?: string;
+};
+
 const STATUS_TABS = [
   { key: 'PENDING_REVIEW',  label: 'Pending Review',  color: 'orange' },
   { key: 'PENDING_CHANGES', label: 'Pending Changes', color: 'magenta' },
@@ -82,6 +92,7 @@ export default function ServiceListingsPage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [active, setActive] = useState<ListingRow | null>(null);
   const [activeKyc, setActiveKyc] = useState<KycDocRow[]>([]);
+  const [activeItems, setActiveItems] = useState<ItemRow[]>([]);
 
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
@@ -130,12 +141,14 @@ export default function ServiceListingsPage() {
     setActive(row);
     setDrawerOpen(true);
     setActiveKyc([]);
-    try {
-      const docs = await adminApi.listServiceListingKyc(row.id, token);
-      setActiveKyc(docs || []);
-    } catch {
-      // Non-fatal — show drawer anyway
-    }
+    setActiveItems([]);
+    const [docs, items] = await Promise.allSettled([
+      adminApi.listServiceListingKyc(row.id, token),
+      adminApi.listServiceListingItems(row.id, token),
+    ]);
+    // Non-fatal — show drawer anyway
+    if (docs.status === 'fulfilled') setActiveKyc(docs.value || []);
+    if (items.status === 'fulfilled') setActiveItems(items.value || []);
   }
 
   async function approve(row: ListingRow) {
@@ -356,6 +369,42 @@ export default function ServiceListingsPage() {
                 </div>
               );
             })()}
+
+            <Title level={5}>Items ({activeItems.length})</Title>
+            {activeItems.length === 0 ? (
+              <Empty description="No items added" image={Empty.PRESENTED_IMAGE_SIMPLE} style={{ marginBottom: 24 }} />
+            ) : (
+              <div style={{ marginBottom: 24 }}>
+                {activeItems.map(item => {
+                  const pics = [item.heroPhotoUrl, ...(item.photos ?? [])].filter((u): u is string => !!u);
+                  return (
+                    <div key={item.id} style={{ padding: 12, border: '1px solid #f0f0f0', borderRadius: 12, marginBottom: 12 }}>
+                      <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+                        <Text strong>{item.title}</Text>
+                        <Space size={4}>
+                          {item.basePricePaise != null && <Tag color="purple">₹{(item.basePricePaise / 100).toLocaleString('en-IN')}</Tag>}
+                          {item.status && <Tag>{item.status}</Tag>}
+                        </Space>
+                      </Space>
+                      {item.descriptionMd && (
+                        <Paragraph type="secondary" style={{ fontSize: 12, margin: '4px 0 8px', whiteSpace: 'pre-wrap' }}>{item.descriptionMd}</Paragraph>
+                      )}
+                      {pics.length === 0 ? (
+                        <Text type="secondary" style={{ fontSize: 12 }}>No photos</Text>
+                      ) : (
+                        <Image.PreviewGroup>
+                          <Space wrap>
+                            {pics.map(src => (
+                              <Image key={src} src={src} width={120} height={90} style={{ objectFit: 'cover', borderRadius: 8 }} />
+                            ))}
+                          </Space>
+                        </Image.PreviewGroup>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             <Title level={5}>KYC documents</Title>
             {activeKyc.length === 0 ? (

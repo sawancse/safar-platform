@@ -53,9 +53,9 @@ public class ServiceItemService {
         ServiceItem item = ServiceItem.builder()
                 .serviceListingId(listing.getId())
                 .title(req.title())
-                .heroPhotoUrl(req.heroPhotoUrl())
+                .heroPhotoUrl(blankToNull(req.heroPhotoUrl()))
                 .photos(req.photos())
-                .descriptionMd(req.descriptionMd())
+                .descriptionMd(blankToNull(req.descriptionMd()))
                 .basePricePaise(req.basePricePaise())
                 .optionsJson(toJson(req.options()))
                 .occasionTags(req.occasionTags())
@@ -84,9 +84,10 @@ public class ServiceItemService {
             throw new IllegalArgumentException("basePricePaise must be non-negative");
 
         if (req.title() != null) item.setTitle(req.title());
-        if (req.heroPhotoUrl() != null) item.setHeroPhotoUrl(req.heroPhotoUrl());
+        // null = unchanged; blank string = clear (e.g. vendor removed the photo)
+        if (req.heroPhotoUrl() != null) item.setHeroPhotoUrl(blankToNull(req.heroPhotoUrl()));
         if (req.photos() != null) item.setPhotos(req.photos());
-        if (req.descriptionMd() != null) item.setDescriptionMd(req.descriptionMd());
+        if (req.descriptionMd() != null) item.setDescriptionMd(blankToNull(req.descriptionMd()));
         if (req.basePricePaise() != null) item.setBasePricePaise(req.basePricePaise());
         if (req.options() != null) item.setOptionsJson(toJson(req.options()));
         if (req.occasionTags() != null) item.setOccasionTags(req.occasionTags());
@@ -135,6 +136,10 @@ public class ServiceItemService {
             throw new IllegalArgumentException("title required");
         if (req.basePricePaise() == null || req.basePricePaise() < 0)
             throw new IllegalArgumentException("basePricePaise required and non-negative");
+    }
+
+    private static String blankToNull(String s) {
+        return s == null || s.isBlank() ? null : s.trim();
     }
 
     private String toJson(Object obj) {

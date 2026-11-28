@@ -712,6 +712,9 @@ export const adminApi = {
   listServiceListingKyc(id: string, token: string) {
     return axios.get(`${BASE}/services/listings/${id}/kyc-documents`, { headers: authHeaders(token) }).then(r => r.data);
   },
+  listServiceListingItems(id: string, token: string) {
+    return axios.get(`${BASE}/services/listings/${id}/items`, { headers: authHeaders(token) }).then(r => r.data);
+  },
   // ── Commission rates (platform-flexible monetization) ──
   listCommissionRates(token: string, serviceType?: string) {
     const qs = serviceType ? `?serviceType=${encodeURIComponent(serviceType)}` : '';
