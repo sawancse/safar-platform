@@ -90,6 +90,11 @@ public class ServiceListing {
     @Column(name = "outstation_capable", nullable = false)
     private Boolean outstationCapable = false;
 
+    /** Pincodes the vendor serves. Empty/null = no pincode restriction (city-level coverage only). */
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "service_pincodes", columnDefinition = "varchar(10)[]")
+    private List<String> servicePincodes;
+
     @JdbcTypeCode(SqlTypes.ARRAY)
     @Column(name = "delivery_channels", columnDefinition = "varchar(20)[]")
     private List<String> deliveryChannels;

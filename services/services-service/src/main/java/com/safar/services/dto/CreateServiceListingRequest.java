@@ -28,6 +28,7 @@ public record CreateServiceListingRequest(
         BigDecimal homeLng,
         Integer deliveryRadiusKm,
         Boolean outstationCapable,
+        List<String> servicePincodes,
         List<String> deliveryChannels,
 
         String pricingPattern,              // PER_UNIT_TIERED / PER_TIME_BLOCK / FLAT_PER_ITEM / QUOTE_ON_REQUEST

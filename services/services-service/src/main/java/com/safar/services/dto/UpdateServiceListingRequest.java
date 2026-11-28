@@ -25,6 +25,7 @@ public record UpdateServiceListingRequest(
         BigDecimal homeLng,
         Integer deliveryRadiusKm,
         Boolean outstationCapable,
+        List<String> servicePincodes,
         List<String> deliveryChannels,
 
         String pricingPattern,

@@ -63,6 +63,21 @@ public class ServiceListingController {
         return ResponseEntity.ok(listingService.listReviews(id));
     }
 
+    /**
+     * Public: does the vendor serve this location?
+     * GET /api/v1/services/listings/{id}/coverage?pincode=560087&city=Bangalore
+     */
+    @GetMapping("/{id}/coverage")
+    public ResponseEntity<java.util.Map<String, Object>> coverage(@PathVariable UUID id,
+                                                                  @RequestParam(required = false) String city,
+                                                                  @RequestParam(required = false) String pincode) {
+        var r = listingService.coverage(id, city, pincode);
+        return ResponseEntity.ok(java.util.Map.of(
+                "status", r.status().name(),
+                "served", r.served(),
+                "message", r.message()));
+    }
+
     // ── Vendor-owned ────────────────────────────────────────
 
     @GetMapping("/me")

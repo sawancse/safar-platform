@@ -178,9 +178,10 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
             if (path.equals("/api/v1/services/listings")) return true;                  // storefront browse
             if (path.startsWith("/api/v1/services/listings/by-slug/")) return true;      // slug lookup
             if (path.startsWith("/api/v1/services/invites/")) return true;               // invite token resolve
-            // public sub-reads on a listing: items list, reviews, availability calendar
+            // public sub-reads on a listing: items list, reviews, availability calendar, coverage check
             if (path.startsWith("/api/v1/services/listings/")
-                    && (path.endsWith("/items") || path.endsWith("/reviews") || path.endsWith("/availability"))) return true;
+                    && (path.endsWith("/items") || path.endsWith("/reviews") || path.endsWith("/availability")
+                        || path.endsWith("/coverage"))) return true;
             // single listing detail (/listings/{id}) or single item detail (/items/{id}) — exactly one id segment, not /me
             String[] seg = path.split("/");   // ["", api, v1, services, {listings|items}, {id}]
             if (seg.length == 6 && "listings".equals(seg[4]) && !"me".equals(seg[5])) return true;

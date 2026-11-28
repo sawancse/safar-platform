@@ -286,6 +286,7 @@ public class ServiceListingService {
         if (req.homeLng() != null) m.put("homeLng", req.homeLng());
         if (req.deliveryRadiusKm() != null) m.put("deliveryRadiusKm", req.deliveryRadiusKm());
         if (req.outstationCapable() != null) m.put("outstationCapable", req.outstationCapable());
+        if (req.servicePincodes() != null) m.put("servicePincodes", ServiceCoverage.cleanPincodes(req.servicePincodes()));
         if (req.deliveryChannels() != null) m.put("deliveryChannels", req.deliveryChannels());
         if (req.pricingPattern() != null) m.put("pricingPattern", req.pricingPattern());
         if (req.pricingFormula() != null) m.put("pricingFormula", req.pricingFormula());
@@ -304,14 +305,18 @@ public class ServiceListingService {
         if (req.tagline() != null) m.put("tagline", req.tagline());
         if (req.aboutMd() != null) m.put("aboutMd", req.aboutMd());
         if (req.foundedYear() != null) m.put("foundedYear", req.foundedYear());
-        if (req.cities() != null) m.put("cities", req.cities());
+        if (req.cities() != null) m.put("cities", cleanCities(req.cities()));
         if (req.homeCity() != null) m.put("homeCity", req.homeCity());
         if (req.homePincode() != null) m.put("homePincode", req.homePincode());
         if (req.homeAddress() != null) m.put("homeAddress", req.homeAddress());
         if (req.homeLat() != null) m.put("homeLat", req.homeLat());
         if (req.homeLng() != null) m.put("homeLng", req.homeLng());
-        if (req.deliveryRadiusKm() != null) m.put("deliveryRadiusKm", req.deliveryRadiusKm());
+        if (req.deliveryRadiusKm() != null) {
+            if (req.deliveryRadiusKm() < 0) throw new IllegalArgumentException("deliveryRadiusKm must be non-negative");
+            m.put("deliveryRadiusKm", req.deliveryRadiusKm());
+        }
         if (req.outstationCapable() != null) m.put("outstationCapable", req.outstationCapable());
+        if (req.servicePincodes() != null) m.put("servicePincodes", ServiceCoverage.cleanPincodes(req.servicePincodes()));
         if (req.deliveryChannels() != null) m.put("deliveryChannels", req.deliveryChannels());
         if (req.pricingPattern() != null) m.put("pricingPattern", req.pricingPattern());
         if (req.pricingFormula() != null) m.put("pricingFormula", req.pricingFormula());
@@ -322,7 +327,24 @@ public class ServiceListingService {
         return m;
     }
 
+    /** Trim + drop blanks + de-dupe (case-insensitive), keeping the vendor's spelling. */
+    private static List<String> cleanCities(List<String> raw) {
+        java.util.LinkedHashMap<String, String> seen = new java.util.LinkedHashMap<>();
+        for (String c : raw) {
+            if (c == null || c.isBlank()) continue;
+            String t = c.trim().replaceAll("\\s+", " ");
+            seen.putIfAbsent(t.toLowerCase(java.util.Locale.ROOT), t);
+        }
+        return new java.util.ArrayList<>(seen.values());
+    }
+
     // ── Reads ───────────────────────────────────────────────
+
+    /** Public: does this listing's service area cover the given city / pincode? */
+    @Transactional(readOnly = true)
+    public ServiceCoverage.Result coverage(UUID listingId, String city, String pincode) {
+        return ServiceCoverage.check(get(listingId), city, pincode);
+    }
 
     @Transactional(readOnly = true)
     public ServiceListing get(UUID id) {
