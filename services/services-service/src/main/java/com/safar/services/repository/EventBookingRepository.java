@@ -30,6 +30,7 @@ public interface EventBookingRepository extends JpaRepository<EventBooking, UUID
         JOIN chefs.event_booking_vendor v ON v.event_booking_id = eb.id
         JOIN chefs.partner_vendors pv     ON pv.id = v.vendor_id
         WHERE pv.user_id = :userId
+          AND v.status <> 'CANCELLED'      -- declined / released / reassigned rows drop off
         ORDER BY eb.created_at DESC
         """, nativeQuery = true)
     List<EventBooking> findAssignedToVendorUser(@Param("userId") UUID userId);

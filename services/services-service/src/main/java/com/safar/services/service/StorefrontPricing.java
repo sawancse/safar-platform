@@ -1,0 +1,93 @@
+package com.safar.services.service;
+
+import com.safar.services.entity.ServiceItem;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Server-side price for a direct storefront booking. Prices always come from the
+ * vendor's own ServiceItems — the browser only sends item ids + quantities.
+ *
+ *   line   = item.basePricePaise × qty × units
+ *   units  = rental days (inclusive of both dates, min 1) for APPLIANCE_RENTAL, else 1
+ *   total  = Σ lines
+ *   advance = 50% of total (rounded), balance = rest
+ *   platformFee = total × commissionPct / 100 (half-up), vendorPayout = total − fee
+ */
+public final class StorefrontPricing {
+
+    public static final int MAX_QTY_PER_ITEM = 50;
+    public static final int ADVANCE_PCT = 50;
+
+    public record Line(UUID itemId, String title, int qty, long unitPaise, int units, long linePaise) {}
+
+    public record Quote(List<Line> lines, int units, long totalPaise, long advancePaise, long balancePaise,
+                        long platformFeePaise, long vendorPayoutPaise) {}
+
+    private StorefrontPricing() {}
+
+    /** Inclusive day count between two dates, min 1. */
+    public static int rentalDays(LocalDate start, LocalDate end) {
+        if (start == null || end == null || end.isBefore(start)) return 1;
+        return (int) ChronoUnit.DAYS.between(start, end) + 1;
+    }
+
+    /**
+     * @param requested itemId → qty, as sent by the customer (duplicates already merged)
+     * @param items     the listing's items, keyed by id
+     */
+    public static Quote quote(Map<UUID, Integer> requested, Map<UUID, ServiceItem> items,
+                              int units, BigDecimal commissionPct) {
+        if (requested == null || requested.isEmpty()) {
+            throw new IllegalArgumentException("Add at least one item to book");
+        }
+        if (units < 1) throw new IllegalArgumentException("Booking must be at least 1 day");
+
+        List<Line> lines = new ArrayList<>();
+        long total = 0;
+        for (var e : requested.entrySet()) {
+            ServiceItem item = items.get(e.getKey());
+            if (item == null) throw new IllegalArgumentException("Item not found for this vendor: " + e.getKey());
+            if (!"ACTIVE".equalsIgnoreCase(item.getStatus())) {
+                throw new IllegalArgumentException("\"" + item.getTitle() + "\" is not available right now");
+            }
+            int qty = e.getValue() == null ? 0 : e.getValue();
+            if (qty < 1 || qty > MAX_QTY_PER_ITEM) {
+                throw new IllegalArgumentException("Quantity for \"" + item.getTitle()
+                        + "\" must be between 1 and " + MAX_QTY_PER_ITEM);
+            }
+            long unit = item.getBasePricePaise() == null ? 0 : item.getBasePricePaise();
+            long line = Math.multiplyExact(Math.multiplyExact(unit, qty), units);
+            total = Math.addExact(total, line);
+            lines.add(new Line(item.getId(), item.getTitle(), qty, unit, units, line));
+        }
+        if (total <= 0) throw new IllegalArgumentException("Booking total must be more than ₹0");
+
+        long advance = Math.round(total * (ADVANCE_PCT / 100.0));
+        BigDecimal pct = commissionPct == null ? BigDecimal.ZERO : commissionPct;
+        long fee = BigDecimal.valueOf(total).multiply(pct)
+                .divide(BigDecimal.valueOf(100), 0, RoundingMode.HALF_UP).longValueExact();
+        fee = Math.max(0, Math.min(fee, total));
+        return new Quote(lines, units, total, advance, total - advance, fee, total - fee);
+    }
+
+    /** Merge duplicate item ids (qty summed), preserving first-seen order. */
+    public static Map<UUID, Integer> merge(List<UUID> ids, List<Integer> qtys) {
+        Map<UUID, Integer> out = new LinkedHashMap<>();
+        for (int i = 0; i < ids.size(); i++) {
+            UUID id = ids.get(i);
+            if (id == null) continue;
+            int q = qtys.get(i) == null ? 0 : qtys.get(i);
+            out.merge(id, q, Integer::sum);
+        }
+        return out;
+    }
+}

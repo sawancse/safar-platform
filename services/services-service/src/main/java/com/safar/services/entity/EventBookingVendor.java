@@ -63,6 +63,19 @@ public class EventBookingVendor {
     @Column(name = "admin_notes", columnDefinition = "TEXT")
     private String adminNotes;
 
+    /** ADMIN | CLAIM | STOREFRONT — see V34. */
+    @Column(name = "source", nullable = false, length = 20)
+    @Builder.Default
+    private String source = SOURCE_ADMIN;
+
+    /** STOREFRONT assignments must be accepted before this, else released to the pool. */
+    @Column(name = "respond_by")
+    private OffsetDateTime respondBy;
+
+    public static final String SOURCE_ADMIN = "ADMIN";
+    public static final String SOURCE_CLAIM = "CLAIM";
+    public static final String SOURCE_STOREFRONT = "STOREFRONT";
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private OffsetDateTime createdAt;

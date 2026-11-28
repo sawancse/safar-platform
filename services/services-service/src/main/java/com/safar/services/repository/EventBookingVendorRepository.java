@@ -18,4 +18,13 @@ public interface EventBookingVendorRepository extends JpaRepository<EventBooking
     List<EventBookingVendor> findByVendorIdOrderByCreatedAtDesc(UUID vendorId);
 
     long countByVendorIdAndStatus(UUID vendorId, VendorAssignmentStatus status);
+
+    /** STOREFRONT assignments still waiting for the vendor past their respond-by deadline. */
+    List<EventBookingVendor> findByStatusAndSourceAndRespondByBefore(VendorAssignmentStatus status,
+                                                                     String source,
+                                                                     java.time.OffsetDateTime cutoff);
+
+    List<EventBookingVendor> findByEventBookingIdAndStatusAndSource(UUID eventBookingId,
+                                                                    VendorAssignmentStatus status,
+                                                                    String source);
 }

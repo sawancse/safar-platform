@@ -1,0 +1,331 @@
+package com.safar.services.service;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.safar.services.dto.StorefrontBookingRequest;
+import com.safar.services.entity.ApplianceRentalAttributes;
+import com.safar.services.entity.EventBooking;
+import com.safar.services.entity.EventBookingVendor;
+import com.safar.services.entity.PartnerVendor;
+import com.safar.services.entity.ServiceItem;
+import com.safar.services.entity.ServiceListing;
+import com.safar.services.entity.ServiceListingAvailability;
+import com.safar.services.entity.enums.EventBookingStatus;
+import com.safar.services.entity.enums.ServiceListingStatus;
+import com.safar.services.entity.enums.VendorAssignmentStatus;
+import com.safar.services.repository.EventBookingRepository;
+import com.safar.services.repository.EventBookingVendorRepository;
+import com.safar.services.repository.PartnerVendorRepository;
+import com.safar.services.repository.ServiceItemRepository;
+import com.safar.services.repository.ServiceListingAvailabilityRepository;
+import com.safar.services.repository.ServiceListingRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.security.SecureRandom;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * Vendor-managed bookings: a customer books a specific vendor's storefront.
+ *
+ * Lifecycle (reuses event_bookings + event_booking_vendor):
+ *   book()      → booking CONFIRMED (customer pays advance next), vendor row ASSIGNED/STOREFRONT
+ *   advance paid → respond_by = now + N h (EventBookingService.markAdvancePaid)
+ *   accept()    → vendor row CONFIRMED — vendor owns the job
+ *   decline() / no response by respond_by
+ *               → vendor row CANCELLED; booking stays paid with no active vendor, so it
+ *                 falls back to the platform-managed flow (open-inquiry pool + admin assign)
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class StorefrontBookingService {
+
+    private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
+    private static final int MAX_DAYS_AHEAD = 365;
+    private static final int MAX_RENTAL_DAYS = 60;
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final String REF_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
+    private final ServiceListingRepository listingRepo;
+    private final ServiceItemRepository itemRepo;
+    private final ServiceListingAvailabilityRepository availabilityRepo;
+    private final PartnerVendorRepository partnerVendorRepo;
+    private final EventBookingRepository eventRepo;
+    private final EventBookingVendorRepository assignmentRepo;
+    private final CommissionRateService commissionRateService;
+    private final EventBookingService eventBookingService;
+
+    // ── Customer: book ──────────────────────────────────────
+
+    @Transactional
+    public EventBooking book(UUID customerId, UUID listingId, StorefrontBookingRequest req) {
+        ServiceListing listing = listingRepo.findById(listingId)
+                .orElseThrow(() -> new IllegalArgumentException("Vendor not found"));
+        if (listing.getStatus() != ServiceListingStatus.VERIFIED) {
+            throw new IllegalStateException("This vendor isn't taking bookings right now");
+        }
+        if (listing.getVendorUserId().equals(customerId)) {
+            throw new IllegalArgumentException("You can't book your own listing");
+        }
+        if (req.items() == null || req.items().isEmpty()) {
+            throw new IllegalArgumentException("Add at least one item to book");
+        }
+        if (isBlank(req.venueAddress())) throw new IllegalArgumentException("Delivery / venue address is required");
+        if (isBlank(req.customerName()) || isBlank(req.customerPhone())) {
+            throw new IllegalArgumentException("Your name and phone number are required");
+        }
+
+        // Items: server-side lookup, client only supplies ids + qty
+        Map<UUID, Integer> requested = StorefrontPricing.merge(
+                req.items().stream().map(StorefrontBookingRequest.Line::itemId).toList(),
+                req.items().stream().map(StorefrontBookingRequest.Line::qty).toList());
+        Map<UUID, ServiceItem> items = itemRepo.findByServiceListingId(listingId).stream()
+                .collect(Collectors.toMap(ServiceItem::getId, Function.identity()));
+
+        // Dates + lead time
+        boolean rental = "APPLIANCE_RENTAL".equals(listing.getServiceType());
+        LocalDate start = req.startDate();
+        if (start == null) throw new IllegalArgumentException(rental ? "Delivery date is required" : "Date is required");
+        LocalDate end = rental ? (req.endDate() != null ? req.endDate() : start) : start;
+        if (end.isBefore(start)) throw new IllegalArgumentException("Pickup date can't be before the delivery date");
+
+        LocalDate today = LocalDate.now(IST);
+        int leadHours = leadTimeHours(listing, requested.keySet(), items);
+        LocalDate earliest = today.plusDays((leadHours + 23) / 24);
+        if (start.isBefore(earliest)) {
+            throw new IllegalArgumentException("This vendor needs " + leadHours
+                    + "h notice — the earliest date is " + earliest);
+        }
+        if (start.isAfter(today.plusDays(MAX_DAYS_AHEAD))) {
+            throw new IllegalArgumentException("Bookings can be made up to a year ahead");
+        }
+        int units = rental ? StorefrontPricing.rentalDays(start, end) : 1;
+        if (units > MAX_RENTAL_DAYS) throw new IllegalArgumentException("Rentals can be at most " + MAX_RENTAL_DAYS + " days");
+        if (rental && listing instanceof ApplianceRentalAttributes ar
+                && ar.getMinRentalDays() != null && units < ar.getMinRentalDays()) {
+            throw new IllegalArgumentException("Minimum rental is " + ar.getMinRentalDays() + " day(s)");
+        }
+
+        // Service area
+        ServiceCoverage.Result cov = ServiceCoverage.check(listing, req.city(), req.pincode());
+        switch (cov.status()) {
+            case NOT_SERVED -> throw new IllegalArgumentException(cov.message() + ". Pick another vendor or use the BhramanKaro catalog.");
+            case NEED_LOCATION -> throw new IllegalArgumentException(cov.message());
+            default -> { /* SERVED or ON_REQUEST (outstation) are bookable */ }
+        }
+
+        // Vendor's blackout dates
+        for (ServiceListingAvailability a : availabilityRepo.findByServiceListingIdAndDateBetweenOrderByDate(listingId, start, end)) {
+            if ("BLACKOUT".equalsIgnoreCase(a.getStatus())) {
+                throw new IllegalArgumentException("The vendor is unavailable on " + a.getDate() + " — pick other dates");
+            }
+        }
+
+        PartnerVendor vendor = partnerVendorRepo.findByServiceListingId(listingId)
+                .or(() -> partnerVendorRepo.findByUserId(listing.getVendorUserId()))
+                .orElseThrow(() -> new IllegalStateException("This vendor isn't set up to take bookings yet"));
+
+        StorefrontPricing.Quote q = StorefrontPricing.quote(requested, items, units,
+                commissionRateService.effectiveRate(listing));
+
+        String menuType = EventBookingService.mapListingTypeToMenuType(listing.getServiceType());
+        EventBooking booking = EventBooking.builder()
+                .bookingRef(generateRef())
+                .customerId(customerId)
+                .chefName(listing.getBusinessName())
+                .customerName(req.customerName().trim())
+                .customerPhone(req.customerPhone().trim())
+                .customerEmail(trimOrNull(req.customerEmail()))
+                .eventType(listing.getServiceType())
+                .eventDate(start)
+                .eventTime(isBlank(req.eventTime()) ? "09:00" : req.eventTime().trim())
+                .durationHours(rental ? units * 24 : 4)
+                .guestCount(1)
+                .venueAddress(req.venueAddress().trim())
+                .city(trimOrNull(req.city()) != null ? req.city().trim() : listing.getHomeCity())
+                .pincode(trimOrNull(req.pincode()))
+                .serviceListingId(listingId)
+                .menuDescription(menuDescription(menuType, listing, q, start, end, cov))
+                .pricePerPlatePaise(0L)
+                .totalFoodPaise(0L)
+                .otherAddonsPaise(q.totalPaise())
+                .totalAmountPaise(q.totalPaise())
+                .advanceAmountPaise(q.advancePaise())
+                .balanceAmountPaise(q.balancePaise())
+                .platformFeePaise(q.platformFeePaise())
+                .chefEarningsPaise(q.vendorPayoutPaise())
+                .specialRequests(trimOrNull(req.notes()))
+                // Fixed vendor price → no quote step; customer pays the advance next.
+                .status(EventBookingStatus.CONFIRMED)
+                .confirmedAt(OffsetDateTime.now())
+                .startJobOtp(String.format("%04d", RANDOM.nextInt(10000)))
+                .build();
+        EventBooking saved = eventRepo.save(booking);
+
+        assignmentRepo.save(EventBookingVendor.builder()
+                .eventBookingId(saved.getId())
+                .vendorId(vendor.getId())
+                .status(VendorAssignmentStatus.ASSIGNED)
+                .source(EventBookingVendor.SOURCE_STOREFRONT)
+                .assignedAt(OffsetDateTime.now())
+                .payoutPaise(q.vendorPayoutPaise())
+                .adminNotes("Booked directly from storefront /" + listing.getVendorSlug())
+                .build());
+
+        log.info("Storefront booking {} ref={} listing={} vendor={} customer={} total={} units={}",
+                saved.getId(), saved.getBookingRef(), listingId, vendor.getId(), customerId, q.totalPaise(), units);
+        eventBookingService.publish("event.booking.created", saved);
+        return saved;
+    }
+
+    // ── Vendor: accept / decline ────────────────────────────
+
+    @Transactional
+    public EventBookingVendor accept(UUID vendorUserId, UUID bookingId) {
+        EventBookingVendor row = myPendingRow(vendorUserId, bookingId);
+        EventBooking booking = eventRepo.findById(bookingId)
+                .orElseThrow(() -> new IllegalArgumentException("Booking not found"));
+        if (booking.getStatus() == EventBookingStatus.CANCELLED) {
+            throw new IllegalStateException("The customer cancelled this booking");
+        }
+        row.setStatus(VendorAssignmentStatus.CONFIRMED);
+        row.setConfirmedAt(OffsetDateTime.now());
+        row.setRespondBy(null);
+        EventBookingVendor saved = assignmentRepo.save(row);
+        log.info("Vendor user={} accepted storefront booking {}", vendorUserId, bookingId);
+        eventBookingService.publish("event.booking.vendor.accepted", booking);
+        return saved;
+    }
+
+    @Transactional
+    public EventBookingVendor decline(UUID vendorUserId, UUID bookingId, String reason) {
+        EventBookingVendor row = myPendingRow(vendorUserId, bookingId);
+        return release(row, "Declined by vendor" + (isBlank(reason) ? "" : ": " + reason.trim()));
+    }
+
+    /** Assignments for the vendor's dashboard: which bookings still need accept / decline. */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> myAssignments(UUID vendorUserId) {
+        PartnerVendor stub = partnerVendorRepo.findByUserId(vendorUserId).orElse(null);
+        if (stub == null) return List.of();
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (EventBookingVendor v : assignmentRepo.findByVendorIdOrderByCreatedAtDesc(stub.getId())) {
+            if (v.getStatus() == VendorAssignmentStatus.CANCELLED) continue;
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("bookingId", v.getEventBookingId());
+            m.put("assignmentId", v.getId());
+            m.put("status", v.getStatus().name());
+            m.put("source", v.getSource());
+            m.put("respondBy", v.getRespondBy());
+            m.put("payoutPaise", v.getPayoutPaise());
+            out.add(m);
+        }
+        return out;
+    }
+
+    // ── Timeout: release unanswered storefront bookings to the platform pool ──
+
+    @Scheduled(fixedDelayString = "${services.direct-booking.release-check-ms:600000}", initialDelay = 120000)
+    @Transactional
+    public void releaseExpired() {
+        List<EventBookingVendor> expired = assignmentRepo.findByStatusAndSourceAndRespondByBefore(
+                VendorAssignmentStatus.ASSIGNED, EventBookingVendor.SOURCE_STOREFRONT, OffsetDateTime.now());
+        for (EventBookingVendor row : expired) {
+            release(row, "Vendor did not respond in time — released to BhramanKaro");
+        }
+        if (!expired.isEmpty()) log.info("Released {} unanswered storefront booking(s) to the platform pool", expired.size());
+    }
+
+    private EventBookingVendor release(EventBookingVendor row, String reason) {
+        row.setStatus(VendorAssignmentStatus.CANCELLED);
+        row.setCancelledAt(OffsetDateTime.now());
+        row.setCancelReason(reason);
+        row.setRespondBy(null);
+        EventBookingVendor saved = assignmentRepo.save(row);
+        eventRepo.findById(row.getEventBookingId()).ifPresent(b -> {
+            log.info("Storefront booking {} released to platform pool: {}", b.getId(), reason);
+            eventBookingService.publish("event.booking.vendor.released", b);
+        });
+        return saved;
+    }
+
+    private EventBookingVendor myPendingRow(UUID vendorUserId, UUID bookingId) {
+        PartnerVendor stub = partnerVendorRepo.findByUserId(vendorUserId)
+                .orElseThrow(() -> new IllegalStateException("Only the booked vendor can respond to this booking"));
+        return assignmentRepo.findByEventBookingIdOrderByCreatedAtDesc(bookingId).stream()
+                .filter(v -> v.getVendorId().equals(stub.getId()))
+                .filter(v -> v.getStatus() == VendorAssignmentStatus.ASSIGNED)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException(
+                        "Nothing to respond to — this booking isn't waiting for you (already accepted, declined or released)"));
+    }
+
+    // ── helpers ─────────────────────────────────────────────
+
+    private static int leadTimeHours(ServiceListing listing, Iterable<UUID> itemIds, Map<UUID, ServiceItem> items) {
+        int h = listing.getDefaultLeadTimeHours() != null ? listing.getDefaultLeadTimeHours() : 0;
+        for (UUID id : itemIds) {
+            ServiceItem it = items.get(id);
+            if (it != null && it.getLeadTimeHours() != null) h = Math.max(h, it.getLeadTimeHours());
+        }
+        return Math.max(0, h);
+    }
+
+    private static String menuDescription(String type, ServiceListing l, StorefrontPricing.Quote q,
+                                          LocalDate start, LocalDate end, ServiceCoverage.Result cov) {
+        Map<String, Object> md = new LinkedHashMap<>();
+        md.put("type", type != null ? type : l.getServiceType());
+        md.put("source", "STOREFRONT");
+        md.put("listingId", l.getId().toString());
+        md.put("vendorSlug", l.getVendorSlug());
+        md.put("businessName", l.getBusinessName());
+        md.put("startDate", start.toString());
+        md.put("endDate", end.toString());
+        md.put("units", q.units());
+        md.put("coverage", cov.status().name());
+        List<Map<String, Object>> lines = new ArrayList<>();
+        for (StorefrontPricing.Line ln : q.lines()) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("itemId", ln.itemId().toString());
+            m.put("label", ln.title());
+            m.put("qty", ln.qty());
+            m.put("unitPaise", ln.unitPaise());
+            m.put("units", ln.units());
+            m.put("linePaise", ln.linePaise());
+            lines.add(m);
+        }
+        md.put("items", lines);
+        md.put("breakdown", Map.of("total", q.totalPaise(), "advance", q.advancePaise(), "balance", q.balancePaise()));
+        if (l instanceof ApplianceRentalAttributes ar && ar.getSecurityDepositPaise() != null && ar.getSecurityDepositPaise() > 0) {
+            md.put("securityDepositPaise", ar.getSecurityDepositPaise());
+        }
+        try {
+            return JSON.writeValueAsString(md);
+        } catch (Exception e) {
+            throw new IllegalStateException("Could not serialise booking details", e);
+        }
+    }
+
+    private static String generateRef() {
+        StringBuilder sb = new StringBuilder("SF-");
+        for (int i = 0; i < 8; i++) sb.append(REF_CHARS.charAt(RANDOM.nextInt(REF_CHARS.length())));
+        return sb.toString();
+    }
+
+    private static boolean isBlank(String s) { return s == null || s.isBlank(); }
+
+    private static String trimOrNull(String s) { return isBlank(s) ? null : s.trim(); }
+}

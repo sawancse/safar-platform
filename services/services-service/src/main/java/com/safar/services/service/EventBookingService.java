@@ -46,6 +46,10 @@ public class EventBookingService {
     private final ServiceListingRepository serviceListingRepo;
     private final EventBookingVendorRepository eventBookingVendorRepo;
 
+    /** Hours a vendor has to accept a paid storefront booking before it is released to the pool. */
+    @org.springframework.beans.factory.annotation.Value("${services.direct-booking.respond-hours:12}")
+    private long directBookingRespondHours = 12;
+
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String ALPHANUMERIC = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -400,6 +404,15 @@ public class EventBookingService {
         }
         EventBooking saved = eventRepo.save(event);
         log.info("Event booking advance paid: {} razorpayPaymentId={}", eventId, razorpayPaymentId);
+
+        // Direct storefront booking: the vendor's response clock starts once the
+        // customer has actually paid (unpaid carts shouldn't page the vendor).
+        OffsetDateTime respondBy = OffsetDateTime.now().plusHours(directBookingRespondHours);
+        for (EventBookingVendor v : eventBookingVendorRepo.findByEventBookingIdAndStatusAndSource(
+                eventId, VendorAssignmentStatus.ASSIGNED, EventBookingVendor.SOURCE_STOREFRONT)) {
+            v.setRespondBy(respondBy);
+            eventBookingVendorRepo.save(v);
+        }
 
         try {
             kafka.send("event.booking.advance.paid", saved.getId().toString(), buildEventJson(saved));
@@ -968,14 +981,24 @@ public class EventBookingService {
                 .status(VendorAssignmentStatus.ASSIGNED)
                 .assignedAt(OffsetDateTime.now())
                 .adminNotes("Self-claimed by vendor")
+                .source(EventBookingVendor.SOURCE_CLAIM)
                 .build();
         EventBookingVendor saved = eventBookingVendorRepo.save(row);
         log.info("Vendor user={} stub={} self-claimed booking={}", vendorUserId, stub.getId(), bookingId);
         return saved;
     }
 
+    /** Publish a booking lifecycle event (best-effort — never fails the caller). */
+    public void publish(String topic, EventBooking e) {
+        try {
+            kafka.send(topic, e.getId().toString(), buildEventJson(e));
+        } catch (Exception ex) {
+            log.warn("Failed to send {} Kafka event: {}", topic, ex.getMessage());
+        }
+    }
+
     /** Inverse of ServiceListingService.mapToVendorType — listing type → menuDescription.type. */
-    private static String mapListingTypeToMenuType(String serviceListingType) {
+    static String mapListingTypeToMenuType(String serviceListingType) {
         if (serviceListingType == null) return null;
         return switch (serviceListingType) {
             case "CAKE_DESIGNER" -> "DESIGNER_CAKE";

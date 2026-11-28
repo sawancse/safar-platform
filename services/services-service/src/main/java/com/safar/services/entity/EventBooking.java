@@ -71,6 +71,10 @@ public class EventBooking {
     @Column(name = "menu_package_id")
     private UUID menuPackageId;
 
+    /** Set when the customer booked a specific vendor storefront (V34); null = platform-managed. */
+    @Column(name = "service_listing_id")
+    private UUID serviceListingId;
+
     @Column(name = "menu_description", columnDefinition = "TEXT")
     private String menuDescription;
 
