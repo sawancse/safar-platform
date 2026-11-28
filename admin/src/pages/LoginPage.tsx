@@ -4,6 +4,7 @@ import { Form, Input, Button, Card, Typography, Alert, Divider } from 'antd';
 import { GoogleLogin } from '@react-oauth/google';
 import { adminApi } from '../lib/api';
 import PhoneInput, { isValidPhone } from '../components/PhoneInput';
+import { LogoMark } from '../components/Logo';
 
 const { Title, Text } = Typography;
 
@@ -86,7 +87,9 @@ export default function LoginPage() {
     >
       <Card style={{ width: 380, borderRadius: 16 }} variant="outlined">
         <div style={{ textAlign: 'center', marginBottom: 24 }}>
-          <div style={{ fontSize: 40, marginBottom: 8 }}>🧳</div>
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 12 }}>
+            <LogoMark size={56} />
+          </div>
           <Title level={3} style={{ margin: 0 }}>BhramanKaro Admin</Title>
           <Text type="secondary">Admin portal</Text>
         </div>

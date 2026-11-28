@@ -21,6 +21,7 @@ import {
   BuildOutlined,
   ToolOutlined,
 } from '@ant-design/icons';
+import Logo from './Logo';
 
 const { Header, Sider, Content } = Layout;
 
@@ -81,8 +82,8 @@ export default function AdminLayout() {
         collapsedWidth="0"
         style={{ borderRight: `1px solid ${token.colorBorderSecondary}` }}
       >
-        <div style={{ padding: '20px 16px', fontWeight: 700, fontSize: 18, color: '#f97316' }}>
-          BhramanKaro Admin
+        <div style={{ padding: '20px 16px' }}>
+          <Logo size={28} fontSize={17} suffix="admin" />
         </div>
         <Menu
           mode="inline"
