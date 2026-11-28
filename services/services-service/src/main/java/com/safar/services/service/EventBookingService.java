@@ -983,6 +983,7 @@ public class EventBookingService {
             case "DECORATOR"     -> "EVENT_DECOR";
             case "SINGER"        -> "LIVE_MUSIC";
             case "STAFF_HIRE"    -> "STAFF_HIRE";
+            case "APPLIANCE_RENTAL" -> "APPLIANCE_RENTAL";
             default              -> null;
         };
     }
