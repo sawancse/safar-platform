@@ -40,8 +40,10 @@ media:
     # Per-request override via header "X-Storage-Local: true|false"
     allow-header-override: ${MEDIA_STORAGE_HEADER_OVERRIDE:true}
     local-dir: ${MEDIA_LOCAL_DIR:./uploads/media}
-    # Base URL browsers use to reach media-service (normally the API gateway)
-    public-base-url: ${MEDIA_PUBLIC_BASE_URL:http://localhost:8080}
+    # Base URL browsers use to reach media-service (normally the API gateway).
+    # Defaults to the public tunnel host so images work on bhramankaro.com / admin;
+    # set MEDIA_PUBLIC_BASE_URL=http://localhost:8080 for an offline dev box.
+    public-base-url: ${MEDIA_PUBLIC_BASE_URL:https://api.bhramankaro.com}
   resize:
     enabled: ${MEDIA_RESIZE_ENABLED:true}
     width: 720
