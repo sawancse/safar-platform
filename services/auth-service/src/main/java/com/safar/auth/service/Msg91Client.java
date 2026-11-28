@@ -37,8 +37,7 @@ public class Msg91Client {
     private final RestTemplate restTemplate = new RestTemplate();
 
     /**
-     * Send OTP via MSG91's default OTP API.
-     * MSG91 generates the OTP and sends it using the default template.
+     * Send our OTP via MSG91's Flow API using the DLT template.
      * We store the OTP in Redis ourselves for verification.
      *
      * @param phone Phone number (10 digits or with 91 prefix)
@@ -57,24 +56,35 @@ public class Msg91Client {
             headers.setContentType(MediaType.APPLICATION_JSON);
             headers.set("authkey", authKey);
 
-            // Use MSG91 OTP API with our own OTP value
-            // Passing "otp" field sends this exact code instead of MSG91-generated one
-            Map<String, Object> body = new java.util.HashMap<>();
-            body.put("mobile", mobile);
-            body.put("otp", otp);
-            body.put("otp_length", otpLength);
-            body.put("otp_expiry", otpExpiry);
-            body.put("sender", senderId);
-            if (templateId != null && !templateId.isBlank()) {
-                body.put("template_id", templateId);
+            if (templateId == null || templateId.isBlank()) {
+                log.warn("MSG91 template id not configured, skipping SMS");
+                return false;
             }
+
+            // Send through MSG91's Flow (transactional SMS) API rather than /otp:
+            // on our DLT setup /otp sends were accepted but never delivered, while
+            // Flow sends with the same template are delivered. The template text
+            // uses ##OTP##, filled from the recipient's "OTP" variable.
+            Map<String, Object> recipient = new java.util.HashMap<>();
+            recipient.put("mobiles", mobile);
+            recipient.put("OTP", otp);
+            recipient.put("otp", otp);
+
+            Map<String, Object> body = new java.util.HashMap<>();
+            body.put("template_id", templateId);
+            body.put("short_url", "0");
+            body.put("recipients", java.util.List.of(recipient));
 
             HttpEntity<Map<String, Object>> request = new HttpEntity<>(body, headers);
             ResponseEntity<String> response = restTemplate.postForEntity(
-                    baseUrl + "/otp", request, String.class);
+                    baseUrl + "/flow", request, String.class);
 
-            if (response.getStatusCode().is2xxSuccessful()) {
-                log.info("MSG91 OTP sent to {}", maskPhone(phone));
+            // MSG91 can answer HTTP 200 with {"type":"error",...}; treat that as a failure.
+            String respBody = response.getBody() == null ? "" : response.getBody();
+            boolean ok = response.getStatusCode().is2xxSuccessful()
+                    && !respBody.replace(" ", "").contains("\"type\":\"error\"");
+            if (ok) {
+                log.info("MSG91 OTP sent to {} ({})", maskPhone(phone), respBody);
                 return true;
             } else {
                 log.error("MSG91 OTP failed for {}: {} {}", maskPhone(phone),
