@@ -22,6 +22,10 @@ aws:
     # env vars / ~/.aws/credentials locally). Never commit real keys here.
     access-key: ${AWS_ACCESS_KEY_ID:}
     secret-key: ${AWS_SECRET_ACCESS_KEY:}
+    # S3-compatible open-source bucket (MinIO etc.): e.g. S3_ENDPOINT=http://localhost:9000, S3_PATH_STYLE=true
+    endpoint: ${S3_ENDPOINT:}
+    path-style: ${S3_PATH_STYLE:false}
+    public-base-url: ${S3_PUBLIC_BASE_URL:}        # optional override for object read URLs
   cloudfront:
     domain: ${CDN_DOMAIN:d1pei2hufbgxoj.cloudfront.net}
 
@@ -29,6 +33,15 @@ jwt:
   secret: ${JWT_SECRET:l0UNaBuoYCf7Y/G8G1bihPxkUI7NZuPaZdzTbbEYqzM=}
 
 media:
+  storage:
+    # true  → store on local disk, served via /api/v1/media/files/**
+    # false → S3 / S3-compatible bucket per aws.s3.*
+    local: ${MEDIA_STORAGE_LOCAL:true}
+    # Per-request override via header "X-Storage-Local: true|false"
+    allow-header-override: ${MEDIA_STORAGE_HEADER_OVERRIDE:true}
+    local-dir: ${MEDIA_LOCAL_DIR:./uploads/media}
+    # Base URL browsers use to reach media-service (normally the API gateway)
+    public-base-url: ${MEDIA_PUBLIC_BASE_URL:http://localhost:8080}
   resize:
     enabled: ${MEDIA_RESIZE_ENABLED:true}
     width: 720

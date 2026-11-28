@@ -9,7 +9,6 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.UUID;
 
@@ -20,7 +19,8 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class MediaServiceTest {
 
-    @Mock S3Gateway s3Gateway;
+    @Mock StorageRouter storage;
+    @Mock StorageGateway gateway;
     @Mock ImageResizeService imageResizeService;
     @Mock KafkaTemplate<String, String> kafka;
 
@@ -30,13 +30,15 @@ class MediaServiceTest {
 
     @BeforeEach
     void setUp() {
-        ReflectionTestUtils.setField(mediaService, "cdnDomain", "cdn.test.safar.in");
-        ReflectionTestUtils.setField(mediaService, "bucket", "test-bucket");
+        lenient().when(storage.current()).thenReturn(gateway);
+        lenient().when(gateway.name()).thenReturn("s3");
+        lenient().when(gateway.publicUrl(anyString()))
+                .thenAnswer(inv -> "https://cdn.test.safar.in/" + inv.getArgument(0));
     }
 
     @Test
     void generatePresignedUrl_photo_returnsValidResponse() {
-        when(s3Gateway.generatePresignedUrl(anyString(), eq("image/jpeg")))
+        when(gateway.generatePresignedUrl(anyString(), eq("image/jpeg")))
                 .thenReturn("https://s3.amazonaws.com/presigned-url");
 
         PresignResponse resp = mediaService.generatePresignedUrl("PHOTO", "image/jpeg", listingId);
@@ -83,7 +85,7 @@ class MediaServiceTest {
     @Test
     void confirmUpload_photo_withResizeEnabled_generatesThumb() {
         when(imageResizeService.isEnabled()).thenReturn(true);
-        when(imageResizeService.resize(anyString(), anyString()))
+        when(imageResizeService.resize(anyString(), any(StorageGateway.class)))
                 .thenReturn("https://cdn.test.safar.in/listings/photo/test_thumb.jpg");
 
         ConfirmUploadRequest req = new ConfirmUploadRequest(
@@ -92,7 +94,7 @@ class MediaServiceTest {
 
         mediaService.confirmUpload(req);
 
-        verify(imageResizeService).resize(eq(req.s3Key()), eq("cdn.test.safar.in"));
+        verify(imageResizeService).resize(eq(req.s3Key()), eq(gateway));
         verify(kafka).send(eq("media.uploaded"), eq(listingId.toString()),
                 argThat(event -> event.contains("thumbUrl") && event.contains("_thumb")));
     }
@@ -107,7 +109,7 @@ class MediaServiceTest {
 
         mediaService.confirmUpload(req);
 
-        verify(imageResizeService, never()).resize(anyString(), anyString());
+        verify(imageResizeService, never()).resize(anyString(), any(StorageGateway.class));
         verify(kafka).send(eq("media.uploaded"), eq(listingId.toString()), anyString());
     }
 

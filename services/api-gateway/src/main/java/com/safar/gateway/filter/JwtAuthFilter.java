@@ -89,6 +89,9 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
         if (PUBLIC_PATHS.contains(path)) return true;
         // Uploaded media (listing photos served from listing-service local disk) — public static
         if (path.startsWith("/uploads/")) return true;
+        // media-service local-disk storage: public file reads + HMAC-signed uploads (no JWT, like S3 presign)
+        if (HttpMethod.GET.equals(method) && path.startsWith("/api/v1/media/files/")) return true;
+        if (HttpMethod.PUT.equals(method) && path.startsWith("/api/v1/media/local-upload/")) return true;
         if (path.startsWith("/api/v1/auth/")
                 && !path.equals("/api/v1/auth/password/set")
                 && !path.equals("/api/v1/auth/password/change")

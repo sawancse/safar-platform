@@ -12,7 +12,6 @@ import java.io.ByteArrayOutputStream;
 @Slf4j
 public class ImageResizeService {
 
-    private final S3Gateway s3Gateway;
     private final boolean enabled;
     private final int width;
     private final int height;
@@ -20,13 +19,11 @@ public class ImageResizeService {
     private final long maxOriginalBytes;
 
     public ImageResizeService(
-            S3Gateway s3Gateway,
             @Value("${media.resize.enabled:true}") boolean enabled,
             @Value("${media.resize.width:720}") int width,
             @Value("${media.resize.height:480}") int height,
             @Value("${media.resize.quality:0.85}") double quality,
             @Value("${media.resize.max-original-bytes:15728640}") long maxOriginalBytes) {
-        this.s3Gateway = s3Gateway;
         this.enabled = enabled;
         this.width = width;
         this.height = height;
@@ -39,17 +36,17 @@ public class ImageResizeService {
     }
 
     /**
-     * Downloads the original image from S3, generates a single resized variant,
-     * uploads it back to S3, and returns the variant CDN URL.
+     * Downloads the original image from the given storage, generates a single
+     * resized variant, stores it alongside, and returns the variant's public URL.
      * Returns null if resize fails or is skipped.
      */
-    public String resize(String originalS3Key, String cdnDomain) {
+    public String resize(String originalS3Key, StorageGateway storage) {
         if (!enabled) {
             return null;
         }
 
         try {
-            byte[] original = s3Gateway.download(originalS3Key);
+            byte[] original = storage.download(originalS3Key);
 
             if (original.length > maxOriginalBytes) {
                 log.warn("Image {} exceeds max size ({} bytes), skipping resize", originalS3Key, original.length);
@@ -73,9 +70,9 @@ public class ImageResizeService {
 
             byte[] resized = out.toByteArray();
             String variantKey = basePath + "_thumb" + extension;
-            s3Gateway.upload(variantKey, resized, "image/jpeg");
+            storage.upload(variantKey, resized, "image/jpeg");
 
-            String variantUrl = "https://" + cdnDomain + "/" + variantKey;
+            String variantUrl = storage.publicUrl(variantKey);
             log.info("Resized {} → {}x{} ({} bytes)", originalS3Key, width, height, resized.length);
             return variantUrl;
         } catch (Exception e) {

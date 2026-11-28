@@ -4,6 +4,7 @@ import com.safar.media.security.JwtAuthFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -29,6 +30,9 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/**").permitAll()
                         .requestMatchers("/api/v1/internal/**").permitAll()
                         .requestMatchers("/api/v1/media/internal/**").permitAll()
+                        // Local-disk storage: files are public reads; uploads are authorised by HMAC signature
+                        .requestMatchers(HttpMethod.GET, "/api/v1/media/files/**").permitAll()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/media/local-upload/**").permitAll()
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(e -> e

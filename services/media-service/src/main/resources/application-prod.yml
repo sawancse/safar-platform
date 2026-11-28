@@ -26,6 +26,11 @@ jwt:
   secret: ${JWT_SECRET}
 
 media:
+  storage:
+    local: ${MEDIA_STORAGE_LOCAL:true}           # S3 not in use for now; set false to switch back
+    allow-header-override: ${MEDIA_STORAGE_HEADER_OVERRIDE:false}
+    local-dir: ${MEDIA_LOCAL_DIR:/data/media}
+    public-base-url: ${MEDIA_PUBLIC_BASE_URL:https://api.bhramankaro.com}
   resize:
     enabled: ${MEDIA_RESIZE_ENABLED:true}
 
