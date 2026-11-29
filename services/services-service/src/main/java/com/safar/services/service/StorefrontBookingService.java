@@ -135,7 +135,7 @@ public class StorefrontBookingService {
         }
 
         PartnerVendor vendor = partnerVendorRepo.findByServiceListingId(listingId)
-                .or(() -> partnerVendorRepo.findByUserId(listing.getVendorUserId()))
+                .or(() -> partnerVendorRepo.findAllByUserId(listing.getVendorUserId()).stream().findFirst())
                 .orElseThrow(() -> new IllegalStateException("This vendor isn't set up to take bookings yet"));
 
         StorefrontPricing.Quote q = StorefrontPricing.quote(requested, items, units,
@@ -219,10 +219,14 @@ public class StorefrontBookingService {
     /** Assignments for the vendor's dashboard: which bookings still need accept / decline. */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> myAssignments(UUID vendorUserId) {
-        PartnerVendor stub = partnerVendorRepo.findByUserId(vendorUserId).orElse(null);
-        if (stub == null) return List.of();
+        List<EventBookingVendor> rows = new ArrayList<>();
+        for (PartnerVendor stub : partnerVendorRepo.findAllByUserId(vendorUserId)) {
+            rows.addAll(assignmentRepo.findByVendorIdOrderByCreatedAtDesc(stub.getId()));
+        }
+        rows.sort(java.util.Comparator.comparing(EventBookingVendor::getCreatedAt,
+                java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())));
         List<Map<String, Object>> out = new ArrayList<>();
-        for (EventBookingVendor v : assignmentRepo.findByVendorIdOrderByCreatedAtDesc(stub.getId())) {
+        for (EventBookingVendor v : rows) {
             if (v.getStatus() == VendorAssignmentStatus.CANCELLED) continue;
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("bookingId", v.getEventBookingId());
@@ -263,10 +267,11 @@ public class StorefrontBookingService {
     }
 
     private EventBookingVendor myPendingRow(UUID vendorUserId, UUID bookingId) {
-        PartnerVendor stub = partnerVendorRepo.findByUserId(vendorUserId)
-                .orElseThrow(() -> new IllegalStateException("Only the booked vendor can respond to this booking"));
+        java.util.Set<UUID> stubIds = new java.util.HashSet<>();
+        partnerVendorRepo.findAllByUserId(vendorUserId).forEach(s -> stubIds.add(s.getId()));
+        if (stubIds.isEmpty()) throw new IllegalStateException("Only the booked vendor can respond to this booking");
         return assignmentRepo.findByEventBookingIdOrderByCreatedAtDesc(bookingId).stream()
-                .filter(v -> v.getVendorId().equals(stub.getId()))
+                .filter(v -> stubIds.contains(v.getVendorId()))
                 .filter(v -> v.getStatus() == VendorAssignmentStatus.ASSIGNED)
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException(

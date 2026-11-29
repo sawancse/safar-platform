@@ -867,11 +867,11 @@ public class EventBookingService {
     public EventBooking completeAsVendor(UUID vendorUserId, UUID bookingId) {
         EventBooking event = eventRepo.findById(bookingId)
                 .orElseThrow(() -> new IllegalArgumentException("Event booking not found"));
-        PartnerVendor stub = partnerVendorRepo.findByUserId(vendorUserId)
-                .orElseThrow(() -> new IllegalStateException("No vendor profile found"));
+        java.util.Set<UUID> stubIds = myStubIds(vendorUserId);
+        if (stubIds.isEmpty()) throw new IllegalStateException("No vendor profile found");
 
         boolean assigned = eventBookingVendorRepo.findByEventBookingIdOrderByCreatedAtDesc(bookingId).stream()
-                .anyMatch(v -> v.getVendorId().equals(stub.getId())
+                .anyMatch(v -> stubIds.contains(v.getVendorId())
                         && v.getStatus() != VendorAssignmentStatus.CANCELLED);
         if (!assigned) throw new IllegalStateException("You are not assigned to this booking");
 
@@ -883,7 +883,7 @@ public class EventBookingService {
         event.setStatus(EventBookingStatus.COMPLETED);
         event.setCompletedAt(OffsetDateTime.now());
         EventBooking saved = eventRepo.save(event);
-        log.info("Event booking {} completed by vendor user={} stub={}", bookingId, vendorUserId, stub.getId());
+        log.info("Event booking {} completed by vendor user={}", bookingId, vendorUserId);
         return saved;
     }
 
@@ -897,11 +897,11 @@ public class EventBookingService {
     public EventBooking startJobAsVendor(UUID vendorUserId, UUID bookingId, String otp) {
         EventBooking event = eventRepo.findById(bookingId)
                 .orElseThrow(() -> new IllegalArgumentException("Event booking not found"));
-        PartnerVendor stub = partnerVendorRepo.findByUserId(vendorUserId)
-                .orElseThrow(() -> new IllegalStateException("No vendor profile found"));
+        java.util.Set<UUID> stubIds = myStubIds(vendorUserId);
+        if (stubIds.isEmpty()) throw new IllegalStateException("No vendor profile found");
 
         boolean assigned = eventBookingVendorRepo.findByEventBookingIdOrderByCreatedAtDesc(bookingId).stream()
-                .anyMatch(v -> v.getVendorId().equals(stub.getId())
+                .anyMatch(v -> stubIds.contains(v.getVendorId())
                         && v.getStatus() != VendorAssignmentStatus.CANCELLED);
         if (!assigned) throw new IllegalStateException("You are not assigned to this booking");
 
@@ -919,7 +919,7 @@ public class EventBookingService {
         event.setStatus(EventBookingStatus.IN_PROGRESS);
         event.setJobStartedAt(OffsetDateTime.now());
         EventBooking saved = eventRepo.save(event);
-        log.info("Event booking {} started by vendor user={} stub={}", bookingId, vendorUserId, stub.getId());
+        log.info("Event booking {} started by vendor user={}", bookingId, vendorUserId);
         return saved;
     }
 
@@ -934,11 +934,11 @@ public class EventBookingService {
                                               Double lat, Double lng, Integer etaMinutes) {
         EventBooking booking = eventRepo.findById(bookingId)
                 .orElseThrow(() -> new IllegalArgumentException("Booking not found: " + bookingId));
-        PartnerVendor stub = partnerVendorRepo.findByUserId(vendorUserId)
-                .orElseThrow(() -> new IllegalStateException("No vendor profile found for current user"));
+        java.util.Set<UUID> stubIds = myStubIds(vendorUserId);
+        if (stubIds.isEmpty()) throw new IllegalStateException("No vendor profile found for current user");
 
         boolean assigned = eventBookingVendorRepo.findByEventBookingIdOrderByCreatedAtDesc(bookingId).stream()
-                .anyMatch(v -> v.getVendorId().equals(stub.getId())
+                .anyMatch(v -> stubIds.contains(v.getVendorId())
                         && v.getStatus() != VendorAssignmentStatus.CANCELLED);
         if (!assigned) {
             throw new IllegalStateException("You are not assigned to this booking");
@@ -963,18 +963,22 @@ public class EventBookingService {
         if (booking.getChefId() != null) {
             throw new IllegalStateException("Booking already has a chef assigned");
         }
-        PartnerVendor stub = partnerVendorRepo.findByUserId(vendorUserId)
-                .orElseThrow(() -> new IllegalStateException(
-                        "No vendor profile found — your service listing must be approved first"));
+        List<PartnerVendor> stubs = partnerVendorRepo.findAllByUserId(vendorUserId);
+        if (stubs.isEmpty()) {
+            throw new IllegalStateException("No vendor profile found — your service listing must be approved first");
+        }
+        java.util.Set<UUID> stubIds = new java.util.HashSet<>();
+        stubs.forEach(s -> stubIds.add(s.getId()));
 
         // Already claimed by someone (including possibly self)?
         for (EventBookingVendor existing : eventBookingVendorRepo.findByEventBookingIdOrderByCreatedAtDesc(bookingId)) {
             if (existing.getStatus() != VendorAssignmentStatus.CANCELLED) {
-                if (existing.getVendorId().equals(stub.getId())) return existing;
+                if (stubIds.contains(existing.getVendorId())) return existing;
                 throw new IllegalStateException("Booking already claimed by another vendor");
             }
         }
 
+        PartnerVendor stub = stubForBooking(stubs, booking);
         EventBookingVendor row = EventBookingVendor.builder()
                 .eventBookingId(bookingId)
                 .vendorId(stub.getId())
@@ -1039,6 +1043,32 @@ public class EventBookingService {
                 extractServiceCategory(e.getMenuDescription()),
                 e.getCustomerEmail() != null ? e.getCustomerEmail() : "",
                 e.getCustomerPhone() != null ? e.getCustomerPhone() : "");
+    }
+
+    /** IDs of every PartnerVendor row (one per ServiceListing) owned by this user. */
+    private java.util.Set<UUID> myStubIds(UUID vendorUserId) {
+        java.util.Set<UUID> ids = new java.util.HashSet<>();
+        partnerVendorRepo.findAllByUserId(vendorUserId).forEach(s -> ids.add(s.getId()));
+        return ids;
+    }
+
+    /**
+     * A user with several listings has several stubs; claim with the one whose
+     * listing serves this booking's vertical (menuDescription.type). Falls back
+     * to the first stub when nothing matches.
+     */
+    private PartnerVendor stubForBooking(List<PartnerVendor> stubs, EventBooking booking) {
+        if (stubs.size() == 1) return stubs.get(0);
+        String type = extractServiceCategory(booking.getMenuDescription());
+        if (!type.isEmpty()) {
+            for (PartnerVendor s : stubs) {
+                if (s.getServiceListingId() == null) continue;
+                String listingType = serviceListingRepo.findById(s.getServiceListingId())
+                        .map(ServiceListing::getServiceType).orElse(null);
+                if (type.equals(mapListingTypeToMenuType(listingType))) return s;
+            }
+        }
+        return stubs.get(0);
     }
 
     /**
