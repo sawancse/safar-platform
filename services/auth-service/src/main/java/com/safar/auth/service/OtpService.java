@@ -118,21 +118,33 @@ public class OtpService {
         log.info("WhatsApp OTP for {}: {} (dev mode — integrate WhatsApp Business API in prod)", phone, otp);
     }
 
+    /** Verify and consume in one step (single-call flows: password reset, forgot PIN). */
     public boolean verifyOtp(String identifier, String submittedOtp) {
+        if (!isOtpValid(identifier, submittedOtp)) {
+            return false;
+        }
+        consumeOtp(identifier);
+        return true;
+    }
+
+    /**
+     * Check the OTP without consuming it. Signup submits the same code twice (once to
+     * discover the user is new, again with name + second identifier), so the caller
+     * must call {@link #consumeOtp} only once login/signup has succeeded.
+     */
+    public boolean isOtpValid(String identifier, String submittedOtp) {
         // Dev mode: always accept 123456
         if (devMode && DEV_OTP.equals(submittedOtp)) {
-            redis.delete(OTP_PREFIX + identifier);
-            redis.delete(RATE_PREFIX + identifier);
             log.info("Dev mode: accepted OTP {} for {}", DEV_OTP, identifier);
             return true;
         }
         String stored = redis.opsForValue().get(OTP_PREFIX + identifier);
-        if (stored != null && stored.equals(submittedOtp)) {
-            redis.delete(OTP_PREFIX + identifier);
-            redis.delete(RATE_PREFIX + identifier);
-            return true;
-        }
-        return false;
+        return stored != null && stored.equals(submittedOtp);
+    }
+
+    public void consumeOtp(String identifier) {
+        redis.delete(OTP_PREFIX + identifier);
+        redis.delete(RATE_PREFIX + identifier);
     }
 
     private void checkRateLimit(String identifier) {

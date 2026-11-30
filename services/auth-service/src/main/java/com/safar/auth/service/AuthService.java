@@ -42,7 +42,7 @@ public class AuthService {
 
     @Transactional
     public AuthResponse verifyOtpAndLogin(VerifyOtpRequest request) {
-        if (!otpService.verifyOtp(request.phone(), request.otp())) {
+        if (!otpService.isOtpValid(request.phone(), request.otp())) {
             throw new IllegalArgumentException("Invalid or expired OTP");
         }
 
@@ -57,12 +57,13 @@ public class AuthService {
         }
 
         syncProfile(user, isNew);
+        otpService.consumeOtp(request.phone());
         return buildAuthResponse(user);
     }
 
     @Transactional
     public AuthResponse verifyEmailOtpAndLogin(VerifyEmailOtpRequest request) {
-        if (!otpService.verifyOtp(request.email(), request.otp())) {
+        if (!otpService.isOtpValid(request.email(), request.otp())) {
             throw new IllegalArgumentException("Invalid or expired OTP");
         }
 
@@ -78,6 +79,7 @@ public class AuthService {
         }
 
         syncProfile(user, isNew);
+        otpService.consumeOtp(request.email());
         return buildAuthResponse(user);
     }
 
