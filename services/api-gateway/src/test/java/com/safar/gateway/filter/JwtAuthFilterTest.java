@@ -136,4 +136,83 @@ class JwtAuthFilterTest {
 
         assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     }
+
+    private ServerWebExchange forwarded(MockServerHttpRequest request) {
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+        filter.filter(MockServerWebExchange.from(request),
+                ex -> { captured.set(ex); return Mono.empty(); }).block();
+        return captured.get();
+    }
+
+    private HttpStatus rejected(MockServerHttpRequest request) {
+        MockServerWebExchange exchange = MockServerWebExchange.from(request);
+        AtomicBoolean chainCalled = new AtomicBoolean(false);
+        filter.filter(exchange, ex -> { chainCalled.set(true); return Mono.empty(); }).block();
+        assertThat(chainCalled.get()).as("must not be forwarded").isFalse();
+        return (HttpStatus) exchange.getResponse().getStatusCode();
+    }
+
+    @Test
+    void publicPath_noToken_stripsSpoofedIdentity() {
+        HttpHeaders h = forwarded(MockServerHttpRequest.get("/api/v1/listings")
+                .header("X-User-Id", "attacker").header("x-user-role", "ADMIN").build())
+                .getRequest().getHeaders();
+        assertThat(h.containsKey("X-User-Id")).isFalse();
+        assertThat(h.containsKey("X-User-Role")).isFalse();
+    }
+
+    @Test
+    void publicPath_invalidToken_stripsSpoofedIdentity() {
+        when(jwtUtil.validateToken("bad.token")).thenThrow(new JwtException("invalid"));
+        HttpHeaders h = forwarded(MockServerHttpRequest.get("/api/v1/listings")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer bad.token")
+                .header("X-User-Id", "attacker").header("X-User-Role", "ADMIN").build())
+                .getRequest().getHeaders();
+        assertThat(h.containsKey("X-User-Id")).isFalse();
+        assertThat(h.containsKey("X-User-Role")).isFalse();
+    }
+
+    @Test
+    void validToken_overridesSpoofedIdentity() {
+        HttpHeaders h = forwarded(MockServerHttpRequest.get("/api/v1/users/me")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + VALID_TOKEN)
+                .header("X-User-Id", "attacker", "attacker2").header("X-User-Role", "ADMIN").build())
+                .getRequest().getHeaders();
+        assertThat(h.get("X-User-Id")).containsExactly(USER_ID.toString());
+        assertThat(h.get("X-User-Role")).containsExactly("GUEST");
+    }
+
+    @Test
+    void sensitiveAuthPaths_noToken_return401() {
+        for (String p : new String[]{"admin/impersonate", "device/trust", "devices", "devices/all",
+                "password/set", "password/change", "pin/set", "pin/change", "pin/reset", "pin",
+                "some-future-endpoint", "admin/%69mpersonate"}) {
+            assertThat(rejected(MockServerHttpRequest.method(org.springframework.http.HttpMethod.POST,
+                    java.net.URI.create("/api/v1/auth/" + p))
+                    .header("X-User-Id", "attacker").header("X-User-Role", "ADMIN").build()))
+                    .as(p).isEqualTo(HttpStatus.UNAUTHORIZED);
+        }
+    }
+
+    @Test
+    void loginPaths_noToken_passThrough() {
+        for (String p : new String[]{"otp/send", "otp/verify", "otp/email/send", "otp/email/verify",
+                "otp/whatsapp/send", "google/signin", "apple/signin", "refresh", "logout", "logout-all",
+                "device/check", "password/signin", "password/reset", "check-method",
+                "identifier/exists", "auth-options", "pin/signin", "pin/forgot", "pin/check"}) {
+            assertThat(forwarded(MockServerHttpRequest.post("/api/v1/auth/" + p).build())).as(p).isNotNull();
+        }
+    }
+
+    @Test
+    void internalPaths_blockedEvenWithToken() {
+        for (String p : new String[]{"/api/v1/internal/bookings/x", "/api/v1/%69nternal/bookings/x",
+                "/api/v1/internal;a=b/bookings/x", "/api/v1/messages/internal",
+                "/api/v1/insurance/marketplace/internal/issue"}) {
+            assertThat(rejected(MockServerHttpRequest.method(org.springframework.http.HttpMethod.POST,
+                    java.net.URI.create(p))
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + VALID_TOKEN).build()))
+                    .as(p).isEqualTo(HttpStatus.NOT_FOUND);
+        }
+    }
 }

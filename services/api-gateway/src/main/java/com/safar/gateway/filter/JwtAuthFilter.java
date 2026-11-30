@@ -10,6 +10,7 @@ import org.springframework.core.Ordered;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.server.PathContainer;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.stereotype.Component;
@@ -35,20 +36,46 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
             "/api/v1/auth/otp/verify",
             "/api/v1/auth/otp/email/send",
             "/api/v1/auth/otp/email/verify",
+            "/api/v1/auth/otp/whatsapp/send",
             "/api/v1/auth/google/signin",
+            "/api/v1/auth/apple/signin",
             "/api/v1/auth/refresh",
-            "/api/v1/auth/logout"
+            "/api/v1/auth/logout",
+            "/api/v1/auth/logout-all",          // authenticated by the refresh token in the body
+            "/api/v1/auth/device/check",
+            "/api/v1/auth/password/signin",
+            "/api/v1/auth/password/reset",      // OTP-verified
+            "/api/v1/auth/check-method",
+            "/api/v1/auth/identifier/exists",
+            "/api/v1/auth/auth-options",
+            "/api/v1/auth/pin/signin",
+            "/api/v1/auth/pin/forgot",          // OTP-verified
+            "/api/v1/auth/pin/check"
     );
+
+    // Identity headers downstream services trust. Only this filter may set them.
+    private static final List<String> IDENTITY_HEADERS = List.of("X-User-Id", "X-User-Role");
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-        ServerHttpRequest request = exchange.getRequest();
+        // Drop client-supplied identity before anything else, or a caller with no token
+        // could impersonate any user (or ADMIN) on public paths.
+        ServerHttpRequest request = exchange.getRequest().mutate()
+                .headers(h -> IDENTITY_HEADERS.forEach(h::remove))
+                .build();
+        exchange = exchange.mutate().request(request).build();
         String path = request.getPath().value();
         HttpMethod method = request.getMethod();
 
         // Allow CORS preflight requests through without auth
         if (HttpMethod.OPTIONS.equals(method)) {
             return chain.filter(exchange);
+        }
+
+        // Service-to-service endpoints are called directly, never through the gateway
+        if (isInternal(request)) {
+            log.warn("Blocked external request to internal path: {} {}", method, path);
+            return onError(exchange, HttpStatus.NOT_FOUND);
         }
 
         boolean publicPath = isPublic(path, method);
@@ -85,6 +112,14 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
         return chain.filter(exchange);
     }
 
+    /** Compares decoded segments, as routing does, so %69nternal or internal;x cannot slip past. */
+    private boolean isInternal(ServerHttpRequest request) {
+        return request.getPath().elements().stream()
+                .filter(PathContainer.PathSegment.class::isInstance)
+                .map(e -> ((PathContainer.PathSegment) e).valueToMatch())
+                .anyMatch("internal"::equalsIgnoreCase);
+    }
+
     private boolean isPublic(String path, HttpMethod method) {
         if (PUBLIC_PATHS.contains(path)) return true;
         // Uploaded media (listing photos served from listing-service local disk) — public static
@@ -92,13 +127,6 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
         // media-service local-disk storage: public file reads + HMAC-signed uploads (no JWT, like S3 presign)
         if (HttpMethod.GET.equals(method) && path.startsWith("/api/v1/media/files/")) return true;
         if (HttpMethod.PUT.equals(method) && path.startsWith("/api/v1/media/local-upload/")) return true;
-        if (path.startsWith("/api/v1/auth/")
-                && !path.equals("/api/v1/auth/password/set")
-                && !path.equals("/api/v1/auth/password/change")
-                && !path.equals("/api/v1/auth/pin/set")
-                && !path.equals("/api/v1/auth/pin/change")
-                && !path.equals("/api/v1/auth/pin/reset")
-                && !(path.equals("/api/v1/auth/pin") && HttpMethod.DELETE.equals(method))) return true;
         // Public read access for listing search/browse (exclude auth-required paths)
         if (HttpMethod.GET.equals(method) && path.startsWith("/api/v1/listings")
                 && !path.contains("/mine")
@@ -243,8 +271,6 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
         if (HttpMethod.POST.equals(method) && path.equals("/api/v1/dishes/match-chefs")) return true;
         // Flights — search is public (no login needed to search flights)
         if (HttpMethod.GET.equals(method) && path.equals("/api/v1/flights/search")) return true;
-        // Internal service-to-service endpoints — no user auth
-        if (path.startsWith("/api/v1/internal/")) return true;
         return false;
     }
 
