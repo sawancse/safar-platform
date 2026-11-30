@@ -91,17 +91,11 @@ public class AuthService {
                     "Email is required to create a new account. Please provide your email address.");
         }
 
-        // Cross-check email (case-insensitive, matches LOWER(email) unique index)
-        User existingByEmail = userRepository.findByEmailIgnoreCase(email).orElse(null);
-        if (existingByEmail != null) {
-            if (existingByEmail.getPhone() != null && !existingByEmail.getPhone().equals(phone)) {
-                throw new DuplicateAccountException(
-                        "This email is already registered with another phone number. "
-                                + "Please sign in using email OTP instead.");
-            }
-            existingByEmail.setPhone(phone);
-            log.info("Linked verified phone {} to existing email account {}", phone, existingByEmail.getId());
-            return userRepository.save(existingByEmail);
+        // Only the phone was proven by OTP. Never attach it to an existing account via the
+        // unverified email: that would hand the account to whoever typed the address.
+        if (userRepository.findByEmailIgnoreCase(email).isPresent()) {
+            throw new DuplicateAccountException(
+                    "This email is already registered. Please sign in with email instead.");
         }
 
         return userRepository.save(User.builder()
@@ -118,17 +112,10 @@ public class AuthService {
                     "Phone number is required to create a new account. Please provide your phone number.");
         }
 
-        User existingByPhone = userRepository.findByPhone(phone).orElse(null);
-        if (existingByPhone != null) {
-            if (existingByPhone.getEmail() != null
-                    && !existingByPhone.getEmail().equalsIgnoreCase(email)) {
-                throw new DuplicateAccountException(
-                        "This phone number is already registered with another email. "
-                                + "Please sign in using phone OTP instead.");
-            }
-            existingByPhone.setEmail(email);
-            log.info("Linked verified email {} to existing phone account {}", email, existingByPhone.getId());
-            return userRepository.save(existingByPhone);
+        // Only the email was proven by OTP; see signupNewUserWithPhone.
+        if (userRepository.findByPhone(phone).isPresent()) {
+            throw new DuplicateAccountException(
+                    "This phone number is already registered. Please sign in with phone instead.");
         }
 
         return userRepository.save(User.builder()

@@ -32,8 +32,13 @@ public class OtpService {
     @Value("${otp.provider:log}")
     private String otpProvider; // "log" | "msg91"
 
+    // Wrong guesses allowed per issued OTP, after which it is discarded
+    @Value("${otp.max-verify-attempts:5}")
+    private int maxVerifyAttempts = 5;
+
     private static final String OTP_PREFIX    = "otp:";
     private static final String RATE_PREFIX   = "otp:rate:";
+    private static final String TRY_PREFIX    = "otp:attempts:";
     private static final String DEV_OTP       = "123456";
     private static final int    MAX_ATTEMPTS  = 3;
 
@@ -45,11 +50,7 @@ public class OtpService {
         checkRateLimit(phone);
 
         String otp = generateOtp();
-        redis.opsForValue().set(
-                OTP_PREFIX + phone,
-                otp,
-                Duration.ofMinutes(otpExpiryMinutes)
-        );
+        storeOtp(phone, otp);
 
         if ("msg91".equalsIgnoreCase(otpProvider)) {
             boolean sent = msg91Client.sendOtp(phone, otp);
@@ -75,11 +76,7 @@ public class OtpService {
         checkRateLimit(email);
 
         String otp = generateOtp();
-        redis.opsForValue().set(
-                OTP_PREFIX + email,
-                otp,
-                Duration.ofMinutes(otpExpiryMinutes)
-        );
+        storeOtp(email, otp);
 
         try {
             SimpleMailMessage msg = new SimpleMailMessage();
@@ -106,11 +103,7 @@ public class OtpService {
         checkRateLimit(phone);
 
         String otp = generateOtp();
-        redis.opsForValue().set(
-                OTP_PREFIX + phone,
-                otp,
-                Duration.ofMinutes(otpExpiryMinutes)
-        );
+        storeOtp(phone, otp);
 
         // In production: send via WhatsApp Business API (Meta Cloud API)
         // Requires WhatsApp Business Account + approved message template
@@ -138,17 +131,49 @@ public class OtpService {
             log.info("Dev mode: accepted OTP {} for {}", DEV_OTP, identifier);
             return true;
         }
-        String stored = redis.opsForValue().get(OTP_PREFIX + identifier);
-        return stored != null && stored.equals(submittedOtp);
+        String otpKey = OTP_PREFIX + normalize(identifier);
+        String tryKey = TRY_PREFIX + normalize(identifier);
+
+        // Count the guess before comparing so parallel requests cannot exceed the limit
+        Long tries = redis.opsForValue().increment(tryKey);
+        if (tries != null && tries == 1) {
+            redis.expire(tryKey, Duration.ofMinutes(otpExpiryMinutes));
+        }
+        if (tries != null && tries <= maxVerifyAttempts) {
+            String stored = redis.opsForValue().get(otpKey);
+            if (stored != null && stored.equals(submittedOtp)) {
+                redis.delete(tryKey);
+                return true;
+            }
+            if (tries < maxVerifyAttempts) {
+                return false;
+            }
+        }
+        redis.delete(otpKey);
+        throw new IllegalStateException("Too many incorrect attempts. Please request a new code.");
     }
 
     public void consumeOtp(String identifier) {
-        redis.delete(OTP_PREFIX + identifier);
-        redis.delete(RATE_PREFIX + identifier);
+        redis.delete(OTP_PREFIX + normalize(identifier));
+        redis.delete(RATE_PREFIX + normalize(identifier));
+    }
+
+    private void storeOtp(String identifier, String otp) {
+        redis.delete(TRY_PREFIX + normalize(identifier));
+        redis.opsForValue().set(
+                OTP_PREFIX + normalize(identifier),
+                otp,
+                Duration.ofMinutes(otpExpiryMinutes)
+        );
+    }
+
+    /** Account lookup ignores email case, so limits must too (A@x.com == a@x.com). */
+    private static String normalize(String identifier) {
+        return identifier == null ? "" : identifier.trim().toLowerCase(java.util.Locale.ROOT);
     }
 
     private void checkRateLimit(String identifier) {
-        String key = RATE_PREFIX + identifier;
+        String key = RATE_PREFIX + normalize(identifier);
         Long count = redis.opsForValue().increment(key);
         if (count == 1) {
             redis.expire(key, Duration.ofHours(1));

@@ -15,6 +15,7 @@ import org.springframework.web.client.RestTemplate;
 
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -92,5 +93,35 @@ class AuthServiceOtpSignupTest {
                 new VerifyOtpRequest(PHONE, OTP, "Ravi Kumar", EMAIL)))
                 .hasMessageContaining("Invalid or expired OTP");
         verify(otpService, never()).consumeOtp(anyString());
+    }
+
+    @Test
+    void phoneSignup_emailOfExistingAccount_isNotLinked() {
+        User victim = User.builder().email(EMAIL).build(); // email-only account, no phone
+        when(otpService.isOtpValid(PHONE, OTP)).thenReturn(true);
+        when(userRepository.findByPhone(PHONE)).thenReturn(Optional.empty());
+        when(userRepository.findByEmailIgnoreCase(EMAIL)).thenReturn(Optional.of(victim));
+
+        assertThatThrownBy(() -> authService.verifyOtpAndLogin(
+                new VerifyOtpRequest(PHONE, OTP, "Mallory", EMAIL)))
+                .isInstanceOf(DuplicateAccountException.class);
+        assertThat(victim.getPhone()).isNull();
+        verify(userRepository, never()).save(any());
+        verifyNoInteractions(jwtService);
+    }
+
+    @Test
+    void emailSignup_phoneOfExistingAccount_isNotLinked() {
+        User victim = User.builder().phone(PHONE).build(); // phone-only account, no email
+        when(otpService.isOtpValid(EMAIL, OTP)).thenReturn(true);
+        when(userRepository.findByEmailIgnoreCase(EMAIL)).thenReturn(Optional.empty());
+        when(userRepository.findByPhone(PHONE)).thenReturn(Optional.of(victim));
+
+        assertThatThrownBy(() -> authService.verifyEmailOtpAndLogin(
+                new VerifyEmailOtpRequest(EMAIL, OTP, "Mallory", PHONE)))
+                .isInstanceOf(DuplicateAccountException.class);
+        assertThat(victim.getEmail()).isNull();
+        verify(userRepository, never()).save(any());
+        verifyNoInteractions(jwtService);
     }
 }
