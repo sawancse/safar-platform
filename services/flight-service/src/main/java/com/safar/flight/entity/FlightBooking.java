@@ -115,6 +115,14 @@ public class FlightBooking {
 
     private Long refundAmountPaise;
 
+    @Column(length = 100)
+    private String razorpayRefundId;
+
+    @Column(length = 500)
+    private String refundError;
+
+    private Instant refundedAt;
+
     @CreationTimestamp
     @Column(nullable = false, updatable = false)
     private Instant createdAt;

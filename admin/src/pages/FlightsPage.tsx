@@ -210,9 +210,10 @@ export default function FlightsPage() {
               Cancel
             </Button>
           )}
-          {r.paymentStatus === 'PAID' && r.status !== 'REFUNDED' && (
-            <Button size="small" onClick={(e) => { e.stopPropagation(); setRefundModal({ open: true, booking: r }); setRefundAmount(null); }}>
-              Refund
+          {(r.paymentStatus === 'PAID' || r.paymentStatus === 'REFUND_FAILED') && r.status !== 'REFUNDED' && (
+            <Button size="small" danger={r.paymentStatus === 'REFUND_FAILED'}
+              onClick={(e) => { e.stopPropagation(); setRefundModal({ open: true, booking: r }); setRefundAmount(null); }}>
+              {r.paymentStatus === 'REFUND_FAILED' ? 'Retry refund' : 'Refund'}
             </Button>
           )}
         </Space>
@@ -395,7 +396,21 @@ export default function FlightsPage() {
               <Descriptions.Item label="Total">{drawerBooking.totalAmountPaise ? INR(drawerBooking.totalAmountPaise) : '—'}</Descriptions.Item>
               <Descriptions.Item label="Tax">{drawerBooking.taxPaise ? INR(drawerBooking.taxPaise) : '—'}</Descriptions.Item>
               <Descriptions.Item label="Platform fee">{drawerBooking.platformFeePaise ? INR(drawerBooking.platformFeePaise) : '—'}</Descriptions.Item>
-              <Descriptions.Item label="Payment status">{drawerBooking.paymentStatus}</Descriptions.Item>
+              <Descriptions.Item label="Payment status">
+                {drawerBooking.paymentStatus === 'REFUND_FAILED'
+                  ? <Tag color="red">REFUND_FAILED</Tag>
+                  : drawerBooking.paymentStatus}
+              </Descriptions.Item>
+              {drawerBooking.refundError && (
+                <Descriptions.Item label="Refund error">
+                  <Text type="danger" style={{ fontSize: 12 }}>{drawerBooking.refundError}</Text>
+                </Descriptions.Item>
+              )}
+              {drawerBooking.razorpayRefundId && (
+                <Descriptions.Item label="Razorpay refund">
+                  <Text code style={{ fontSize: 11 }}>{drawerBooking.razorpayRefundId}</Text>
+                </Descriptions.Item>
+              )}
               <Descriptions.Item label="Razorpay order">
                 <Text code style={{ fontSize: 11 }}>{drawerBooking.razorpayOrderId || '—'}</Text>
               </Descriptions.Item>

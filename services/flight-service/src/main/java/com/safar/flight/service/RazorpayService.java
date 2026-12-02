@@ -74,6 +74,39 @@ public class RazorpayService {
         }
     }
 
+    /**
+     * Refund (part of) a captured payment. Returns the Razorpay refund id (rfnd_XXXX).
+     * Razorpay itself rejects refunds that would exceed the captured amount, so a
+     * retried full refund cannot pay out twice.
+     */
+    public String refund(String paymentId, long amountPaise, String receipt) {
+        try {
+            ObjectNode body = objectMapper.createObjectNode();
+            body.put("amount", amountPaise);
+            body.put("speed", "normal");
+            body.put("receipt", receipt);
+            String basic = Base64.getEncoder()
+                    .encodeToString((keyId + ":" + keySecret).getBytes(StandardCharsets.UTF_8));
+            String raw = razorpayWebClient.post()
+                    .uri("/v1/payments/{id}/refund", paymentId)
+                    .header(HttpHeaders.AUTHORIZATION, "Basic " + basic)
+                    .bodyValue(objectMapper.writeValueAsString(body))
+                    .retrieve()
+                    .bodyToMono(String.class)
+                    .timeout(Duration.ofSeconds(15))
+                    .block();
+            JsonNode resp = objectMapper.readTree(raw == null ? "{}" : raw);
+            String refundId = resp.path("id").asText("");
+            if (refundId.isBlank()) throw new IllegalStateException("Razorpay returned no refund id");
+            return refundId;
+        } catch (org.springframework.web.reactive.function.client.WebClientResponseException e) {
+            throw new IllegalStateException("Razorpay refund failed: " + e.getStatusCode() + " "
+                    + e.getResponseBodyAsString(), e);
+        } catch (Exception e) {
+            throw new IllegalStateException("Razorpay refund failed: " + e.getMessage(), e);
+        }
+    }
+
     /** Checkout signature: HMAC_SHA256(orderId|paymentId, keySecret) == signature (constant-time). */
     public boolean verifyPaymentSignature(String orderId, String paymentId, String signature) {
         if (!isConfigured() || orderId == null || paymentId == null || signature == null) return false;

@@ -26,6 +26,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -47,7 +48,7 @@ class FlightPaymentTest {
 
     @BeforeEach
     void setUp() {
-        razorpay = new RazorpayService(mock(WebClient.class), new ObjectMapper());
+        razorpay = spy(new RazorpayService(mock(WebClient.class), new ObjectMapper()));
         ReflectionTestUtils.setField(razorpay, "keyId", "rzp_test_x");
         ReflectionTestUtils.setField(razorpay, "keySecret", SECRET);
         service = new FlightBookingService(registry, bookingRepository, searchEventRepository,
@@ -103,6 +104,56 @@ class FlightPaymentTest {
         assertThatThrownBy(() -> service.getBooking(UUID.randomUUID(), bookingId))
                 .isInstanceOf(java.util.NoSuchElementException.class);
         assertThat(service.getBooking(userId, bookingId).bookingRef()).isEqualTo("SF-TEST1234");
+    }
+
+    private void markPaid() {
+        booking.setStatus(FlightBookingStatus.CONFIRMED);
+        booking.setPaymentStatus("PAID");
+        booking.setRazorpayPaymentId("pay_real1");
+        booking.setProvider("DUFFEL");
+    }
+
+    @Test
+    void userCancelSendsRealRazorpayRefund() {
+        markPaid();
+        doReturn("rfnd_1").when(razorpay).refund("pay_real1", 500_000L, "SF-TEST1234");
+        var resp = service.cancelBooking(userId, bookingId);
+        verify(razorpay).refund("pay_real1", 500_000L, "SF-TEST1234");
+        assertThat(resp.status()).isEqualTo(FlightBookingStatus.REFUNDED);
+        assertThat(booking.getRazorpayRefundId()).isEqualTo("rfnd_1");
+        assertThat(booking.getPaymentStatus()).isEqualTo("REFUND_INITIATED");
+    }
+
+    @Test
+    void failedRazorpayRefundIsRecordedForRetry() {
+        markPaid();
+        doThrow(new IllegalStateException("Razorpay refund failed: 400 BAD_REQUEST"))
+                .when(razorpay).refund(any(), anyLong(), any());
+        var resp = service.cancelBooking(userId, bookingId);
+        assertThat(resp.status()).isEqualTo(FlightBookingStatus.CANCELLED);
+        assertThat(booking.getPaymentStatus()).isEqualTo("REFUND_FAILED");
+        assertThat(booking.getRefundError()).contains("400");
+
+        // Admin retry succeeds
+        doReturn("rfnd_2").when(razorpay).refund(any(), anyLong(), any());
+        service.adminRefund(bookingId, null);
+        assertThat(booking.getStatus()).isEqualTo(FlightBookingStatus.REFUNDED);
+        assertThat(booking.getRazorpayRefundId()).isEqualTo("rfnd_2");
+        assertThat(booking.getRefundError()).isNull();
+    }
+
+    @Test
+    void adminRefundGuards() {
+        // unpaid booking: nothing to refund
+        assertThatThrownBy(() -> service.adminRefund(bookingId, null)).isInstanceOf(IllegalStateException.class);
+        markPaid();
+        // more than the customer paid (fare 5000 + fee 100)
+        assertThatThrownBy(() -> service.adminRefund(bookingId, 510_001L)).isInstanceOf(IllegalArgumentException.class);
+        doReturn("rfnd_3").when(razorpay).refund(any(), anyLong(), any());
+        service.adminRefund(bookingId, 510_000L);
+        // no second refund
+        assertThatThrownBy(() -> service.adminRefund(bookingId, 100L)).isInstanceOf(IllegalStateException.class);
+        verify(razorpay, times(1)).refund(any(), anyLong(), any());
     }
 
     @Test

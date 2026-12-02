@@ -88,27 +88,7 @@ public class FlightAdminController {
             @RequestParam(required = false) String reason,
             Authentication auth) {
         requireAdmin(auth);
-
-        FlightBooking booking = bookingRepository.findById(id)
-                .orElseThrow(() -> new NoSuchElementException("Booking not found: " + id));
-
-        if (booking.getStatus() == FlightBookingStatus.CANCELLED
-                || booking.getStatus() == FlightBookingStatus.REFUNDED) {
-            throw new IllegalStateException("Booking already cancelled/refunded");
-        }
-
-        booking.setStatus(FlightBookingStatus.CANCELLED);
-        booking.setCancellationReason(reason != null ? reason : "Cancelled by admin");
-        booking.setCancelledAt(Instant.now());
-
-        if ("PAID".equals(booking.getPaymentStatus())) {
-            booking.setPaymentStatus("REFUND_INITIATED");
-            booking.setRefundAmountPaise(booking.getTotalAmountPaise());
-        }
-
-        bookingRepository.save(booking);
-        log.info("Admin cancelled flight booking: {} reason: {}", booking.getBookingRef(), reason);
-        return ResponseEntity.ok(booking);
+        return ResponseEntity.ok(flightService.adminCancel(id, reason));
     }
 
     @PostMapping("/{id}/refund")
@@ -117,17 +97,9 @@ public class FlightAdminController {
             @RequestParam(required = false) Long amountPaise,
             Authentication auth) {
         requireAdmin(auth);
-
-        FlightBooking booking = bookingRepository.findById(id)
-                .orElseThrow(() -> new NoSuchElementException("Booking not found: " + id));
-
-        long refund = amountPaise != null ? amountPaise : booking.getTotalAmountPaise();
-        booking.setRefundAmountPaise(refund);
-        booking.setPaymentStatus("REFUND_INITIATED");
-        booking.setStatus(FlightBookingStatus.REFUNDED);
-
-        bookingRepository.save(booking);
-        log.info("Admin initiated refund for flight booking: {} amount: {} paise", booking.getBookingRef(), refund);
+        FlightBooking booking = flightService.adminRefund(id, amountPaise);
+        log.info("Admin refund for flight booking {}: {} paise, payment status {}",
+                booking.getBookingRef(), booking.getRefundAmountPaise(), booking.getPaymentStatus());
         return ResponseEntity.ok(booking);
     }
 

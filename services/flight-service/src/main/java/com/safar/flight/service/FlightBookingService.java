@@ -271,11 +271,9 @@ public class FlightBookingService {
             // No payment to refund — straight to CANCELLED
             booking.setStatus(FlightBookingStatus.CANCELLED);
         } else if (refundPaise <= AUTO_REFUND_THRESHOLD_PAISE) {
-            // Auto-confirm small refunds per Tree-4
-            booking.setRefundAmountPaise(refundPaise);
-            booking.setPaymentStatus("REFUND_INITIATED");
-            booking.setStatus(FlightBookingStatus.REFUNDED);
-            log.info("Flight booking {} auto-refunded ₹{}", booking.getBookingRef(), refundPaise / 100);
+            // Auto-refund small amounts per Tree-4 — real Razorpay refund.
+            booking.setStatus(FlightBookingStatus.CANCELLED);
+            refundPayment(booking, refundPaise);
         } else {
             // Above threshold → admin queue
             booking.setStatus(FlightBookingStatus.CANCELLED);
@@ -321,17 +319,117 @@ public class FlightBookingService {
         approval.setReviewNotes(notes);
         approval = refundApprovalRepository.save(approval);
 
-        // Update the linked booking to mark refund initiated
-        FlightBooking booking = bookingRepository.findById(approval.getFlightBookingId()).orElse(null);
-        if (booking != null) {
-            booking.setRefundAmountPaise(amount);
+        // Send the real refund. Approval only becomes COMPLETED once Razorpay accepts it;
+        // on failure it stays APPROVED and the booking shows REFUND_FAILED for retry.
+        FlightBooking booking = bookingRepository.findById(approval.getFlightBookingId())
+                .orElseThrow(() -> new NoSuchElementException("Booking not found for approval " + approvalId));
+        boolean ok = refundPayment(booking, amount);
+        bookingRepository.save(booking);
+        if (ok) {
+            approval.setStatus("COMPLETED");
+            approval.setCompletedAt(Instant.now());
+        }
+        return refundApprovalRepository.save(approval);
+    }
+
+    /** Admin cancels a booking; refunds the fare in full if it was paid. */
+    @Transactional
+    public FlightBooking adminCancel(UUID bookingId, String reason) {
+        FlightBooking booking = bookingRepository.findById(bookingId)
+                .orElseThrow(() -> new NoSuchElementException("Booking not found: " + bookingId));
+        if (booking.getStatus() == FlightBookingStatus.CANCELLED
+                || booking.getStatus() == FlightBookingStatus.REFUNDED) {
+            throw new IllegalStateException("Booking already cancelled/refunded");
+        }
+        try {
+            FlightProvider p = booking.getProvider() != null
+                    ? FlightProvider.valueOf(booking.getProvider())
+                    : registry.primary().providerType();
+            registry.get(p).cancel(booking.getDuffelOrderId());
+        } catch (Exception e) {
+            log.warn("Provider cancel failed for {}; proceeding with local cancel: {}",
+                    booking.getBookingRef(), e.getMessage());
+        }
+        booking.setStatus(FlightBookingStatus.CANCELLED);
+        booking.setCancellationReason(reason != null ? reason : "Cancelled by admin");
+        booking.setCancelledAt(Instant.now());
+        if ("PAID".equals(booking.getPaymentStatus())) {
+            refundPayment(booking, booking.getTotalAmountPaise());
+        }
+        booking = bookingRepository.save(booking);
+        log.info("Admin cancelled flight booking: {} reason: {}", booking.getBookingRef(), reason);
+        publishEvent("flight.booking.cancelled", booking);
+        return booking;
+    }
+
+    /**
+     * Admin refund, or retry of a failed one. Amount defaults to the fare
+     * (platform fee kept) and can never exceed what the customer paid.
+     */
+    @Transactional
+    public FlightBooking adminRefund(UUID bookingId, Long amountPaise) {
+        FlightBooking booking = bookingRepository.findById(bookingId)
+                .orElseThrow(() -> new NoSuchElementException("Booking not found: " + bookingId));
+        if (booking.getStatus() != FlightBookingStatus.CANCELLED
+                && booking.getStatus() != FlightBookingStatus.REFUNDED) {
+            booking.setStatus(FlightBookingStatus.CANCELLED);
+            booking.setCancelledAt(Instant.now());
+            booking.setCancellationReason("Refunded by admin");
+        }
+        refundPayment(booking, amountPaise != null ? amountPaise : booking.getTotalAmountPaise());
+        return bookingRepository.save(booking);
+    }
+
+    /**
+     * The single place a flight refund happens. Sends the refund to Razorpay and
+     * records the outcome on the booking (caller saves). Returns true on success.
+     * On a Razorpay error the booking is left CANCELLED with paymentStatus
+     * REFUND_FAILED + refundError, so an admin can retry via adminRefund.
+     */
+    boolean refundPayment(FlightBooking booking, Long requestedPaise) {
+        String ps = booking.getPaymentStatus();
+        if (!"PAID".equals(ps) && !"REFUND_FAILED".equals(ps)) {
+            throw new IllegalStateException("Booking " + booking.getBookingRef()
+                    + " has nothing to refund (payment status " + ps + ")");
+        }
+        if (booking.getRazorpayRefundId() != null) {
+            throw new IllegalStateException("Booking " + booking.getBookingRef() + " was already refunded");
+        }
+        long paid = chargeablePaise(booking);
+        long amount = requestedPaise != null ? requestedPaise : booking.getTotalAmountPaise();
+        if (amount <= 0 || amount > paid) {
+            throw new IllegalArgumentException("Refund amount must be between 1 and " + paid + " paise");
+        }
+
+        String paymentId = booking.getRazorpayPaymentId();
+        booking.setRefundAmountPaise(amount);
+        try {
+            String refundId;
+            if (paymentId != null && paymentId.startsWith("SBX-")) {
+                refundId = "SBX-REFUND";   // dev sandbox booking, no money moved
+            } else if (!razorpayService.isConfigured()) {
+                throw new IllegalStateException("Razorpay keys are not configured");
+            } else if (paymentId == null || paymentId.isBlank()) {
+                throw new IllegalStateException("Booking has no Razorpay payment id");
+            } else {
+                refundId = razorpayService.refund(paymentId, amount, booking.getBookingRef());
+            }
+            booking.setRazorpayRefundId(refundId);
+            booking.setRefundError(null);
+            booking.setRefundedAt(Instant.now());
             booking.setPaymentStatus("REFUND_INITIATED");
             booking.setStatus(FlightBookingStatus.REFUNDED);
-            bookingRepository.save(booking);
+            log.info("Flight booking {} refunded ₹{} (refund {})",
+                    booking.getBookingRef(), amount / 100, refundId);
+            return true;
+        } catch (Exception e) {
+            String msg = e.getMessage() == null ? e.toString() : e.getMessage();
+            booking.setPaymentStatus("REFUND_FAILED");
+            booking.setRefundError(msg.length() > 500 ? msg.substring(0, 500) : msg);
+            log.error("Flight booking {} refund of ₹{} FAILED: {}",
+                    booking.getBookingRef(), amount / 100, msg);
+            return false;
         }
-        approval.setStatus("COMPLETED");
-        approval.setCompletedAt(Instant.now());
-        return refundApprovalRepository.save(approval);
     }
 
     /** Admin rejects a refund request — booking stays CANCELLED but no refund. */
