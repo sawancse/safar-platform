@@ -57,6 +57,16 @@ jwt:
 flight:
   providers:
     primary: ${FLIGHT_PRIMARY_PROVIDER:DUFFEL}     # which adapter handles new bookings
+  payment:
+    # DEV ONLY. true = confirm-payment skips Razorpay when keys are unset (no charge).
+    # Must stay false in prod: with it off, a booking can only be confirmed by a
+    # server-created Razorpay order + valid checkout signature.
+    sandbox-confirm: ${FLIGHT_PAYMENT_SANDBOX_CONFIRM:false}
+
+razorpay:
+  key-id: ${RAZORPAY_KEY_ID:}
+  key-secret: ${RAZORPAY_KEY_SECRET:}
+  base-url: ${RAZORPAY_BASE_URL:https://api.razorpay.com}
 
 amadeus:
   client-id: ${AMADEUS_CLIENT_ID:test_client_id}

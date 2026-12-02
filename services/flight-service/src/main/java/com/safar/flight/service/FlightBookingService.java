@@ -14,6 +14,7 @@ import com.safar.flight.repository.FlightSearchEventRepository;
 import com.safar.flight.repository.RefundApprovalRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -39,6 +40,11 @@ public class FlightBookingService {
     private final RefundApprovalRepository refundApprovalRepository;
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final ObjectMapper objectMapper;
+    private final RazorpayService razorpayService;
+
+    /** DEV ONLY: allow confirm without Razorpay when keys are unset. Default false. */
+    @Value("${flight.payment.sandbox-confirm:false}")
+    private boolean sandboxConfirm;
 
     /** Refunds at-or-below this amount auto-confirm; above goes to admin review. Per Tree-4. */
     private static final long AUTO_REFUND_THRESHOLD_PAISE = 10_00_000L;     // ₹10,000
@@ -133,9 +139,64 @@ public class FlightBookingService {
         }
     }
 
+    /** Amount we charge = provider fare (incl. taxes) + platform fee. Server-side only. */
+    private static long chargeablePaise(FlightBooking b) {
+        long total = b.getTotalAmountPaise() != null ? b.getTotalAmountPaise() : 0L;
+        long fee = b.getPlatformFeePaise() != null ? b.getPlatformFeePaise() : 0L;
+        return total + fee;
+    }
+
+    /**
+     * Step 1 of payment: create (or reuse) a Razorpay order for this booking.
+     * The amount comes from the booking row, never from the client.
+     */
     @Transactional
-    public FlightBookingResponse confirmPayment(UUID userId, UUID bookingId,
-                                                String razorpayOrderId, String razorpayPaymentId) {
+    public Map<String, Object> createPaymentOrder(UUID userId, UUID bookingId) {
+        FlightBooking booking = bookingRepository.findById(bookingId)
+                .orElseThrow(() -> new NoSuchElementException("Booking not found: " + bookingId));
+        if (!booking.getUserId().equals(userId)) {
+            throw new IllegalArgumentException("Booking does not belong to this user");
+        }
+        if (booking.getStatus() != FlightBookingStatus.PENDING_PAYMENT) {
+            throw new IllegalStateException("Booking is not in PENDING_PAYMENT status");
+        }
+
+        long amount = chargeablePaise(booking);
+        Map<String, Object> resp = new HashMap<>();
+        resp.put("bookingId", booking.getId().toString());
+        resp.put("bookingRef", booking.getBookingRef());
+        resp.put("amountPaise", amount);
+        resp.put("currency", "INR");
+
+        if (!razorpayService.isConfigured()) {
+            if (!sandboxConfirm) {
+                throw new IllegalStateException("Payments are not configured for flights");
+            }
+            resp.put("razorpayEnabled", false);
+            return resp;
+        }
+        if (amount <= 0) {
+            throw new IllegalStateException("Booking has no payable amount");
+        }
+
+        if (booking.getRazorpayOrderId() == null || booking.getRazorpayOrderId().isBlank()) {
+            booking.setRazorpayOrderId(razorpayService.createOrder(amount, booking.getBookingRef()));
+            bookingRepository.save(booking);
+        }
+        resp.put("razorpayEnabled", true);
+        resp.put("razorpayKeyId", razorpayService.getKeyId());
+        resp.put("razorpayOrderId", booking.getRazorpayOrderId());
+        return resp;
+    }
+
+    /**
+     * Step 2 of payment: verify the Razorpay checkout signature against the order
+     * WE created for this booking, then confirm. Client-supplied ids are never
+     * trusted on their own.
+     */
+    @Transactional
+    public FlightBookingResponse confirmPayment(UUID userId, UUID bookingId, String razorpayOrderId,
+                                                String razorpayPaymentId, String razorpaySignature) {
         FlightBooking booking = bookingRepository.findById(bookingId)
                 .orElseThrow(() -> new NoSuchElementException("Booking not found: " + bookingId));
 
@@ -144,6 +205,24 @@ public class FlightBookingService {
         }
         if (booking.getStatus() != FlightBookingStatus.PENDING_PAYMENT) {
             throw new IllegalStateException("Booking is not in PENDING_PAYMENT status");
+        }
+
+        if (razorpayService.isConfigured()) {
+            String expectedOrderId = booking.getRazorpayOrderId();
+            if (expectedOrderId == null || !expectedOrderId.equals(razorpayOrderId)) {
+                throw new IllegalArgumentException("Payment order does not match this booking");
+            }
+            if (!razorpayService.verifyPaymentSignature(razorpayOrderId, razorpayPaymentId, razorpaySignature)) {
+                log.warn("Flight payment signature FAILED for booking {} payment {}",
+                        booking.getBookingRef(), razorpayPaymentId);
+                throw new IllegalArgumentException("Payment signature verification failed");
+            }
+        } else if (sandboxConfirm) {
+            log.warn("SANDBOX flight confirm (no charge) for booking {}", booking.getBookingRef());
+            razorpayOrderId = "SBX-ORDER-" + booking.getBookingRef();
+            razorpayPaymentId = "SBX-PAY";
+        } else {
+            throw new IllegalStateException("Payments are not configured for flights");
         }
 
         booking.setRazorpayOrderId(razorpayOrderId);
@@ -274,8 +353,10 @@ public class FlightBookingService {
         return bookingRepository.findByUserId(userId, pageable).map(this::toResponse);
     }
 
-    public FlightBookingResponse getBooking(UUID bookingId) {
+    public FlightBookingResponse getBooking(UUID userId, UUID bookingId) {
         FlightBooking booking = bookingRepository.findById(bookingId)
+                .filter(b -> b.getUserId().equals(userId))
+                // Same 404 for "missing" and "not yours" so ids can't be probed.
                 .orElseThrow(() -> new NoSuchElementException("Booking not found: " + bookingId));
         return toResponse(booking);
     }

@@ -50,16 +50,27 @@ public class FlightController {
         return ResponseEntity.status(HttpStatus.CREATED).body(bookingService.createBooking(userId, request));
     }
 
+    /** Step 1: server creates the Razorpay order (amount from the booking row). */
+    @PostMapping("/{id}/payment-order")
+    public ResponseEntity<Map<String, Object>> createPaymentOrder(
+            Authentication auth,
+            @PathVariable UUID id) {
+        UUID userId = UUID.fromString(auth.getName());
+        return ResponseEntity.ok(bookingService.createPaymentOrder(userId, id));
+    }
+
+    /** Step 2: verify Razorpay checkout signature, then confirm. */
     @PostMapping("/{id}/confirm-payment")
     public ResponseEntity<FlightBookingResponse> confirmPayment(
             Authentication auth,
             @PathVariable UUID id,
             @RequestBody Map<String, String> paymentDetails) {
         UUID userId = UUID.fromString(auth.getName());
-        String razorpayOrderId = paymentDetails.get("razorpayOrderId");
-        String razorpayPaymentId = paymentDetails.get("razorpayPaymentId");
         log.info("Confirming payment for booking {} user {}", id, userId);
-        return ResponseEntity.ok(bookingService.confirmPayment(userId, id, razorpayOrderId, razorpayPaymentId));
+        return ResponseEntity.ok(bookingService.confirmPayment(userId, id,
+                paymentDetails.get("razorpayOrderId"),
+                paymentDetails.get("razorpayPaymentId"),
+                paymentDetails.get("razorpaySignature")));
     }
 
     @PostMapping("/{id}/cancel")
@@ -83,6 +94,6 @@ public class FlightController {
     public ResponseEntity<FlightBookingResponse> getBooking(
             Authentication auth,
             @PathVariable UUID id) {
-        return ResponseEntity.ok(bookingService.getBooking(id));
+        return ResponseEntity.ok(bookingService.getBooking(UUID.fromString(auth.getName()), id));
     }
 }

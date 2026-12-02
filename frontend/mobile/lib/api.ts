@@ -1535,9 +1535,21 @@ export const api = {
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     });
   },
-  confirmFlightPayment(bookingId: string, razorpayOrderId: string, razorpayPaymentId: string, token: string) {
+  createFlightPaymentOrder(bookingId: string, token: string) {
+    return apiFetch<{
+      bookingId: string; bookingRef: string; amountPaise: number; currency: string;
+      razorpayEnabled: boolean; razorpayKeyId?: string; razorpayOrderId?: string;
+    }>(`/api/v1/flights/${bookingId}/payment-order`, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}` },
+    });
+  },
+  confirmFlightPayment(
+    bookingId: string,
+    payment: { razorpayOrderId?: string; razorpayPaymentId?: string; razorpaySignature?: string },
+    token: string,
+  ) {
     return apiFetch<any>(`/api/v1/flights/${bookingId}/confirm-payment`, {
-      method: 'POST', body: JSON.stringify({ razorpayOrderId, razorpayPaymentId }),
+      method: 'POST', body: JSON.stringify(payment),
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     });
   },

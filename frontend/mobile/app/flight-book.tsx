@@ -7,6 +7,8 @@ import { api } from '@/lib/api';
 import { getAccessToken } from '@/lib/auth';
 import { formatPaise } from '@/lib/utils';
 import { findAirport } from '@/lib/airports';
+import { PaymentOrder } from '@/lib/payment';
+import CookPaymentWebView from '@/components/CookPaymentWebView';
 
 interface Pax {
   title: string; firstName: string; lastName: string; dateOfBirth: string;
@@ -26,6 +28,7 @@ export default function FlightBookScreen() {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [payment, setPayment] = useState<{ bookingId: string; bookingRef: string; order: PaymentOrder } | null>(null);
 
   const origin = findAirport(params.origin ?? '');
   const destination = findAirport(params.destination ?? '');
@@ -62,15 +65,62 @@ export default function FlightBookScreen() {
         contactEmail: email, contactPhone: phone, totalAmountPaise: grandTotal,
       }, token);
       const bookingId = booking.id ?? booking.bookingId;
-      // MVP: auto-confirm payment with placeholder ids (mirrors web flow).
-      const ts = Date.now();
-      await api.confirmFlightPayment(bookingId, `order_safar_${ts}`, `pay_safar_${ts}`, token).catch(() => {});
-      router.replace(`/flight/${bookingId}`);
+      // Server creates the Razorpay order; amount comes from the booking row.
+      const order = await api.createFlightPaymentOrder(bookingId, token);
+      if (!order.razorpayEnabled) {
+        // Dev sandbox only — server refuses unless FLIGHT_PAYMENT_SANDBOX_CONFIRM=true.
+        await api.confirmFlightPayment(bookingId, {}, token);
+        router.replace(`/flight/${bookingId}`);
+        return;
+      }
+      setPayment({
+        bookingId,
+        bookingRef: order.bookingRef,
+        order: {
+          orderId: order.razorpayOrderId!,
+          amount: order.amountPaise,
+          currency: order.currency || 'INR',
+          bookingId,
+          razorpayKeyId: order.razorpayKeyId!,
+        },
+      });
     } catch (e: any) {
       Alert.alert('Booking failed', e.message ?? 'Please try again.');
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function onPaid(res: { paymentId: string; orderId: string; signature: string }) {
+    if (!payment) return;
+    const { bookingId, bookingRef } = payment;
+    setPayment(null);
+    try {
+      const token = await getAccessToken();
+      await api.confirmFlightPayment(bookingId, {
+        razorpayOrderId: res.orderId,
+        razorpayPaymentId: res.paymentId,
+        razorpaySignature: res.signature,
+      }, token!);
+      router.replace(`/flight/${bookingId}`);
+    } catch {
+      Alert.alert('Confirmation failed', `Payment received but confirmation failed. Contact support with booking ${bookingRef}.`);
+    }
+  }
+
+  if (payment) {
+    return (
+      <CookPaymentWebView
+        order={payment.order}
+        prefill={{ name: `${pax[0]?.firstName ?? ''} ${pax[0]?.lastName ?? ''}`.trim(), email, phone }}
+        onSuccess={onPaid}
+        onFailure={(err) => Alert.alert('Payment failed', err)}
+        onDismiss={() => {
+          setPayment(null);
+          Alert.alert('Payment cancelled', 'Your booking is on hold. You can retry from My Flights.');
+        }}
+      />
+    );
   }
 
   return (

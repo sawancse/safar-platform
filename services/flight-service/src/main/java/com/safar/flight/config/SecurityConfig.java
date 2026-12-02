@@ -37,6 +37,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/flights/admin/**").hasRole("ADMIN")
                         // Authenticated: booking, payment, cancel, my bookings
                         .requestMatchers(HttpMethod.POST, "/api/v1/flights/book").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/flights/*/payment-order").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/flights/*/confirm-payment").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/flights/*/cancel").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/flights/my").authenticated()

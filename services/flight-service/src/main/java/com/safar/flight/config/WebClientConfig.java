@@ -21,6 +21,18 @@ public class WebClientConfig {
     @Value("${tbo.base-url:https://Affiliate.tektravels.com}")
     private String tboBaseUrl;
 
+    @Value("${razorpay.base-url:https://api.razorpay.com}")
+    private String razorpayBaseUrl;
+
+    @Bean
+    public WebClient razorpayWebClient(WebClient.Builder builder) {
+        return builder
+                .baseUrl(razorpayBaseUrl)
+                .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                .defaultHeader(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
+                .build();
+    }
+
     @Bean
     public WebClient amadeusWebClient(WebClient.Builder builder) {
         return builder
