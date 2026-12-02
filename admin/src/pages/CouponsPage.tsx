@@ -13,7 +13,7 @@ type Coupon = {
   percentOff?: number; maxDiscountPaise?: number; flatOffPaise?: number;
   minBookingPaise?: number; validFrom?: string; validUntil?: string;
   usageLimit?: number; usedCount?: number; perUserLimit?: number;
-  active?: boolean; description?: string;
+  active?: boolean; description?: string; firstBookingOnly?: boolean;
 };
 
 const inr = (p?: number) => p != null ? `₹${(p / 100).toLocaleString('en-IN')}` : '—';
@@ -49,6 +49,7 @@ export default function CouponsPage() {
       usageLimit: v.usageLimit ?? undefined,
       perUserLimit: v.perUserLimit ?? undefined,
       description: v.description || undefined,
+      firstBookingOnly: !!v.firstBookingOnly,
     };
     try {
       await adminApi.createCoupon(body, token);
@@ -73,6 +74,7 @@ export default function CouponsPage() {
     { title: 'Validity', render: (_, r) => `${r.validFrom ?? '—'} → ${r.validUntil ?? '—'}` },
     { title: 'Used', render: (_, r) => `${r.usedCount ?? 0}${r.usageLimit ? ` / ${r.usageLimit}` : ''}` },
     { title: 'Per-user', dataIndex: 'perUserLimit', render: (v) => v ?? '∞' },
+    { title: 'First stay only', dataIndex: 'firstBookingOnly', render: (v) => v ? <Tag color="gold">First stay</Tag> : '—' },
     { title: 'Active', render: (_, r) => <Switch checked={!!r.active} onChange={() => toggle(r)} /> },
   ];
 
@@ -119,6 +121,10 @@ export default function CouponsPage() {
             <Form.Item name="validFrom" label="Valid from"><DatePicker /></Form.Item>
             <Form.Item name="validUntil" label="Valid until"><DatePicker /></Form.Item>
           </Space>
+          <Form.Item name="firstBookingOnly" label="First stay only" valuePropName="checked"
+            tooltip="Only guests with no past booking can use it">
+            <Switch />
+          </Form.Item>
           <Form.Item name="description" label="Description"><Input placeholder="Internal note / campaign" /></Form.Item>
         </Form>
       </Modal>

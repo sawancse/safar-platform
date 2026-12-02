@@ -66,6 +66,11 @@ public class Coupon {
     @Column(name = "per_user_limit")
     private Integer perUserLimit;
 
+    /** Only usable by a guest with no past (paid) booking: "first stay" offers. */
+    @Column(name = "first_booking_only", nullable = false)
+    @Builder.Default
+    private Boolean firstBookingOnly = false;
+
     @Column(nullable = false)
     @Builder.Default
     private Boolean active = true;

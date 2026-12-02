@@ -29,6 +29,15 @@ public class CouponService {
     private final CouponRepository couponRepo;
     private final CouponRedemptionRepository redemptionRepo;
     private final ListingServiceClient listingClient;
+    private final com.safar.booking.repository.BookingRepository bookingRepo;
+
+    /** A booking in any of these states means the guest has already had a (paid) stay. */
+    private static final java.util.Set<com.safar.booking.entity.enums.BookingStatus> PAST_BOOKING_STATUSES =
+            java.util.EnumSet.of(
+                    com.safar.booking.entity.enums.BookingStatus.CONFIRMED,
+                    com.safar.booking.entity.enums.BookingStatus.CHECKED_IN,
+                    com.safar.booking.entity.enums.BookingStatus.COMPLETED,
+                    com.safar.booking.entity.enums.BookingStatus.NO_SHOW);
 
     /** Validate a coupon against a cart and compute the discount (no side effects). */
     public CouponValidationResult validate(String code, UUID listingId, UUID userId, long subtotalPaise) {
@@ -62,6 +71,14 @@ public class CouponService {
         long minBooking = c.getMinBookingPaise() != null ? c.getMinBookingPaise() : 0L;
         if (subtotalPaise < minBooking) {
             return CouponValidationResult.invalid(code, "Minimum booking of ₹" + (minBooking / 100) + " required for this coupon");
+        }
+        if (Boolean.TRUE.equals(c.getFirstBookingOnly())) {
+            if (userId == null) {
+                return CouponValidationResult.invalid(code, "Log in to use this first-stay coupon");
+            }
+            if (bookingRepo.existsByGuestIdAndStatusIn(userId, PAST_BOOKING_STATUSES)) {
+                return CouponValidationResult.invalid(code, "This coupon is only for your first stay");
+            }
         }
         if (userId != null && c.getPerUserLimit() != null
                 && redemptionRepo.countByCouponIdAndUserId(c.getId(), userId) >= c.getPerUserLimit()) {
@@ -124,6 +141,7 @@ public class CouponService {
                 .usageLimit(req.usageLimit())
                 .perUserLimit(req.perUserLimit())
                 .active(req.active() == null || req.active())
+                .firstBookingOnly(Boolean.TRUE.equals(req.firstBookingOnly()))
                 .description(req.description())
                 .createdBy(createdBy)
                 .build());

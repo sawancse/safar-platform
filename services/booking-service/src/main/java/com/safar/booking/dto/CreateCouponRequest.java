@@ -19,5 +19,6 @@ public record CreateCouponRequest(
         Integer usageLimit,
         Integer perUserLimit,
         Boolean active,
-        String description
+        String description,
+        Boolean firstBookingOnly    // only guests with no past booking ("first stay")
 ) {}

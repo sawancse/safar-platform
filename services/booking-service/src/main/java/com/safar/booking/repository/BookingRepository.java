@@ -16,6 +16,8 @@ import java.util.UUID;
 
 public interface BookingRepository extends JpaRepository<Booking, UUID>, JpaSpecificationExecutor<Booking> {
     List<Booking> findByGuestId(UUID guestId);
+
+    boolean existsByGuestIdAndStatusIn(UUID guestId, java.util.Collection<com.safar.booking.entity.enums.BookingStatus> statuses);
     List<Booking> findByHostId(UUID hostId);
     List<Booking> findByListingIdAndStatusIn(UUID listingId, List<BookingStatus> statuses);
     List<Booking> findByGroupBookingId(UUID groupBookingId);
