@@ -1,10 +1,139 @@
 import { useEffect, useState } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, ActivityIndicator, Image,
+  Modal, FlatList, Pressable, Linking, useWindowDimensions,
 } from 'react-native';
 import { useLocalSearchParams, Stack } from 'expo-router';
 import { api } from '@/lib/api';
 import { formatPaise } from '@/lib/utils';
+import {
+  LINK_META, initials, itemPhotos, lineupSummary, readArtists, readIncludes, readLinks, safeUrl,
+  type Artist,
+} from '@/lib/item-extras';
+
+/** Re-check before opening: vendor-supplied, so only ever http(s). */
+function openLink(url: string) {
+  const safe = safeUrl(url);
+  if (safe) Linking.openURL(safe).catch(() => {});
+}
+
+function ArtistAvatar({ artist, size }: { artist: Artist; size: number }) {
+  return (
+    <View style={[styles.avatar, { width: size, height: size, borderRadius: size / 2 }]}>
+      {artist.photoUrl
+        ? <Image source={{ uri: artist.photoUrl }} style={{ width: size, height: size }} resizeMode="cover" />
+        : <Text style={[styles.avatarText, { fontSize: Math.max(9, size * 0.32) }]}>{initials(artist.name)}</Text>}
+    </View>
+  );
+}
+
+/** Full-screen item sheet: swipeable gallery, artists, description, includes, links. */
+function ItemSheet({ item, onClose }: { item: any; onClose: () => void }) {
+  const { width } = useWindowDimensions();
+  const photos = itemPhotos(item);
+  const artists = readArtists(item.options);
+  const includes = readIncludes(item.options);
+  const links = readLinks(item.options);
+  const [idx, setIdx] = useState(0);
+
+  return (
+    <Modal visible animationType="slide" onRequestClose={onClose} presentationStyle="pageSheet">
+      <View style={styles.sheet}>
+        <View style={styles.sheetHeader}>
+          <Text style={styles.sheetTitle} numberOfLines={1}>{item.title}</Text>
+          <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
+            <Text style={styles.close}>✕</Text>
+          </Pressable>
+        </View>
+
+        <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
+          {photos.length > 0 ? (
+            <View>
+              <FlatList
+                data={photos}
+                keyExtractor={(p) => p}
+                horizontal
+                pagingEnabled
+                showsHorizontalScrollIndicator={false}
+                onMomentumScrollEnd={(e) => setIdx(Math.round(e.nativeEvent.contentOffset.x / width))}
+                renderItem={({ item: uri }) => (
+                  <Image source={{ uri }} style={{ width, height: width * 0.8, backgroundColor: '#111' }} resizeMode="contain" />
+                )}
+              />
+              {photos.length > 1 ? (
+                <View style={styles.counter}><Text style={styles.counterText}>{idx + 1}/{photos.length}</Text></View>
+              ) : null}
+              {photos.length > 1 ? (
+                <View style={styles.dots}>
+                  {photos.map((p, i) => <View key={p} style={[styles.dot, i === idx && styles.dotActive]} />)}
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+
+          <View style={styles.body}>
+            <Text style={styles.sheetPrice}>
+              {formatPaise(item.basePricePaise ?? 0)}
+              {item.leadTimeHours ? <Text style={styles.itemLead}>{`  · ${item.leadTimeHours}h notice`}</Text> : null}
+            </Text>
+
+            {artists.length > 0 ? (
+              <>
+                <Text style={styles.sectionTitle}>Artists</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 14, paddingRight: 8 }}>
+                  {artists.map((a, i) => (
+                    <Pressable key={i} disabled={!a.link} onPress={() => a.link && openLink(a.link)}
+                      style={styles.artistCell} accessibilityRole={a.link ? 'link' : undefined}
+                      accessibilityLabel={a.role ? `${a.name}, ${a.role}` : a.name}>
+                      <ArtistAvatar artist={a} size={76} />
+                      <Text style={styles.artistName} numberOfLines={2}>{a.name}</Text>
+                      {a.role ? <Text style={styles.artistRole} numberOfLines={1}>{a.role}</Text> : null}
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              </>
+            ) : null}
+
+            {item.descriptionMd ? (
+              <>
+                <Text style={styles.sectionTitle}>About this</Text>
+                <Text style={styles.about}>{item.descriptionMd}</Text>
+              </>
+            ) : null}
+
+            {includes.length > 0 ? (
+              <>
+                <Text style={styles.sectionTitle}>What's included</Text>
+                {includes.map((s, i) => (
+                  <Text key={i} style={styles.includeRow}><Text style={styles.check}>✓  </Text>{s}</Text>
+                ))}
+              </>
+            ) : null}
+
+            {links.length > 0 ? (
+              <>
+                <Text style={styles.sectionTitle}>See their work</Text>
+                <View style={styles.linkRow}>
+                  {links.map((l, i) => (
+                    <Pressable key={i} onPress={() => openLink(l.url)} style={styles.linkChip} accessibilityRole="link">
+                      <Text style={styles.linkChipText}>{LINK_META[l.type].icon} {LINK_META[l.type].label} ↗</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </>
+            ) : null}
+
+            {Array.isArray(item.occasionTags) && item.occasionTags.length > 0 ? (
+              <View style={[styles.tagRow, { marginTop: 16 }]}>
+                {item.occasionTags.map((t: string) => <Text key={t} style={styles.tag}>{t}</Text>)}
+              </View>
+            ) : null}
+          </View>
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+}
 
 const TYPE_EMOJI: Record<string, string> = {
   CAKE_DESIGNER: '🎂', SINGER: '🎤', PANDIT: '🪔', DECORATOR: '🌸',
@@ -28,6 +157,7 @@ export default function StorefrontScreen() {
   const [listing, setListing] = useState<any>(null);
   const [items, setItems] = useState<any[]>([]);
   const [reviews, setReviews] = useState<any[]>([]);
+  const [openItem, setOpenItem] = useState<any | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -105,14 +235,37 @@ export default function StorefrontScreen() {
         {items.length === 0 ? (
           <Text style={styles.muted}>This vendor takes direct booking requests.</Text>
         ) : (
-          items.map((it) => (
-            <View key={it.id} style={styles.itemCard}>
-              {(it.heroPhotoUrl || (it.photos && it.photos[0])) ? (
-                <Image source={{ uri: it.heroPhotoUrl ?? it.photos[0] }} style={styles.itemPhoto} resizeMode="cover" />
+          items.map((it) => {
+            const photos = itemPhotos(it);
+            const artists = readArtists(it.options);
+            const links = readLinks(it.options);
+            return (
+            <Pressable key={it.id} style={({ pressed }) => [styles.itemCard, pressed && { opacity: 0.85 }]}
+              onPress={() => setOpenItem(it)} accessibilityRole="button" accessibilityLabel={`View ${it.title}`}>
+              {photos[0] ? (
+                <View>
+                  <Image source={{ uri: photos[0] }} style={styles.itemPhoto} resizeMode="cover" />
+                  {photos.length > 1 ? (
+                    <View style={styles.photoBadge}><Text style={styles.photoBadgeText}>📷 {photos.length}</Text></View>
+                  ) : null}
+                </View>
               ) : <View style={[styles.itemPhoto, styles.itemPhotoPlaceholder]}><Text style={styles.emoji}>{emoji}</Text></View>}
               <View style={styles.itemBody}>
                 <Text style={styles.itemTitle} numberOfLines={2}>{it.title}</Text>
+                {artists.length > 0 ? (
+                  <View style={styles.lineupRow}>
+                    <View style={{ flexDirection: 'row' }}>
+                      {artists.slice(0, 3).map((a, i) => (
+                        <View key={i} style={{ marginLeft: i === 0 ? 0 : -8 }}><ArtistAvatar artist={a} size={22} /></View>
+                      ))}
+                    </View>
+                    <Text style={styles.lineupText} numberOfLines={1}>ft. {lineupSummary(artists)}</Text>
+                  </View>
+                ) : null}
                 {it.descriptionMd ? <Text style={styles.itemDesc} numberOfLines={2}>{it.descriptionMd}</Text> : null}
+                {links.length > 0 ? (
+                  <Text style={styles.linkIcons}>{links.slice(0, 4).map(l => LINK_META[l.type].icon).join('  ')}</Text>
+                ) : null}
                 <Text style={styles.itemPrice}>{formatPaise(it.basePricePaise ?? 0)}</Text>
                 {it.leadTimeHours ? <Text style={styles.itemLead}>{it.leadTimeHours}h lead time</Text> : null}
                 {Array.isArray(it.occasionTags) && it.occasionTags.length > 0 ? (
@@ -120,9 +273,11 @@ export default function StorefrontScreen() {
                     {it.occasionTags.slice(0, 3).map((t: string) => <Text key={t} style={styles.tag}>{t}</Text>)}
                   </View>
                 ) : null}
+                <Text style={styles.viewMore}>View details ›</Text>
               </View>
-            </View>
-          ))
+            </Pressable>
+            );
+          })
         )}
 
         {/* Reviews */}
@@ -160,6 +315,8 @@ export default function StorefrontScreen() {
           </>
         ) : null}
       </View>
+
+      {openItem ? <ItemSheet item={openItem} onClose={() => setOpenItem(null)} /> : null}
     </ScrollView>
   );
 }
@@ -203,4 +360,32 @@ const styles = StyleSheet.create({
   reviewStars:  { fontSize: 13, color: '#f59e0b' },
   reviewComment:{ fontSize: 13, color: '#374151', marginTop: 8, lineHeight: 19 },
   reviewNoComment: { fontSize: 13, color: '#9ca3af', fontStyle: 'italic', marginTop: 8 },
+
+  photoBadge:   { position: 'absolute', right: 4, bottom: 4, backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 100, paddingHorizontal: 6, paddingVertical: 1 },
+  photoBadgeText: { color: '#fff', fontSize: 10, fontWeight: '700' },
+  lineupRow:    { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
+  lineupText:   { flex: 1, fontSize: 11, color: '#4b5563' },
+  linkIcons:    { fontSize: 13, marginTop: 4 },
+  viewMore:     { fontSize: 11, color: '#f97316', fontWeight: '700', marginTop: 6 },
+  avatar:       { overflow: 'hidden', backgroundColor: '#ffedd5', alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#fff' },
+  avatarText:   { color: '#c2410c', fontWeight: '800' },
+
+  sheet:        { flex: 1, backgroundColor: '#fff' },
+  sheetHeader:  { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
+  sheetTitle:   { flex: 1, fontSize: 16, fontWeight: '800', color: '#111827' },
+  close:        { fontSize: 20, color: '#6b7280' },
+  sheetPrice:   { fontSize: 18, fontWeight: '800', color: '#f97316' },
+  counter:      { position: 'absolute', top: 10, right: 12, backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 100, paddingHorizontal: 8, paddingVertical: 2 },
+  counterText:  { color: '#fff', fontSize: 11, fontWeight: '700' },
+  dots:         { flexDirection: 'row', justifyContent: 'center', gap: 6, paddingVertical: 8 },
+  dot:          { width: 6, height: 6, borderRadius: 3, backgroundColor: '#d1d5db' },
+  dotActive:    { backgroundColor: '#f97316', width: 14 },
+  artistCell:   { width: 88, alignItems: 'center' },
+  artistName:   { fontSize: 12, fontWeight: '700', color: '#111827', marginTop: 6, textAlign: 'center' },
+  artistRole:   { fontSize: 11, color: '#6b7280', textAlign: 'center' },
+  includeRow:   { fontSize: 13, color: '#374151', lineHeight: 22 },
+  check:        { color: '#16a34a', fontWeight: '800' },
+  linkRow:      { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  linkChip:     { borderWidth: 1, borderColor: '#d1d5db', borderRadius: 100, paddingHorizontal: 12, paddingVertical: 6 },
+  linkChipText: { fontSize: 13, color: '#1f2937', fontWeight: '600' },
 });
