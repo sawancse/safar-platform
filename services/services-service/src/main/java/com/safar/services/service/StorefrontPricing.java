@@ -16,7 +16,9 @@ import java.util.UUID;
  * Server-side price for a direct storefront booking. Prices always come from the
  * vendor's own ServiceItems — the browser only sends item ids + quantities.
  *
- *   line   = item.basePricePaise × qty × units
+ *   line   = (item.basePricePaise × units + addon) × qty
+ *   addon  = per-booking extra from the customer's item choices (e.g. singer "with sound"),
+ *            priced from the vendor's item options — see ItemChoices
  *   units  = rental days (inclusive of both dates, min 1) for APPLIANCE_RENTAL, else 1
  *   total  = Σ lines
  *   advance = 50% of total (rounded), balance = rest
@@ -27,7 +29,8 @@ public final class StorefrontPricing {
     public static final int MAX_QTY_PER_ITEM = 50;
     public static final int ADVANCE_PCT = 50;
 
-    public record Line(UUID itemId, String title, int qty, long unitPaise, int units, long linePaise) {}
+    public record Line(UUID itemId, String title, int qty, long unitPaise, int units, long addonPaise,
+                       Map<String, Object> choices, long linePaise) {}
 
     public record Quote(List<Line> lines, int units, long totalPaise, long advancePaise, long balancePaise,
                         long platformFeePaise, long vendorPayoutPaise) {}
@@ -46,6 +49,16 @@ public final class StorefrontPricing {
      */
     public static Quote quote(Map<UUID, Integer> requested, Map<UUID, ServiceItem> items,
                               int units, BigDecimal commissionPct) {
+        return quote(requested, items, units, commissionPct, null, Map.of());
+    }
+
+    /**
+     * @param serviceType listing's service type (drives default item choices, e.g. SINGER)
+     * @param rawChoices  itemId → the customer's raw choices for that item (may be empty)
+     */
+    public static Quote quote(Map<UUID, Integer> requested, Map<UUID, ServiceItem> items,
+                              int units, BigDecimal commissionPct,
+                              String serviceType, Map<UUID, Map<String, String>> rawChoices) {
         if (requested == null || requested.isEmpty()) {
             throw new IllegalArgumentException("Add at least one item to book");
         }
@@ -65,9 +78,12 @@ public final class StorefrontPricing {
                         + "\" must be between 1 and " + MAX_QTY_PER_ITEM);
             }
             long unit = item.getBasePricePaise() == null ? 0 : item.getBasePricePaise();
-            long line = Math.multiplyExact(Math.multiplyExact(unit, qty), units);
+            ItemChoices.Resolved ch = ItemChoices.resolve(item, serviceType,
+                    rawChoices == null ? null : rawChoices.get(item.getId()));
+            long perQty = Math.addExact(Math.multiplyExact(unit, units), ch.addonPaise());
+            long line = Math.multiplyExact(perQty, qty);
             total = Math.addExact(total, line);
-            lines.add(new Line(item.getId(), item.getTitle(), qty, unit, units, line));
+            lines.add(new Line(item.getId(), item.getTitle(), qty, unit, units, ch.addonPaise(), ch.choices(), line));
         }
         if (total <= 0) throw new IllegalArgumentException("Booking total must be more than ₹0");
 

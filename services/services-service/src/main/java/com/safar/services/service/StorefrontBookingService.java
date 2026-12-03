@@ -94,6 +94,11 @@ public class StorefrontBookingService {
                 req.items().stream().map(StorefrontBookingRequest.Line::qty).toList());
         Map<UUID, ServiceItem> items = itemRepo.findByServiceListingId(listingId).stream()
                 .collect(Collectors.toMap(ServiceItem::getId, Function.identity()));
+        // Per-item choices (genre, sound, arrival time, songs) — first non-null wins for duplicate ids.
+        Map<UUID, Map<String, String>> choices = new LinkedHashMap<>();
+        for (StorefrontBookingRequest.Line ln : req.items()) {
+            if (ln != null && ln.itemId() != null && ln.choices() != null) choices.putIfAbsent(ln.itemId(), ln.choices());
+        }
 
         // Dates + lead time
         boolean rental = "APPLIANCE_RENTAL".equals(listing.getServiceType());
@@ -139,7 +144,7 @@ public class StorefrontBookingService {
                 .orElseThrow(() -> new IllegalStateException("This vendor isn't set up to take bookings yet"));
 
         StorefrontPricing.Quote q = StorefrontPricing.quote(requested, items, units,
-                commissionRateService.effectiveRate(listing));
+                commissionRateService.effectiveRate(listing), listing.getServiceType(), choices);
 
         String menuType = EventBookingService.mapListingTypeToMenuType(listing.getServiceType());
         EventBooking booking = EventBooking.builder()
@@ -309,6 +314,8 @@ public class StorefrontBookingService {
             m.put("qty", ln.qty());
             m.put("unitPaise", ln.unitPaise());
             m.put("units", ln.units());
+            if (ln.addonPaise() > 0) m.put("addonPaise", ln.addonPaise());
+            if (ln.choices() != null && !ln.choices().isEmpty()) m.put("choices", ln.choices());
             m.put("linePaise", ln.linePaise());
             lines.add(m);
         }
