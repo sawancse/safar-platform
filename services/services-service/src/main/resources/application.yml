@@ -60,6 +60,11 @@ jwt:
 razorpay:
   key-secret: ${RAZORPAY_KEY_SECRET:}
 
+# AES-256-GCM key for vendor bank account numbers (same property + dev default as user-service).
+# Set ENCRYPTION_AES_KEY in production; changing it later makes stored numbers unreadable.
+encryption:
+  aes-key: ${ENCRYPTION_AES_KEY:t+YZDpLpyNyfaZcSbH9Ak2CMYbJjBKzEdJYZR130CDI=}
+
 services:
   auth-service:
     url: ${AUTH_SERVICE_URL:http://localhost:8888}

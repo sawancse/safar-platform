@@ -42,6 +42,7 @@ public class ServiceListingService {
 
     private final ServiceListingRepository repo;
     private final ServiceListingPublishValidator publishValidator;
+    private final VendorBankService vendorBankService;
     private final ObjectMapper objectMapper;
     private final ResilientKafkaService kafka;
     private final PartnerVendorRepository partnerVendorRepo;
@@ -404,6 +405,7 @@ public class ServiceListingService {
                     "Only DRAFT listings can be submitted; current=" + listing.getStatus());
         }
         publishValidator.validateOrThrow(listing);
+        vendorBankService.requireSubmittable(listing.getVendorUserId());
         return transitionTo(listing, ServiceListingStatus.PENDING_REVIEW, vendorUserId, null);
     }
 
@@ -414,6 +416,7 @@ public class ServiceListingService {
             throw new IllegalStateException(
                     "Only PENDING_REVIEW listings can be approved; current=" + listing.getStatus());
         }
+        vendorBankService.requireVerified(listing.getVendorUserId());
         ServiceListing approved = transitionTo(listing, ServiceListingStatus.VERIFIED, adminUserId, null);
         ensurePartnerVendorStub(approved);
         return approved;

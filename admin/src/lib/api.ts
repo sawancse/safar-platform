@@ -714,6 +714,17 @@ export const adminApi = {
   },
   listServiceListingItems(id: string, token: string) {
     return axios.get(`${BASE}/services/listings/${id}/items`, { headers: authHeaders(token) }).then(r => r.data);
+  /** Vendor payout bank account (full number, admin only). Resolves undefined if none added. */
+  getVendorBankAccount(vendorUserId: string, token: string) {
+    return axios.get(`${BASE}/services/admin/bank-accounts/${vendorUserId}`, { headers: authHeaders(token) })
+      .then(r => (r.status === 204 ? undefined : r.data));
+  },
+  verifyVendorBankAccount(vendorUserId: string, token: string) {
+    return axios.post(`${BASE}/services/admin/bank-accounts/${vendorUserId}/verify`, {}, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  rejectVendorBankAccount(vendorUserId: string, reason: string, token: string) {
+    return axios.post(`${BASE}/services/admin/bank-accounts/${vendorUserId}/reject`, { reason }, { headers: authHeaders(token) }).then(r => r.data);
+  },
   },
   // ── Commission rates (platform-flexible monetization) ──
   listCommissionRates(token: string, serviceType?: string) {

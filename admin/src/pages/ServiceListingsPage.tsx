@@ -44,6 +44,20 @@ type KycDocRow = {
   uploadedAt: string;
 };
 
+type BankRow = {
+  vendorUserId: string;
+  accountHolderName: string;
+  accountNumber: string;
+  ifsc: string;
+  bankName?: string;
+  branch?: string;
+  proofUrl: string;
+  status: 'PENDING' | 'VERIFIED' | 'REJECTED';
+  rejectionReason?: string;
+  verifiedAt?: string;
+  updatedAt?: string;
+};
+
 type ItemRow = {
   id: string;
   title: string;
@@ -93,6 +107,11 @@ export default function ServiceListingsPage() {
   const [active, setActive] = useState<ListingRow | null>(null);
   const [activeKyc, setActiveKyc] = useState<KycDocRow[]>([]);
   const [activeItems, setActiveItems] = useState<ItemRow[]>([]);
+  // undefined = loading, null = vendor hasn't added bank details
+  const [activeBank, setActiveBank] = useState<BankRow | null | undefined>(undefined);
+  const [bankRejectOpen, setBankRejectOpen] = useState(false);
+  const [bankRejectReason, setBankRejectReason] = useState('');
+  const [bankBusy, setBankBusy] = useState(false);
 
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
@@ -142,13 +161,45 @@ export default function ServiceListingsPage() {
     setDrawerOpen(true);
     setActiveKyc([]);
     setActiveItems([]);
-    const [docs, items] = await Promise.allSettled([
+    setActiveBank(undefined);
+    const [docs, items, bank] = await Promise.allSettled([
       adminApi.listServiceListingKyc(row.id, token),
       adminApi.listServiceListingItems(row.id, token),
+      adminApi.getVendorBankAccount(row.vendorUserId, token),
     ]);
     // Non-fatal — show drawer anyway
     if (docs.status === 'fulfilled') setActiveKyc(docs.value || []);
     if (items.status === 'fulfilled') setActiveItems(items.value || []);
+    setActiveBank(bank.status === 'fulfilled' ? (bank.value ?? null) : null);
+  }
+
+  async function verifyBank() {
+    if (!active) return;
+    setBankBusy(true);
+    try {
+      setActiveBank(await adminApi.verifyVendorBankAccount(active.vendorUserId, token));
+      message.success('Bank account verified');
+    } catch (err: any) {
+      message.error(err?.response?.data?.detail || 'Verify failed');
+    } finally {
+      setBankBusy(false);
+    }
+  }
+
+  async function rejectBank() {
+    if (!active) return;
+    if (!bankRejectReason.trim()) { message.warning('Reason required'); return; }
+    setBankBusy(true);
+    try {
+      setActiveBank(await adminApi.rejectVendorBankAccount(active.vendorUserId, bankRejectReason.trim(), token));
+      message.success('Bank details rejected — vendor will be asked to fix them');
+      setBankRejectOpen(false);
+      setBankRejectReason('');
+    } catch (err: any) {
+      message.error(err?.response?.data?.detail || 'Reject failed');
+    } finally {
+      setBankBusy(false);
+    }
   }
 
   async function approve(row: ListingRow) {
@@ -434,6 +485,49 @@ export default function ServiceListingsPage() {
               />
             )}
 
+            <Title level={5} style={{ marginTop: 24 }}>Payout bank account</Title>
+            {activeBank === undefined ? (
+              <Text type="secondary">Loading…</Text>
+            ) : activeBank === null ? (
+              <Empty description="Vendor hasn't added bank details — listing can't be approved yet" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+            ) : (
+              <div style={{ border: '1px solid #f0f0f0', borderRadius: 12, padding: 12 }}>
+                <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <Tag color={activeBank.status === 'VERIFIED' ? 'green' : activeBank.status === 'REJECTED' ? 'red' : 'orange'}>
+                    {activeBank.status}
+                  </Tag>
+                  <Space>
+                    <Popconfirm title="Name, account number and IFSC match the cheque / passbook?" okText="Verify"
+                      onConfirm={verifyBank} disabled={activeBank.status === 'VERIFIED'}>
+                      <Button size="small" type="primary" icon={<CheckOutlined />} loading={bankBusy}
+                        disabled={activeBank.status === 'VERIFIED'}>
+                        Verify bank
+                      </Button>
+                    </Popconfirm>
+                    <Button size="small" danger icon={<CloseOutlined />} disabled={bankBusy}
+                      onClick={() => setBankRejectOpen(true)}>
+                      Reject
+                    </Button>
+                  </Space>
+                </Space>
+                <Descriptions size="small" column={1} bordered>
+                  <Descriptions.Item label="Account holder">{activeBank.accountHolderName}</Descriptions.Item>
+                  <Descriptions.Item label="Account number"><Text copyable style={{ fontFamily: 'monospace' }}>{activeBank.accountNumber}</Text></Descriptions.Item>
+                  <Descriptions.Item label="IFSC"><Text copyable style={{ fontFamily: 'monospace' }}>{activeBank.ifsc}</Text></Descriptions.Item>
+                  <Descriptions.Item label="Bank / branch">{[activeBank.bankName, activeBank.branch].filter(Boolean).join(', ') || '—'}</Descriptions.Item>
+                  {activeBank.rejectionReason && (
+                    <Descriptions.Item label="Rejection reason">{activeBank.rejectionReason}</Descriptions.Item>
+                  )}
+                </Descriptions>
+                <div style={{ marginTop: 8 }}>
+                  <Text type="secondary" style={{ fontSize: 12 }}>Cancelled cheque / passbook:</Text>{' '}
+                  {/\.pdf($|\?)/i.test(activeBank.proofUrl)
+                    ? <a href={activeBank.proofUrl} target="_blank" rel="noreferrer">Open PDF</a>
+                    : <Image src={activeBank.proofUrl} width={240} style={{ borderRadius: 8, marginTop: 6 }} />}
+                </div>
+              </div>
+            )}
+
             {active.status === 'VERIFIED' && (
               <div style={{ marginTop: 24, paddingTop: 16, borderTop: '1px solid #f0f0f0' }}>
                 <Button danger icon={<StopOutlined />} onClick={() => { setRejectMode('suspend'); setRejectOpen(true); }}>
@@ -444,6 +538,19 @@ export default function ServiceListingsPage() {
           </>
         )}
       </Drawer>
+
+      <Modal
+        title="Reject bank details"
+        open={bankRejectOpen}
+        onOk={rejectBank}
+        onCancel={() => setBankRejectOpen(false)}
+        okText="Reject bank details"
+        okButtonProps={{ danger: true, loading: bankBusy }}
+      >
+        <Paragraph type="secondary">The vendor sees this reason and must correct their bank details.</Paragraph>
+        <Input.TextArea rows={3} value={bankRejectReason} onChange={e => setBankRejectReason(e.target.value)}
+          placeholder="e.g. Name on cheque doesn't match the account holder name" maxLength={500} />
+      </Modal>
 
       <Modal
         title={rejectMode === 'reject' ? 'Reject listing' : 'Suspend listing'}
