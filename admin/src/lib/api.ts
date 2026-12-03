@@ -709,11 +709,6 @@ export const adminApi = {
   restoreServiceListing(id: string, token: string) {
     return axios.post(`${BASE}/services/admin/listings/${id}/restore`, {}, { headers: authHeaders(token) }).then(r => r.data);
   },
-  listServiceListingKyc(id: string, token: string) {
-    return axios.get(`${BASE}/services/listings/${id}/kyc-documents`, { headers: authHeaders(token) }).then(r => r.data);
-  },
-  listServiceListingItems(id: string, token: string) {
-    return axios.get(`${BASE}/services/listings/${id}/items`, { headers: authHeaders(token) }).then(r => r.data);
   /** Vendor payout bank account (full number, admin only). Resolves undefined if none added. */
   getVendorBankAccount(vendorUserId: string, token: string) {
     return axios.get(`${BASE}/services/admin/bank-accounts/${vendorUserId}`, { headers: authHeaders(token) })
@@ -725,6 +720,11 @@ export const adminApi = {
   rejectVendorBankAccount(vendorUserId: string, reason: string, token: string) {
     return axios.post(`${BASE}/services/admin/bank-accounts/${vendorUserId}/reject`, { reason }, { headers: authHeaders(token) }).then(r => r.data);
   },
+  listServiceListingKyc(id: string, token: string) {
+    return axios.get(`${BASE}/services/listings/${id}/kyc-documents`, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  listServiceListingItems(id: string, token: string) {
+    return axios.get(`${BASE}/services/listings/${id}/items`, { headers: authHeaders(token) }).then(r => r.data);
   },
   // ── Commission rates (platform-flexible monetization) ──
   listCommissionRates(token: string, serviceType?: string) {
