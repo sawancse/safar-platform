@@ -162,6 +162,43 @@ public class SmsService {
         log.info("Sent flight search-abandoned SMS to {}", maskPhone(phone));
     }
 
+    // ── Services storefront booking SMS ─────────────────────────
+    // DLT templates (register on the DLT portal, then MSG91 Flow; variables in ##var##):
+    //   customer: "Payment of ##amount## received for booking ##ref## with ##vendor## on ##date##.
+    //              Track it at bhramankaro.com/cooks/my-bookings - BhramanKaro"
+    //   vendor:   "New paid booking ##ref## on ##date##: ##items##. Accept by ##deadline## at
+    //              bhramankaro.com/vendor/dashboard - BhramanKaro"
+
+    @Value("${msg91.sms.service-booking-paid-template-id:}")
+    private String serviceBookingPaidTemplateId;
+
+    @Value("${msg91.sms.vendor-new-booking-template-id:}")
+    private String vendorNewBookingTemplateId;
+
+    /** Customer: advance received for a storefront booking. */
+    public void sendServiceBookingPaid(String phone, String bookingRef, String vendorName, String date, String amount) {
+        if (phone == null || phone.isBlank() || !isConfigured(serviceBookingPaidTemplateId)) return;
+        sendTemplateSms(phone, serviceBookingPaidTemplateId, Map.of(
+                "ref", bookingRef, "vendor", truncate(vendorName, 30), "date", date, "amount", amount));
+        log.info("Sent service-booking-paid SMS to {}", maskPhone(phone));
+    }
+
+    /** Vendor: a customer paid for a booking on their storefront — accept by the deadline. */
+    public void sendVendorNewBooking(String phone, String bookingRef, String date, String items, String deadline) {
+        if (phone == null || phone.isBlank() || !isConfigured(vendorNewBookingTemplateId)) return;
+        sendTemplateSms(phone, vendorNewBookingTemplateId, Map.of(
+                "ref", bookingRef, "date", date, "items", truncate(items, 30),
+                "deadline", deadline == null || deadline.isBlank() ? "soon" : deadline));
+        log.info("Sent vendor-new-booking SMS to {}", maskPhone(phone));
+    }
+
+    /** DLT variables are capped (~30 chars) — keep within limits, ASCII only (unicode doubles SMS cost). */
+    public static String truncate(String s, int max) {
+        if (s == null) return "";
+        String ascii = s.replace('×', 'x').replaceAll("[^\\x20-\\x7E]", "");
+        return ascii.length() <= max ? ascii : ascii.substring(0, max - 3) + "...";
+    }
+
     // ── Core SMS sender ─────────────────────────────────────────
 
     private void sendTemplateSms(String phone, String templateId, Map<String, String> variables) {

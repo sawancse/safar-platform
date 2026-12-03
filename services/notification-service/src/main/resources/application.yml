@@ -82,6 +82,9 @@ msg91:
     rent-urgent-template-id: ${MSG91_SMS_RENT_URGENT_TEMPLATE:}
     rent-overdue-template-id: ${MSG91_SMS_RENT_OVERDUE_TEMPLATE:}
     invoice-template-id: ${MSG91_SMS_INVOICE_TEMPLATE:}
+    # Services storefront bookings (off until the DLT templates are approved + set)
+    service-booking-paid-template-id: ${MSG91_SMS_SERVICE_BOOKING_PAID_TEMPLATE:}
+    vendor-new-booking-template-id: ${MSG91_SMS_VENDOR_NEW_BOOKING_TEMPLATE:}
 
 jwt:
   secret: ${JWT_SECRET:l0UNaBuoYCf7Y/G8G1bihPxkUI7NZuPaZdzTbbEYqzM=}

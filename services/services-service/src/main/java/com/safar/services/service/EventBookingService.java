@@ -29,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -1016,6 +1017,74 @@ public class EventBookingService {
     }
 
     private String buildEventJson(EventBooking e) {
+        String base = buildBaseEventJson(e);
+        Map<String, Object> sf = storefrontEventFields(e);
+        if (sf.isEmpty()) return base;
+        try {
+            String extra = EVENT_JSON.writeValueAsString(sf);
+            // splice {"a":1} + {"b":2} -> {"a":1,"b":2}
+            return base.substring(0, base.length() - 1) + "," + extra.substring(1);
+        } catch (Exception ex) {
+            log.warn("Could not add storefront fields to event {}: {}", e.getId(), ex.getMessage());
+            return base;
+        }
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper EVENT_JSON =
+            new com.fasterxml.jackson.databind.ObjectMapper();
+
+    /**
+     * Direct storefront bookings have no chefId — the vendor is the listing owner.
+     * Adds source, vendorUserId / vendorName, the accept-by deadline and a short
+     * item summary so notification-service can tell the vendor (in-app, email, SMS).
+     */
+    private Map<String, Object> storefrontEventFields(EventBooking e) {
+        if (e.getServiceListingId() == null) return Map.of();
+        Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("source", "STOREFRONT");
+        serviceListingRepo.findById(e.getServiceListingId()).ifPresent(l -> {
+            if (l.getVendorUserId() != null) m.put("vendorUserId", l.getVendorUserId().toString());
+            if (l.getBusinessName() != null) m.put("vendorName", l.getBusinessName());
+        });
+        eventBookingVendorRepo.findByEventBookingIdAndStatusAndSource(
+                        e.getId(), VendorAssignmentStatus.ASSIGNED, EventBookingVendor.SOURCE_STOREFRONT)
+                .stream().map(EventBookingVendor::getRespondBy).filter(java.util.Objects::nonNull).findFirst()
+                .ifPresent(t -> m.put("respondBy", t.atZoneSameInstant(java.time.ZoneId.of("Asia/Kolkata"))
+                        .format(java.time.format.DateTimeFormatter.ofPattern("d MMM, h:mm a"))));
+        String items = storefrontItemsSummary(e.getMenuDescription());
+        if (!items.isEmpty()) m.put("itemsSummary", items);
+        return m;
+    }
+
+    /** "Wedding sangeet ×1 (Sufi, with sound, arrive 18:30)" — from menuDescription.items. */
+    static String storefrontItemsSummary(String menuDescription) {
+        if (menuDescription == null || menuDescription.isBlank()) return "";
+        try {
+            var items = EVENT_JSON.readTree(menuDescription).path("items");
+            if (!items.isArray()) return "";
+            List<String> parts = new ArrayList<>();
+            for (var it : items) {
+                StringBuilder sb = new StringBuilder(it.path("label").asText("Item"))
+                        .append(" ×").append(it.path("qty").asInt(1));
+                var c = it.path("choices");
+                List<String> ch = new ArrayList<>();
+                if (c.hasNonNull("genre")) ch.add(c.get("genre").asText());
+                if (c.hasNonNull("sound")) {
+                    String s = c.get("sound").asText();
+                    ch.add("WITHOUT".equals(s) ? "no sound equipment" : "with sound");
+                }
+                if (c.hasNonNull("arrivalTime")) ch.add("arrive " + c.get("arrivalTime").asText());
+                if (!ch.isEmpty()) sb.append(" (").append(String.join(", ", ch)).append(")");
+                parts.add(sb.toString());
+            }
+            String joined = String.join("; ", parts);
+            return joined.length() > 300 ? joined.substring(0, 297) + "..." : joined;
+        } catch (Exception ex) {
+            return "";
+        }
+    }
+
+    private String buildBaseEventJson(EventBooking e) {
         return String.format(
                 "{\"bookingId\":\"%s\",\"bookingRef\":\"%s\",\"chefId\":\"%s\",\"customerId\":\"%s\","
                 + "\"chefName\":\"%s\",\"customerName\":\"%s\",\"eventType\":\"%s\",\"eventDate\":\"%s\","

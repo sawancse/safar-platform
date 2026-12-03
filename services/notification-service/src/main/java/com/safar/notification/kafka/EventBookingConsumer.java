@@ -32,6 +32,7 @@ public class EventBookingConsumer {
     private final UserClient userClient;
     private final ObjectMapper objectMapper;
     private final WhatsAppService whatsAppService;
+    private final com.safar.notification.service.SmsService smsService;
 
     @KafkaListener(
             topics = {"event.booking.created", "event.booking.quoted",
@@ -86,6 +87,18 @@ public class EventBookingConsumer {
 
             String amount = formatINR(totalPaise);
 
+            // Direct storefront bookings (services-service StorefrontBookingService): no chefId —
+            // the vendor is the listing owner, sent as vendorUserId.
+            boolean storefront = "STOREFRONT".equals(txt(node, "source", ""));
+            String vendorUserId = txt(node, "vendorUserId", null);
+            if (vendorUserId != null && vendorUserId.isBlank()) vendorUserId = null;
+            String vendorName = txt(node, "vendorName", chefName);
+            java.util.Map<String, Object> extras = new java.util.HashMap<>();
+            extras.put("storefront", storefront);
+            extras.put("vendorName", vendorName);
+            extras.put("respondBy", txt(node, "respondBy", ""));
+            extras.put("itemsSummary", txt(node, "itemsSummary", ""));
+
             // Build shared context
             EmailContext ctx = new EmailContext();
             ctx.setBookingId(bookingId);
@@ -106,6 +119,17 @@ public class EventBookingConsumer {
             ctx.setServiceCategory(serviceCategory);
             ctx.setCustomerEmail(customerEmail);
             ctx.setCustomerPhone(customerPhone);
+            ctx.setExtras(extras);
+
+            if (storefront && topic.equals("event.booking.created")) {
+                handleStorefrontPlaced(bookingId, customerId, vendorName, bookingRef, eventDate, ctx);
+                return;
+            }
+            if (storefront && topic.equals("event.booking.advance.paid")) {
+                handleStorefrontPaid(bookingId, customerId, vendorUserId, vendorName, customerName,
+                        bookingRef, eventDate, ctx);
+                return;
+            }
 
             switch (topic) {
                 case "event.booking.created" -> handleCreated(bookingId, customerId, chefId, chefName, customerName, bookingRef, eventType, eventDate, amount, ctx);
@@ -157,6 +181,84 @@ public class EventBookingConsumer {
     private static String capitalise(String s) {
         if (s == null || s.isEmpty()) return s;
         return Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    // ── Storefront: booking placed (before payment) ──────────────────────
+
+    private void handleStorefrontPlaced(String bookingId, String customerId, String vendorName,
+                                        String bookingRef, String eventDate, EmailContext ctx) {
+        String title = "Booking placed with " + vendorName;
+        String body = "Your booking " + bookingRef + " with " + vendorName + " for " + eventDate
+                + " is saved. Pay the " + ctx.getAdvanceAmount() + " advance to confirm it.";
+        if (customerId != null) {
+            inAppNotificationService.create(UUID.fromString(customerId), title, body,
+                    "EVENT_BOOKING_CREATED", bookingId, "EVENT_BOOKING");
+        }
+        sendHtmlEmail(customerId, title + " — " + bookingRef, "storefront-booking-placed", ctx);
+        log.info("Storefront booking placed notifications sent: {} customer={}", bookingRef, customerId);
+    }
+
+    // ── Storefront: advance paid → customer receipt + vendor "accept it" ─
+
+    private void handleStorefrontPaid(String bookingId, String customerId, String vendorUserId,
+                                      String vendorName, String customerName, String bookingRef,
+                                      String eventDate, EmailContext ctx) {
+        String respondBy = String.valueOf(ctx.getExtras().getOrDefault("respondBy", ""));
+        String items = String.valueOf(ctx.getExtras().getOrDefault("itemsSummary", ""));
+
+        // Customer: in-app + receipt email + SMS
+        if (customerId != null) {
+            inAppNotificationService.create(UUID.fromString(customerId), "Payment Received",
+                    "Advance of " + ctx.getAdvanceAmount() + " received for " + bookingRef + " with " + vendorName
+                            + ". " + vendorName + " will confirm shortly. Balance due: " + ctx.getBalanceAmount(),
+                    "EVENT_BOOKING_ADVANCE_PAID", bookingId, "EVENT_BOOKING");
+        }
+        sendHtmlEmail(customerId, "Payment Received — " + bookingRef, "event-booking-advance-paid", ctx);
+        String customerPhone = ctx.getCustomerPhone();
+        if ((customerPhone == null || customerPhone.isBlank()) && customerId != null) {
+            customerPhone = phoneOf(customerId);
+        }
+        smsService.sendServiceBookingPaid(customerPhone, bookingRef, vendorName, eventDate, ctx.getAdvanceAmount());
+
+        // Vendor: in-app + email + SMS — they must accept before respondBy or the job is released
+        if (vendorUserId != null) {
+            String deadline = respondBy.isBlank() ? "" : " Accept by " + respondBy + ".";
+            inAppNotificationService.create(UUID.fromString(vendorUserId), "New paid booking " + bookingRef,
+                    customerName + " booked " + (items.isBlank() ? "your service" : items) + " for " + eventDate
+                            + " and paid the advance." + deadline,
+                    "STOREFRONT_BOOKING_PAID", bookingId, "EVENT_BOOKING");
+            String vendorEmail = emailOf(vendorUserId);
+            if (vendorEmail != null) {
+                try {
+                    emailTemplateService.sendHtmlEmail(vendorEmail, "New paid booking " + bookingRef + " — please accept",
+                            "storefront-vendor-new-booking", ctx);
+                } catch (Exception e) {
+                    log.warn("Vendor email failed for {}: {}", bookingRef, e.getMessage());
+                }
+            }
+            smsService.sendVendorNewBooking(phoneOf(vendorUserId), bookingRef, eventDate, items, respondBy);
+        } else {
+            log.warn("Storefront booking {} paid but event has no vendorUserId — vendor not notified", bookingRef);
+        }
+        log.info("Storefront booking paid notifications sent: {} customer={} vendor={}", bookingRef, customerId, vendorUserId);
+    }
+
+    private String phoneOf(String userId) {
+        try {
+            UserClient.UserInfo u = userClient.getUser(userId);
+            return u != null && u.phone() != null && !u.phone().isBlank() ? u.phone() : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private String emailOf(String userId) {
+        try {
+            UserClient.UserInfo u = userClient.getUser(userId);
+            return u != null && u.email() != null && !u.email().isBlank() ? u.email() : null;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     // ── Event Quoted ─────────────────────────────────────────────────────

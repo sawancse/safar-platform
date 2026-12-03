@@ -1,0 +1,135 @@
+package com.safar.notification.kafka;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.safar.notification.dto.EmailContext;
+import com.safar.notification.service.*;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.Spy;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.thymeleaf.TemplateEngine;
+import org.thymeleaf.context.Context;
+import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
+
+import java.util.Map;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class EventBookingStorefrontTest {
+
+    @Mock InAppNotificationService inApp;
+    @Mock EmailGateway emailGateway;
+    @Mock EmailTemplateService emailTemplates;
+    @Mock UserClient userClient;
+    @Spy ObjectMapper objectMapper = new ObjectMapper();
+    @Mock WhatsAppService whatsApp;
+    @Mock SmsService sms;
+    @InjectMocks EventBookingConsumer consumer;
+
+    final String customerId = UUID.randomUUID().toString();
+    final String vendorId = UUID.randomUUID().toString();
+
+    String event(String extra) {
+        return "{\"bookingId\":\"" + UUID.randomUUID() + "\",\"bookingRef\":\"SF-TEST1234\",\"chefId\":\"\","
+                + "\"customerId\":\"" + customerId + "\",\"chefName\":\"Sa Re Ga Ma Events\",\"customerName\":\"Asha\","
+                + "\"eventType\":\"SINGER\",\"eventDate\":\"2026-12-20\",\"eventTime\":\"19:00\",\"guestCount\":1,"
+                + "\"venueAddress\":\"Flat 4\",\"city\":\"Hyderabad\",\"totalAmountPaise\":2300000,"
+                + "\"advanceAmountPaise\":1150000,\"balanceAmountPaise\":1150000,\"durationHours\":4,"
+                + "\"status\":\"ADVANCE_PAID\",\"serviceCategory\":\"LIVE_MUSIC\",\"customerEmail\":\"\","
+                + "\"customerPhone\":\"9876543210\"" + extra + "}";
+    }
+
+    static final String SF = ",\"source\":\"STOREFRONT\",\"vendorUserId\":\"%s\",\"vendorName\":\"Sa Re Ga Ma Events\","
+            + "\"respondBy\":\"4 Dec, 11:05 am\",\"itemsSummary\":\"Wedding sangeet x1 (Sufi, with sound, arrive 18:30)\"";
+
+    @Test
+    void storefrontAdvancePaid_notifiesCustomerAndVendor_onAllChannels() {
+        when(userClient.getUser(customerId)).thenReturn(new UserClient.UserInfo("asha@example.com", "Asha", "9876543210"));
+        when(userClient.getUser(vendorId)).thenReturn(new UserClient.UserInfo("vendor@example.com", "Ravi", "9123456789"));
+
+        consumer.onEventBookingEvent(event(String.format(SF, vendorId)), "event.booking.advance.paid");
+
+        // customer
+        verify(inApp).create(eq(UUID.fromString(customerId)), eq("Payment Received"), contains("Sa Re Ga Ma Events"),
+                eq("EVENT_BOOKING_ADVANCE_PAID"), anyString(), eq("EVENT_BOOKING"));
+        verify(emailTemplates).sendHtmlEmail(eq("asha@example.com"), contains("Payment Received"), eq("event-booking-advance-paid"), any());
+        verify(sms).sendServiceBookingPaid("9876543210", "SF-TEST1234", "Sa Re Ga Ma Events", "2026-12-20", "₹11,500");
+
+        // vendor
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(inApp).create(eq(UUID.fromString(vendorId)), eq("New paid booking SF-TEST1234"), body.capture(),
+                eq("STOREFRONT_BOOKING_PAID"), anyString(), eq("EVENT_BOOKING"));
+        assertThat(body.getValue()).contains("Accept by 4 Dec, 11:05 am").contains("Sufi");
+        verify(emailTemplates).sendHtmlEmail(eq("vendor@example.com"), contains("please accept"), eq("storefront-vendor-new-booking"), any());
+        verify(sms).sendVendorNewBooking("9123456789", "SF-TEST1234", "2026-12-20",
+                "Wedding sangeet x1 (Sufi, with sound, arrive 18:30)", "4 Dec, 11:05 am");
+    }
+
+    @Test
+    void storefrontCreated_usesBookingPlacedWording_notInquiry() {
+        when(userClient.getUser(customerId)).thenReturn(new UserClient.UserInfo("asha@example.com", "Asha", "9876543210"));
+
+        consumer.onEventBookingEvent(event(String.format(SF, vendorId)), "event.booking.created");
+
+        verify(inApp).create(eq(UUID.fromString(customerId)), eq("Booking placed with Sa Re Ga Ma Events"),
+                contains("Pay the ₹11,500 advance"), eq("EVENT_BOOKING_CREATED"), anyString(), eq("EVENT_BOOKING"));
+        verify(emailTemplates).sendHtmlEmail(eq("asha@example.com"), contains("Booking placed"), eq("storefront-booking-placed"), any());
+        verifyNoInteractions(sms);
+    }
+
+    @Test
+    void nonStorefrontAdvancePaid_unchanged_noSms() {
+        when(userClient.getUser(customerId)).thenReturn(new UserClient.UserInfo("asha@example.com", "Asha", "9876543210"));
+
+        consumer.onEventBookingEvent(event(""), "event.booking.advance.paid");
+
+        verify(emailTemplates).sendHtmlEmail(eq("asha@example.com"), contains("Payment Received"), eq("event-booking-advance-paid"), any());
+        verifyNoInteractions(sms);
+        verify(inApp, never()).create(any(), contains("New paid booking"), anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void newTemplates_renderWithRealThymeleaf() {
+        ClassLoaderTemplateResolver r = new ClassLoaderTemplateResolver();
+        r.setPrefix("templates/");
+        r.setSuffix(".html");
+        r.setTemplateMode("HTML");
+        r.setCharacterEncoding("UTF-8");
+        TemplateEngine engine = new org.thymeleaf.spring6.SpringTemplateEngine(); // SpEL, as in production
+        engine.setTemplateResolver(r);
+
+        EmailContext ctx = new EmailContext();
+        ctx.setBookingId(UUID.randomUUID().toString());
+        ctx.setBookingRef("SF-TEST1234");
+        ctx.setCustomerName("Asha");
+        ctx.setServiceDate("2026-12-20");
+        ctx.setEventTime("19:00");
+        ctx.setCity("Hyderabad");
+        ctx.setTotalAmount("₹23,000");
+        ctx.setAdvanceAmount("₹11,500");
+        ctx.setExtras(Map.of("vendorName", "Sa Re Ga Ma Events", "respondBy", "4 Dec, 11:05 am",
+                "itemsSummary", "Wedding sangeet x1 (Sufi)", "storefront", true));
+
+        Context c = new Context();
+        c.setVariable("ctx", ctx);
+        String vendorHtml = engine.process("email/storefront-vendor-new-booking", c);
+        assertThat(vendorHtml).contains("SF-TEST1234").contains("4 Dec, 11:05 am").contains("Wedding sangeet x1 (Sufi)")
+                .contains("/vendor/bookings/" + ctx.getBookingId());
+        String customerHtml = engine.process("email/storefront-booking-placed", c);
+        assertThat(customerHtml).contains("Booking placed").contains("Sa Re Ga Ma Events").contains("₹11,500");
+    }
+
+    @Test
+    void smsVariables_areAsciiAndCapped() {
+        assertThat(SmsService.truncate("Wedding sangeet ×1 (Sufi, with sound, arrive 18:30)", 30))
+                .hasSizeLessThanOrEqualTo(30).doesNotContain("×").endsWith("...");
+        assertThat(SmsService.truncate("Short", 30)).isEqualTo("Short");
+    }
+}
