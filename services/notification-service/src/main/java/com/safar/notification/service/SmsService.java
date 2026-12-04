@@ -261,6 +261,12 @@ public class SmsService {
         log.info("Sent refund-processed SMS to {}", maskPhone(phone));
     }
 
+    /** "₹1,500" → "Rs 1,500" (keeps the SMS in the cheap GSM encoding). Names etc. are left as they are. */
+    public static String smsSafe(String s) {
+        if (s == null) return "";
+        return s.replace("₹", "Rs ").replace("Rs  ", "Rs ").replace('×', 'x').trim();
+    }
+
     /** DLT variables are capped (~30 chars) — keep within limits, ASCII only (unicode doubles SMS cost). */
     public static String truncate(String s, int max) {
         if (s == null) return "";
@@ -283,8 +289,10 @@ public class SmsService {
             headers.setContentType(MediaType.APPLICATION_JSON);
             headers.set("authkey", authKey);
 
-            // MSG91 Flow API format
-            Map<String, Object> recipient = new java.util.HashMap<>(variables);
+            // MSG91 Flow API format. Variables go out as plain GSM text: "₹" would switch the whole
+            // SMS to Unicode (70 chars/part instead of 160, so double cost) and risks DLT mismatch.
+            Map<String, Object> recipient = new java.util.HashMap<>();
+            variables.forEach((k, v) -> recipient.put(k, smsSafe(v)));
             recipient.put("mobiles", mobile);
 
             Map<String, Object> body = Map.of(
