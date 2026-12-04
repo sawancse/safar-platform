@@ -2,24 +2,29 @@ import {
   View, Text, ScrollView, TouchableOpacity, StyleSheet,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
+
+const ONBOARD = 'https://bhramankaro.com/vendor/onboard/';
 
 interface Vertical {
   emoji: string;
   title: string;
   tagline: string;
   earnings: string;
-  route: string;
+  route: string;          // in-app route, or a full https URL (sign-up + KYC uploads are on the website)
   cta: string;
   badge?: string;
 }
 
 const VERTICALS: Vertical[] = [
   { emoji: '👨‍🍳', title: 'Cook / Chef', tagline: 'Cook daily meals, run subscriptions, cater events', earnings: '₹15,000 – ₹80,000 / mo', route: '/cooks', cta: 'Register as a cook', badge: 'Most popular' },
-  { emoji: '🪔', title: 'Pandit / Acharya', tagline: 'Offer pujas — Griha Pravesh, Satyanarayan, weddings, online video pujas', earnings: '₹2,500 – ₹25,000 / puja', route: '/cooks', cta: 'Register as a pandit' },
-  { emoji: '🎂', title: 'Cake Designer', tagline: 'Sell bespoke cakes — fondant, photo-print, sculpted, theme cakes', earnings: '₹500 – ₹15,000 / cake', route: '/cooks', cta: 'Register as a baker' },
-  { emoji: '🌸', title: 'Decorator', tagline: 'Decorate weddings, sangeet, birthdays, corporate events', earnings: '₹5,000 – ₹2,00,000 / event', route: '/cooks', cta: 'Register as a decorator' },
-  { emoji: '🎤', title: 'Singer / Performer', tagline: 'Get booked for weddings, sangeet nights, corporate events', earnings: '₹8,000 – ₹1,50,000 / event', route: '/cooks', cta: 'Register as a performer' },
-  { emoji: '🧑‍🍳', title: 'Staff Agency', tagline: 'Supply waiters, bartenders, cooks, hostesses for events', earnings: '₹500 – ₹2,500 / staff / day', route: '/cooks', cta: 'Register your agency' },
+  { emoji: '🪔', title: 'Pandit / Acharya', tagline: 'Offer pujas — Griha Pravesh, Satyanarayan, weddings, online video pujas', earnings: '₹2,500 – ₹25,000 / puja', route: ONBOARD + 'pandit', cta: 'Register as a pandit' },
+  { emoji: '🎂', title: 'Cake Designer', tagline: 'Sell bespoke cakes — fondant, photo-print, sculpted, theme cakes', earnings: '₹500 – ₹15,000 / cake', route: ONBOARD + 'cake', cta: 'Register as a baker' },
+  { emoji: '🌸', title: 'Decorator', tagline: 'Decorate weddings, sangeet, birthdays, corporate events', earnings: '₹5,000 – ₹2,00,000 / event', route: ONBOARD + 'decor', cta: 'Register as a decorator' },
+  { emoji: '🎤', title: 'Singer / Performer', tagline: 'Get booked for weddings, sangeet nights, corporate events', earnings: '₹8,000 – ₹1,50,000 / event', route: ONBOARD + 'singer', cta: 'Register as a performer' },
+  { emoji: '🧑‍🍳', title: 'Staff Agency', tagline: 'Supply waiters, bartenders, cooks, hostesses for events', earnings: '₹500 – ₹2,500 / staff / day', route: ONBOARD + 'staff-hire', cta: 'Register your agency' },
+  { emoji: '🚗', title: 'Driver / Driver Agency', tagline: "Drive customers' own cars, or rent your car with a driver: per km or daily", earnings: '₹600 – ₹1,300 / driver / day', route: ONBOARD + 'driver-hire', cta: 'Register as a driver partner', badge: 'New' },
+  { emoji: '🍳', title: 'Kitchen & Utensil Rental', tagline: 'Rent out grills, induction kadai, dispensers, crockery for events', earnings: '₹150 – ₹2,000 / item / day', route: ONBOARD + 'appliance-rental', cta: 'List your inventory' },
 ];
 
 const HOW_IT_WORKS = [
@@ -35,13 +40,13 @@ export default function BecomePartnerScreen() {
     <View style={styles.container}>
       <View style={styles.hero}>
         <Text style={styles.heroTitle}>Earn on BhramanKaro. Pick your craft.</Text>
-        <Text style={styles.heroSub}>Six ways to grow your business — cooking, pujas, cakes, décor, music and event staff.</Text>
+        <Text style={styles.heroSub}>Eight ways to grow your business: cooking, pujas, cakes, décor, music, event staff, drivers and rentals.</Text>
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.grid}>
           {VERTICALS.map((v) => (
-            <TouchableOpacity key={v.title} style={styles.card} activeOpacity={0.85} onPress={() => router.push(v.route as any)}>
+            <TouchableOpacity key={v.title} style={styles.card} activeOpacity={0.85} onPress={() => (v.route.startsWith('https://') ? WebBrowser.openBrowserAsync(v.route) : router.push(v.route as any))}>
               {v.badge ? <View style={styles.badge}><Text style={styles.badgeText}>{v.badge}</Text></View> : null}
               <Text style={styles.cardEmoji}>{v.emoji}</Text>
               <Text style={styles.cardTitle}>{v.title}</Text>
@@ -51,6 +56,10 @@ export default function BecomePartnerScreen() {
             </TouchableOpacity>
           ))}
         </View>
+
+        <TouchableOpacity onPress={() => router.push('/partner')}>
+          <Text style={[styles.sectionTitle, { color: '#ea580c' }]}>Already a partner? Open your Partner dashboard ›</Text>
+        </TouchableOpacity>
 
         <Text style={styles.sectionTitle}>How it works</Text>
         {HOW_IT_WORKS.map((s) => (

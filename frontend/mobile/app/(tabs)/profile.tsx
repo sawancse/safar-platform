@@ -222,6 +222,11 @@ export default function ProfileScreen() {
           <Text style={styles.menuArrow}>›</Text>
         </TouchableOpacity>
 
+        <TouchableOpacity style={styles.menuItem} onPress={() => router.push('/partner')}>
+          <Text style={styles.menuLabel}>🤝 Partner dashboard</Text>
+          <Text style={styles.menuArrow}>›</Text>
+        </TouchableOpacity>
+
         <TouchableOpacity style={styles.menuItem} onPress={() => router.push('/services-vendors')}>
           <Text style={styles.menuLabel}>🛍️ Service Vendors</Text>
           <Text style={styles.menuArrow}>›</Text>

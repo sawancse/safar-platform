@@ -11,7 +11,9 @@
       "resizeMode": "contain",
       "backgroundColor": "#f97316"
     },
-    "assetBundlePatterns": ["**/*"],
+    "assetBundlePatterns": [
+      "**/*"
+    ],
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.ysafar.app",
@@ -20,14 +22,19 @@
         "ITSAppUsesNonExemptEncryption": false,
         "NSCameraUsageDescription": "BhramanKaro needs camera access to take photos of your property listings",
         "NSPhotoLibraryUsageDescription": "BhramanKaro needs photo library access to upload property images",
-        "UIBackgroundModes": ["remote-notification"]
+        "UIBackgroundModes": [
+          "remote-notification"
+        ]
       },
       "config": {
         "googleSignIn": {
           "reservedClientId": "com.googleusercontent.apps.YOUR_IOS_CLIENT_ID"
         }
       },
-      "associatedDomains": ["applinks:bhramankaro.com", "applinks:www.bhramankaro.com"]
+      "associatedDomains": [
+        "applinks:bhramankaro.com",
+        "applinks:www.bhramankaro.com"
+      ]
     },
     "android": {
       "adaptiveIcon": {
@@ -41,7 +48,9 @@
         "READ_EXTERNAL_STORAGE",
         "RECEIVE_BOOT_COMPLETED",
         "VIBRATE",
-        "READ_MEDIA_IMAGES"
+        "READ_MEDIA_IMAGES",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION"
       ],
       "intentFilters": [
         {
@@ -59,7 +68,10 @@
               "pathPrefix": "/listing"
             }
           ],
-          "category": ["BROWSABLE", "DEFAULT"]
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
         }
       ]
     },
@@ -82,6 +94,12 @@
         {
           "photosPermission": "BhramanKaro needs access to your photos to upload property images",
           "cameraPermission": "BhramanKaro needs camera access to take photos of your property"
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "BhramanKaro uses your location while a job is in progress, so the customer can see you on the way."
         }
       ]
     ],

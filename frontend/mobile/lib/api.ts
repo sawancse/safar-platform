@@ -1478,6 +1478,65 @@ export const api = {
       method: 'POST', headers: { Authorization: `Bearer ${token}` },
     });
   },
+  // ── Partner (vendor) section ─────────────────────────────────────────────
+  getMyServiceListings(token: string) {
+    return apiFetch<any[]>('/api/v1/services/listings/me', { headers: { Authorization: `Bearer ${token}` } });
+  },
+  getMyVendorBookings(token: string) {
+    return apiFetch<any[]>('/api/v1/chef-events/vendor/my', { headers: { Authorization: `Bearer ${token}` } });
+  },
+  getVendorOpenInquiries(token: string) {
+    return apiFetch<any[]>('/api/v1/chef-events/vendor/inquiries', { headers: { Authorization: `Bearer ${token}` } });
+  },
+  // [{ bookingId, assignmentId, status, source, respondBy, payoutPaise }]
+  getVendorAssignments(token: string) {
+    return apiFetch<any[]>('/api/v1/chef-events/vendor/assignments', { headers: { Authorization: `Bearer ${token}` } });
+  },
+  claimEventBooking(eventId: string, token: string) {
+    return apiFetch<any>(`/api/v1/chef-events/${eventId}/claim`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+  },
+  // Booking requests: optional revised total + note for the customer.
+  acceptVendorBooking(eventId: string, token: string, quote?: { totalPaise?: number; note?: string }) {
+    return apiFetch<any>(`/api/v1/chef-events/${eventId}/vendor-accept`, {
+      method: 'POST', body: JSON.stringify(quote ?? {}),
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    });
+  },
+  declineVendorBooking(eventId: string, token: string, reason?: string) {
+    return apiFetch<any>(`/api/v1/chef-events/${eventId}/vendor-decline${reason ? `?reason=${encodeURIComponent(reason)}` : ''}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}` },
+    });
+  },
+  updateVendorEventLocation(eventId: string, lat: number, lng: number, token: string) {
+    return apiFetch<any>(`/api/v1/chef-events/${eventId}/location?lat=${lat}&lng=${lng}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}` },
+    });
+  },
+  startEventJobAsVendor(eventId: string, otp: string, token: string) {
+    return apiFetch<any>(`/api/v1/chef-events/${eventId}/start-job-as-vendor?otp=${encodeURIComponent(otp)}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}` },
+    });
+  },
+  completeEventAsVendor(eventId: string, token: string) {
+    return apiFetch<any>(`/api/v1/chef-events/${eventId}/complete-as-vendor`, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}` },
+    });
+  },
+  // Driver partner: odometer readings (+ tolls / parking paid) → final bill.
+  settleDriverTrip(eventId: string, body: object, token: string) {
+    return apiFetch<any>(`/api/v1/chef-events/${eventId}/driver-settle`, {
+      method: 'POST', body: JSON.stringify(body),
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    });
+  },
+  // Driver partner: replace the whole rate card (validated server-side).
+  setDriverRates(listingId: string, card: object, token: string) {
+    return apiFetch<any>(`/api/v1/services/listings/${listingId}/driver-rates`, {
+      method: 'PUT', body: JSON.stringify(card),
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    });
+  },
+
   // Driver partner trip request, priced from the partner's rate card; the partner reviews it before payment.
   bookDriverPartner(listingId: string, data: object, token: string) {
     return apiFetch<any>(`/api/v1/services/listings/${listingId}/driver-book`, {
