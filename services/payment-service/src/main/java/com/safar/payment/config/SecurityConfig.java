@@ -34,6 +34,9 @@ public class SecurityConfig {
                         // the re-dispatch hitting anyRequest().authenticated().
                         .requestMatchers("/error").permitAll()
                         .requestMatchers("/api/v1/payments/webhook/**").permitAll()
+                        // Service-to-service only: the API gateway blocks every path with an
+                        // "internal" segment, and this port isn't exposed through the tunnel.
+                        .requestMatchers("/api/v1/internal/**").permitAll()
                         .requestMatchers("/api/v1/payments/tenancy/webhook/**").permitAll()
                         .requestMatchers("/api/v1/payments/fx/currencies").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/donations").permitAll()

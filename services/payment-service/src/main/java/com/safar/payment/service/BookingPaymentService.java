@@ -99,6 +99,63 @@ public class BookingPaymentService {
         log.info("Payment verified and captured for booking {}", payment.getBookingId());
     }
 
+    /**
+     * Event bookings (services-service) confirm a checkout before marking the advance or
+     * balance paid. Checks with Razorpay that the payment exists, is captured (or
+     * authorized), belongs to the order we created for this booking and covers the amount
+     * due; then records the Razorpay payment id on our payment row (needed for refunds).
+     * Idempotent: confirming the same payment again returns the recorded result.
+     *
+     * @throws IllegalArgumentException when the payment doesn't check out (caller → 400)
+     */
+    @Transactional
+    public Payment confirmEventPayment(UUID bookingId, String razorpayOrderId, String razorpayPaymentId,
+                                       long minAmountPaise) throws Exception {
+        if (bookingId == null || isBlank(razorpayOrderId) || isBlank(razorpayPaymentId)) {
+            throw new IllegalArgumentException("bookingId, razorpayOrderId and razorpayPaymentId are required");
+        }
+        Payment payment = paymentRepo.findByRazorpayOrderId(razorpayOrderId)
+                .orElseThrow(() -> new IllegalArgumentException("Unknown payment order"));
+        if (!bookingId.equals(payment.getBookingId())) {
+            throw new IllegalArgumentException("This payment order belongs to another booking");
+        }
+        if (payment.getRazorpayPaymentId() != null) {
+            if (!payment.getRazorpayPaymentId().equals(razorpayPaymentId)) {
+                throw new IllegalArgumentException("This order was already paid with a different payment");
+            }
+            // Already recorded (earlier confirm or the signed webhook). Razorpay charges exactly the
+            // order amount, so the order amount must still cover what's due now.
+            if (payment.getAmountPaise() == null || payment.getAmountPaise() < minAmountPaise) {
+                throw new IllegalArgumentException("Payment is less than the amount due");
+            }
+            return payment;
+        }
+        RazorpayGateway.PaymentInfo info = razorpayGateway.fetchPayment(razorpayPaymentId);
+        if (!razorpayOrderId.equals(info.orderId())) {
+            throw new IllegalArgumentException("Payment doesn't belong to this order");
+        }
+        if (!"captured".equals(info.status()) && !"authorized".equals(info.status())) {
+            throw new IllegalArgumentException("Payment is " + info.status() + ", not completed");
+        }
+        if (info.amountPaise() < minAmountPaise) {
+            throw new IllegalArgumentException("Payment of " + info.amountPaise() + " paise is less than the "
+                    + minAmountPaise + " paise due");
+        }
+        payment.setRazorpayPaymentId(razorpayPaymentId);
+        if ("captured".equals(info.status())) {
+            payment.setStatus(PaymentStatus.CAPTURED);
+            if (payment.getCapturedAt() == null) payment.setCapturedAt(OffsetDateTime.now());
+        } else {
+            payment.setStatus(PaymentStatus.AUTHORIZED);
+        }
+        Payment saved = paymentRepo.save(payment);
+        log.info("Event payment confirmed: booking={} order={} payment={} amount={} status={}",
+                bookingId, razorpayOrderId, razorpayPaymentId, info.amountPaise(), info.status());
+        return saved;
+    }
+
+    private static boolean isBlank(String s) { return s == null || s.isBlank(); }
+
     @Transactional
     public void handlePaymentWebhook(String payload, String signature) {
         if (!razorpayGateway.verifyWebhookSignature(payload, signature, webhookSecret)) {
@@ -122,7 +179,7 @@ public class BookingPaymentService {
         String orderId = extractField(payload, "order_id");
 
         if ("payment.captured".equals(eventType)) {
-            handlePaymentCapture(orderId);
+            handlePaymentCapture(orderId, webhookPaymentId(payload));
         } else if ("payment.failed".equals(eventType)) {
             handlePaymentFailed(orderId);
         }
@@ -148,8 +205,24 @@ public class BookingPaymentService {
         }
     }
 
-    private void handlePaymentCapture(String orderId) {
+    /** payload.payment.entity.id of a payment.* webhook, or null. */
+    static String webhookPaymentId(String payload) {
+        try {
+            JSONObject entity = new JSONObject(payload).getJSONObject("payload")
+                    .getJSONObject("payment").getJSONObject("entity");
+            String id = entity.optString("id", null);
+            return id == null || id.isBlank() ? null : id;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void handlePaymentCapture(String orderId, String razorpayPaymentId) {
         paymentRepo.findByRazorpayOrderId(orderId).ifPresent(payment -> {
+            // Keep the Razorpay payment id: refunds need it (it was never stored before).
+            if (razorpayPaymentId != null && payment.getRazorpayPaymentId() == null) {
+                payment.setRazorpayPaymentId(razorpayPaymentId);
+            }
             payment.setStatus(PaymentStatus.CAPTURED);
             payment.setCapturedAt(OffsetDateTime.now());
             paymentRepo.save(payment);

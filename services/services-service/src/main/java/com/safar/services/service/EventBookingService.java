@@ -46,6 +46,7 @@ public class EventBookingService {
     private final PartnerVendorRepository partnerVendorRepo;
     private final ServiceListingRepository serviceListingRepo;
     private final EventBookingVendorRepository eventBookingVendorRepo;
+    private final PaymentClient paymentClient;
 
     /** Hours a vendor has to accept a paid storefront booking before it is released to the pool. */
     @org.springframework.beans.factory.annotation.Value("${services.direct-booking.respond-hours:12}")
@@ -415,6 +416,11 @@ public class EventBookingService {
             throw new IllegalArgumentException(
                     "razorpayOrderId and razorpayPaymentId are required to record advance payment");
         }
+        // The ids alone prove nothing (anyone can type them). payment-service checks with
+        // Razorpay that this is a captured payment for this booking's order covering the
+        // advance, and records the payment id for refunds.
+        paymentClient.confirmEventPayment(eventId, razorpayOrderId.trim(), razorpayPaymentId.trim(),
+                event.getAdvanceAmountPaise() == null ? 0 : event.getAdvanceAmountPaise());
         event.setAdvanceRazorpayOrderId(razorpayOrderId);
         event.setAdvanceRazorpayPaymentId(razorpayPaymentId);
 
@@ -502,6 +508,9 @@ public class EventBookingService {
             throw new IllegalArgumentException(
                     "razorpayOrderId and razorpayPaymentId are required to record balance payment");
         }
+        // Verified with Razorpay by payment-service (see markAdvancePaid).
+        paymentClient.confirmEventPayment(eventId, razorpayOrderId.trim(), razorpayPaymentId.trim(),
+                event.getBalanceAmountPaise() == null ? 0 : event.getBalanceAmountPaise());
 
         event.setBalanceRazorpayOrderId(razorpayOrderId);
         event.setBalanceRazorpayPaymentId(razorpayPaymentId);
