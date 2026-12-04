@@ -53,6 +53,16 @@ public class KafkaTopicConfig {
     }
 
     @Bean
+    public NewTopic eventBookingSettledTopic() {
+        return new NewTopic("event.booking.settled", 1, (short) 1);
+    }
+
+    @Bean
+    public NewTopic eventBookingRefundedTopic() {
+        return new NewTopic("event.booking.refunded", 1, (short) 1);
+    }
+
+    @Bean
     public NewTopic eventBookingRefundRequestedTopic() {
         return new NewTopic("event.booking.refund.requested", 1, (short) 1);
     }

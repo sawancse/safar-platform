@@ -1117,6 +1117,25 @@ public class EventBookingService {
         String items = storefrontItemsSummary(e.getMenuDescription());
         if (!items.isEmpty()) m.put("itemsSummary", items);
         m.putAll(storefrontQuoteFields(e.getMenuDescription()));
+        m.putAll(driverSettlementFields(e.getMenuDescription()));
+        return m;
+    }
+
+    /** Driver trips closed with the odometer: km, refund due and the refund's amount (for notifications). */
+    static Map<String, Object> driverSettlementFields(String menuDescription) {
+        Map<String, Object> m = new java.util.LinkedHashMap<>();
+        if (menuDescription == null || !menuDescription.contains("settlement")) return m;
+        try {
+            var st = EVENT_JSON.readTree(menuDescription).path("settlement");
+            if (!st.isObject()) return m;
+            m.put("settledKm", st.path("km").asLong(0));
+            m.put("refundDuePaise", st.path("refundDuePaise").asLong(0));
+            var r = st.path("refund");
+            if (r.isObject()) {
+                m.put("refundStatus", r.path("status").asText(""));
+                m.put("refundAmountPaise", r.path("amountPaise").asLong(0));
+            }
+        } catch (Exception ignored) { /* not JSON */ }
         return m;
     }
 

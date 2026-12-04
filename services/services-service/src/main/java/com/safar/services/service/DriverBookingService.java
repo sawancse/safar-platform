@@ -294,6 +294,7 @@ public class DriverBookingService {
         log.info("Driver trip {} settled by vendor user={} km={} final={} advance={} refundDue={}",
                 bookingId, vendorUserId, km, finalTotal, advance, refundDue);
         if (refundDue > 0) sendRefundAfterCommit(saved, refundDue);
+        afterCommit(() -> eventBookingService.publish("event.booking.settled", saved));   // customer: final bill in-app + SMS
         return saved;
     }
 
@@ -329,13 +330,18 @@ public class DriverBookingService {
                 log.warn("Refund request for {} not sent ({}); the retry job will resend it", b.getBookingRef(), e.getMessage());
             }
         };
+        afterCommit(send);
+    }
+
+    /** Run once the current transaction commits (immediately when there is none). */
+    private static void afterCommit(Runnable r) {
         if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                     new org.springframework.transaction.support.TransactionSynchronization() {
-                        @Override public void afterCommit() { send.run(); }
+                        @Override public void afterCommit() { r.run(); }
                     });
         } else {
-            send.run();
+            r.run();
         }
     }
 
@@ -370,7 +376,9 @@ public class DriverBookingService {
         b.setMenuDescription(write(md));
         EventBooking saved = eventRepo.save(b);
         log.info("Driver trip {} refund {}: {}", b.getBookingRef(), refund.get("status"), refund.get("error"));
-        if (REFUND_PROCESSED.equals(refund.get("status"))) eventBookingService.publish("event.booking.refunded", saved);
+        if (REFUND_PROCESSED.equals(refund.get("status"))) {
+            afterCommit(() -> eventBookingService.publish("event.booking.refunded", saved));   // customer: in-app + SMS
+        }
     }
 
     /**

@@ -234,6 +234,33 @@ public class SmsService {
         log.info("Sent vendor-advance-received SMS to {}", maskPhone(phone));
     }
 
+    // Driver trips (partner rate cards, final bill from the odometer):
+    //   customer: "Trip ##ref## is closed: ##km## km driven, final bill ##total##, balance due ##balance##.
+    //              View or pay at bhramankaro.com/cooks/my-bookings - BhramanKaro"
+    //   customer: "Refund of ##amount## for booking ##ref## has been sent to your original payment method.
+    //              It can take 5-7 working days to show. - BhramanKaro"
+
+    @Value("${msg91.sms.driver-trip-bill-template-id:}")
+    private String driverTripBillTemplateId;
+
+    @Value("${msg91.sms.refund-processed-template-id:}")
+    private String refundProcessedTemplateId;
+
+    /** Customer: the partner closed the trip with the odometer — final bill and balance due. */
+    public void sendDriverTripBill(String phone, String bookingRef, String km, String total, String balance) {
+        if (phone == null || phone.isBlank() || !isConfigured(driverTripBillTemplateId)) return;
+        sendTemplateSms(phone, driverTripBillTemplateId, Map.of(
+                "ref", bookingRef, "km", km, "total", total, "balance", balance));
+        log.info("Sent driver-trip-bill SMS to {}", maskPhone(phone));
+    }
+
+    /** Customer: a refund went through to the original payment method. */
+    public void sendRefundProcessed(String phone, String bookingRef, String amount) {
+        if (phone == null || phone.isBlank() || !isConfigured(refundProcessedTemplateId)) return;
+        sendTemplateSms(phone, refundProcessedTemplateId, Map.of("amount", amount, "ref", bookingRef));
+        log.info("Sent refund-processed SMS to {}", maskPhone(phone));
+    }
+
     /** DLT variables are capped (~30 chars) — keep within limits, ASCII only (unicode doubles SMS cost). */
     public static String truncate(String s, int max) {
         if (s == null) return "";

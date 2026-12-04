@@ -37,7 +37,8 @@ public class EventBookingConsumer {
     @KafkaListener(
             topics = {"event.booking.created", "event.booking.quoted",
                       "event.booking.confirmed", "event.booking.advance.paid",
-                      "event.booking.completed", "event.booking.cancelled"},
+                      "event.booking.completed", "event.booking.cancelled",
+                      "event.booking.settled", "event.booking.refunded"},
             groupId = "notification-event-group"
     )
     public void onEventBookingEvent(String message,
@@ -128,6 +129,16 @@ public class EventBookingConsumer {
             ctx.setCustomerPhone(customerPhone);
             ctx.setExtras(extras);
 
+            // Driver trips: partner closed the trip with the odometer / the automatic refund went through
+            if (topic.equals("event.booking.settled")) {
+                handleDriverTripSettled(bookingId, customerId, bookingRef, node, ctx);
+                return;
+            }
+            if (topic.equals("event.booking.refunded")) {
+                handleRefunded(bookingId, customerId, bookingRef, node, ctx);
+                return;
+            }
+
             if (storefront && requestFirst && topic.equals("event.booking.created")) {
                 handleStorefrontRequested(bookingId, customerId, vendorUserId, vendorName, customerName,
                         bookingRef, eventDate, ctx);
@@ -151,7 +162,14 @@ public class EventBookingConsumer {
                 case "event.booking.created" -> handleCreated(bookingId, customerId, chefId, chefName, customerName, bookingRef, eventType, eventDate, amount, ctx);
                 case "event.booking.quoted" -> handleQuoted(bookingId, customerId, chefId, chefName, customerName, bookingRef, eventType, amount, ctx);
                 case "event.booking.confirmed" -> handleConfirmed(bookingId, customerId, chefId, chefName, customerName, bookingRef, eventType, eventDate, amount, ctx);
-                case "event.booking.advance.paid" -> handleAdvancePaid(bookingId, customerId, chefId, chefName, customerName, bookingRef, eventType, eventDate, amount, ctx);
+                case "event.booking.advance.paid" -> {
+                    handleAdvancePaid(bookingId, customerId, chefId, chefName, customerName, bookingRef, eventType, eventDate, amount, ctx);
+                    // Quick-book driver at BhramanKaro rates: payment receipt SMS (same DLT template as storefront)
+                    if ("DRIVER_HIRE".equals(serviceCategory)) {
+                        smsService.sendServiceBookingPaid(customerPhoneOrAccount(customerId, ctx), bookingRef,
+                                "BhramanKaro Drivers", eventDate, ctx.getAdvanceAmount());
+                    }
+                }
                 case "event.booking.completed" -> handleCompleted(bookingId, customerId, chefId, chefName, customerName, bookingRef, eventType, amount, ctx);
                 case "event.booking.cancelled" -> handleCancelled(bookingId, customerId, chefId, chefName, customerName, bookingRef, eventType, ctx);
                 default -> log.warn("Unhandled event booking topic: {}", topic);
@@ -328,6 +346,46 @@ public class EventBookingConsumer {
             log.warn("Storefront booking {} paid but event has no vendorUserId — vendor not notified", bookingRef);
         }
         log.info("Storefront booking paid notifications sent: {} customer={} vendor={}", bookingRef, customerId, vendorUserId);
+    }
+
+    // ── Driver trips: final bill + refund ────────────────────────────────
+
+    private void handleDriverTripSettled(String bookingId, String customerId, String bookingRef,
+                                         JsonNode node, EmailContext ctx) {
+        String km = String.valueOf(node.path("settledKm").asLong(0));
+        String total = ctx.getTotalAmount();
+        long refundDue = node.path("refundDuePaise").asLong(0);
+        String balance = ctx.getBalanceAmount();
+        if (customerId != null) {
+            inAppNotificationService.create(UUID.fromString(customerId), "Trip closed: final bill " + total,
+                    "Trip " + bookingRef + " is closed: " + km + " km driven, final bill " + total + ". "
+                            + (refundDue > 0 ? "You paid more than the final bill; " + formatINR(refundDue) + " is being refunded to your original payment method."
+                                             : "Balance due: " + balance + "."),
+                    "EVENT_BOOKING_SETTLED", bookingId, "EVENT_BOOKING");
+        }
+        smsService.sendDriverTripBill(customerPhoneOrAccount(customerId, ctx), bookingRef, km, total,
+                refundDue > 0 ? formatINR(0) : balance);
+        log.info("Driver trip settled notifications sent: {} km={} refundDue={}", bookingRef, km, refundDue);
+    }
+
+    private void handleRefunded(String bookingId, String customerId, String bookingRef, JsonNode node, EmailContext ctx) {
+        long paise = node.path("refundAmountPaise").asLong(0);
+        if (paise <= 0) { log.warn("Refund event for {} without an amount — skipped", bookingRef); return; }
+        String amount = formatINR(paise);
+        if (customerId != null) {
+            inAppNotificationService.create(UUID.fromString(customerId), "Refund of " + amount + " sent",
+                    "We refunded " + amount + " for " + bookingRef + " to your original payment method. "
+                            + "Banks usually show it within 5-7 working days.",
+                    "EVENT_BOOKING_REFUNDED", bookingId, "EVENT_BOOKING");
+        }
+        smsService.sendRefundProcessed(customerPhoneOrAccount(customerId, ctx), bookingRef, amount);
+        log.info("Refund notifications sent: {} amount={}", bookingRef, amount);
+    }
+
+    private String customerPhoneOrAccount(String customerId, EmailContext ctx) {
+        String p = ctx.getCustomerPhone();
+        if ((p == null || p.isBlank()) && customerId != null) p = phoneOf(customerId);
+        return p;
     }
 
     private String phoneOf(String userId) {
