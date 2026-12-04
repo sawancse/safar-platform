@@ -403,6 +403,25 @@ export default function CooksPage() {
     catch { message.error('Failed to complete'); }
   };
 
+  // Driver trip whose final bill was under the advance: the automatic refund's state.
+  const driverRefund = (raw?: string): { status: string; amountPaise: number; error?: string } | null => {
+    try {
+      const md = raw ? JSON.parse(raw) : null;
+      const r = md?.type === 'DRIVER_HIRE' ? md?.settlement?.refund : null;
+      return r?.status ? r : null;
+    } catch { return null; }
+  };
+
+  const handleRetryRefund = async (id: string) => {
+    try {
+      await fetch(`${(import.meta.env.VITE_API_URL || '')}/api/v1/chef-events/admin/${id}/driver-refund-retry`, {
+        method: 'POST', headers: { Authorization: `Bearer ${token}` },
+      }).then(r => { if (!r.ok) throw new Error(String(r.status)); });
+      message.success('Refund re-sent to the payment service');
+      loadData();
+    } catch { message.error('Could not retry the refund'); }
+  };
+
   // ── Dish catalog handlers ──
   const loadDishes = () => { adminApi.getDishCatalog(token).then((d: any) => setDishes(Array.isArray(d) ? d : [])); };
 
@@ -735,6 +754,21 @@ export default function CooksPage() {
                 </Button>
               </>
             )}
+            {(() => {
+              const rf = driverRefund(r.menuDescription);
+              if (!rf) return null;
+              const amt = `₹${(rf.amountPaise / 100).toLocaleString('en-IN')}`;
+              if (rf.status === 'PROCESSED') return <Tag color="green">Refunded {amt}</Tag>;
+              return (
+                <Tooltip title={rf.error || 'Waiting for the payment service'}>
+                  <Popconfirm title={`Retry the ${amt} refund now?`} onConfirm={() => handleRetryRefund(r.id)}>
+                    <Button size="small" danger={rf.status === 'FAILED'}>
+                      {rf.status === 'FAILED' ? `Refund failed · Retry ${amt}` : `Refund pending ${amt}`}
+                    </Button>
+                  </Popconfirm>
+                </Tooltip>
+              );
+            })()}
             <Tooltip title="Print"><Button size="small" icon={<PrinterOutlined />} onClick={() => printEvent(r, chefMap[r.chefId])} /></Tooltip>
           </Space>
         );

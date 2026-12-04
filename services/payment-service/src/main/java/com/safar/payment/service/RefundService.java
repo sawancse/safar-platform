@@ -94,6 +94,66 @@ public class RefundService {
     }
 
     /**
+     * Refunds part of a captured Razorpay payment, checked against Razorpay itself.
+     *
+     * Unlike {@link #initiateRefund}, this never records a "cash" refund: if the payment
+     * isn't a captured Razorpay payment for the expected order, or the amount is more than
+     * what is still refundable on it, the refund FAILS. Idempotent per booking + type: an
+     * existing COMPLETED / in-flight refund is returned instead of refunding twice.
+     */
+    @Transactional
+    public RefundRecord refundCapturedPayment(UUID bookingId, String razorpayPaymentId, String expectedOrderId,
+                                              long amountPaise, String reason, RefundType type) {
+        for (RefundRecord r : refundRecordRepo.findByBookingId(bookingId)) {
+            if (r.getRefundType() == type && r.getStatus() != RefundStatus.FAILED) {
+                log.info("Refund for booking {} ({}) already exists: {} {}", bookingId, type, r.getId(), r.getStatus());
+                return r;
+            }
+        }
+        Payment local = paymentRepo.findFirstByBookingIdOrderByCreatedAtDesc(bookingId).orElse(null);
+        String why = reason == null ? type.name() : reason.length() > 50 ? reason.substring(0, 50) : reason;
+        RefundRecord refund = refundRecordRepo.save(RefundRecord.builder()
+                // refunds.payment_id is NOT NULL; fall back to a stable id derived from the Razorpay payment
+                .paymentId(local != null ? local.getId()
+                        : UUID.nameUUIDFromBytes(("razorpay:" + razorpayPaymentId).getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                .bookingId(bookingId)
+                .amountPaise(amountPaise)
+                .reason(why)
+                .refundType(type)
+                .status(RefundStatus.PROCESSING)
+                .build());
+        try {
+            if (razorpayPaymentId == null || razorpayPaymentId.isBlank()) throw new IllegalStateException("No Razorpay payment on this booking");
+            if (amountPaise <= 0) throw new IllegalStateException("Nothing to refund");
+            RazorpayGateway.PaymentInfo p = razorpayGateway.fetchPayment(razorpayPaymentId);
+            if (!"captured".equals(p.status()) && !"refunded".equals(p.status())) {
+                throw new IllegalStateException("Payment is " + p.status() + ", not captured");
+            }
+            if (expectedOrderId != null && !expectedOrderId.isBlank() && !expectedOrderId.equals(p.orderId())) {
+                throw new IllegalStateException("Payment belongs to a different order");
+            }
+            if (amountPaise > p.refundablePaise()) {
+                throw new IllegalStateException("Refund " + amountPaise + " is more than the refundable " + p.refundablePaise());
+            }
+            String gatewayRefundId = razorpayGateway.refund(razorpayPaymentId, amountPaise);
+            refund.setGatewayRefundId(gatewayRefundId);
+            refund.setStatus(RefundStatus.COMPLETED);
+            refund.setCompletedAt(OffsetDateTime.now());
+            refundRecordRepo.save(refund);
+            ledgerService.recordEntry(bookingId, "REFUND", "escrow_account", "guest_receivable", amountPaise,
+                    "Refund: " + why + " (" + type + ")", refund.getId());
+            log.info("Refund {} paise for booking {} via Razorpay {} ({})", amountPaise, bookingId, gatewayRefundId, type);
+        } catch (Exception e) {
+            refund.setStatus(RefundStatus.FAILED);
+            String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            refund.setFailureReason(msg.length() > 500 ? msg.substring(0, 500) : msg);
+            refundRecordRepo.save(refund);
+            log.error("Refund failed for booking {} ({}): {}", bookingId, type, msg);
+        }
+        return refund;
+    }
+
+    /**
      * Convenience method accepting RefundRequest DTO.
      */
     @Transactional

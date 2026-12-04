@@ -89,6 +89,18 @@ public class RazorpayGatewayImpl implements RazorpayGateway {
     }
 
     @Override
+    public PaymentInfo fetchPayment(String razorpayPaymentId) throws Exception {
+        com.razorpay.Payment p = razorpay.payments.fetch(razorpayPaymentId);
+        JSONObject j = p.toJson();
+        return new PaymentInfo(
+                j.optString("id"),
+                j.optString("status"),
+                j.isNull("order_id") ? null : j.optString("order_id", null),
+                j.optLong("amount", 0),
+                j.optLong("amount_refunded", 0));
+    }
+
+    @Override
     public void cancelSubscription(String subscriptionId, boolean cancelAtCycleEnd) throws Exception {
         JSONObject cancelReq = new JSONObject();
         cancelReq.put("cancel_at_cycle_end", (Object) (cancelAtCycleEnd ? 1 : 0));

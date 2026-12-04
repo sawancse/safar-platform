@@ -52,4 +52,14 @@ public interface RazorpayGateway {
     ) throws Exception;
 
     record PaymentLinkResult(String linkId, String shortUrl) {}
+
+    /**
+     * Fetches a payment from Razorpay (the source of truth for what was captured and
+     * what is already refunded).
+     */
+    PaymentInfo fetchPayment(String razorpayPaymentId) throws Exception;
+
+    record PaymentInfo(String id, String status, String orderId, long amountPaise, long amountRefundedPaise) {
+        public long refundablePaise() { return Math.max(0, amountPaise - amountRefundedPaise); }
+    }
 }

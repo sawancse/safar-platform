@@ -29,6 +29,12 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -44,6 +50,7 @@ class DriverSettlementTest {
     @Mock EventBookingVendorRepository assignmentRepo;
     @Mock CommissionRateService commissionRateService;
     @Mock EventBookingService eventBookingService;
+    @Mock org.springframework.kafka.core.KafkaTemplate<String, String> kafka;
     @InjectMocks DriverBookingService service;
 
     final UUID vendorUser = UUID.randomUUID();
@@ -67,7 +74,8 @@ class DriverSettlementTest {
             md.put("quote", Map.of("listedPaise", est.total(), "quotedPaise", quotedPaise));
             total = quotedPaise;
         }
-        return EventBooking.builder().id(bookingId).status(EventBookingStatus.ADVANCE_PAID).eventTime("06:00")
+        return EventBooking.builder().id(bookingId).bookingRef("DR-TEST0001").status(EventBookingStatus.ADVANCE_PAID).eventTime("06:00")
+                .advanceRazorpayPaymentId("pay_ABC").advanceRazorpayOrderId("order_XYZ")
                 .totalAmountPaise(total).advanceAmountPaise(Math.round(total * 0.5)).menuDescription(JSON.writeValueAsString(md))
                 .build();
     }
@@ -137,5 +145,71 @@ class DriverSettlementTest {
                 .hasMessageContaining("advance paid");
         assertThatThrownBy(() -> service.settle(UUID.randomUUID(), bookingId, new DriverBookingService.Settlement(0, 100, null, null, 0L, 0L, null)))
                 .hasMessageContaining("not assigned");
+    }
+
+    @Test
+    void refundDueIsRequestedAutomatically() throws Exception {
+        booking = booking(null);
+        booking.setAdvanceAmountPaise(booking.getTotalAmountPaise() * 2);
+        when(eventRepo.findById(bookingId)).thenReturn(Optional.of(booking));
+        var out = service.settle(vendorUser, bookingId, new DriverBookingService.Settlement(0, 100, null, null, 0L, 0L, null));
+        var refund = JSON.readTree(out.getMenuDescription()).path("settlement").path("refund");
+        long due = JSON.readTree(out.getMenuDescription()).path("settlement").path("refundDuePaise").asLong();
+        assertThat(refund.path("status").asText()).isEqualTo("REQUESTED");
+        assertThat(refund.path("amountPaise").asLong()).isEqualTo(due);
+        verify(kafka).send(eq("event.booking.refund.requested"), eq(bookingId.toString()),
+                contains("\"razorpayPaymentId\":\"pay_ABC\""));
+    }
+
+    @Test
+    void noRefundRequestWhenBalanceIsOwed() throws Exception {
+        booking = booking(null);
+        when(eventRepo.findById(bookingId)).thenReturn(Optional.of(booking));
+        service.settle(vendorUser, bookingId, new DriverBookingService.Settlement(0, 700, null, null, 0L, 0L, null));
+        verify(kafka, never()).send(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void billIsLockedOnceARefundIsSentButNotAfterAFailure() throws Exception {
+        booking = booking(null);
+        booking.setAdvanceAmountPaise(booking.getTotalAmountPaise() * 2);
+        when(eventRepo.findById(bookingId)).thenReturn(Optional.of(booking));
+        var settled = service.settle(vendorUser, bookingId, new DriverBookingService.Settlement(0, 100, null, null, 0L, 0L, null));
+        assertThatThrownBy(() -> service.settle(vendorUser, bookingId, new DriverBookingService.Settlement(0, 120, null, null, 0L, 0L, null)))
+                .hasMessageContaining("already been sent");
+
+        service.applyRefundResult(settled, Map.of("status", "FAILED", "error", "Payment belongs to a different order"));
+        var refund = JSON.readTree(settled.getMenuDescription()).path("settlement").path("refund");
+        assertThat(refund.path("status").asText()).isEqualTo("FAILED");
+        // After a failure the partner may correct the bill; a new refund is requested.
+        service.settle(vendorUser, bookingId, new DriverBookingService.Settlement(0, 120, null, null, 0L, 0L, null));
+        verify(kafka, times(2)).send(eq("event.booking.refund.requested"), anyString(), anyString());
+    }
+
+    @Test
+    void processedResultIsRecordedAndRetryRefused() throws Exception {
+        booking = booking(null);
+        booking.setAdvanceAmountPaise(booking.getTotalAmountPaise() * 2);
+        when(eventRepo.findById(bookingId)).thenReturn(Optional.of(booking));
+        var settled = service.settle(vendorUser, bookingId, new DriverBookingService.Settlement(0, 100, null, null, 0L, 0L, null));
+        service.applyRefundResult(settled, Map.of("status", "PROCESSED", "gatewayRefundId", "rfnd_1"));
+        var refund = JSON.readTree(settled.getMenuDescription()).path("settlement").path("refund");
+        assertThat(refund.path("status").asText()).isEqualTo("PROCESSED");
+        assertThat(refund.path("gatewayRefundId").asText()).isEqualTo("rfnd_1");
+        assertThatThrownBy(() -> service.retryRefund(bookingId)).hasMessageContaining("already processed");
+    }
+
+    @Test
+    void adminRetryResendsAFailedRefund() throws Exception {
+        booking = booking(null);
+        booking.setAdvanceAmountPaise(booking.getTotalAmountPaise() * 2);
+        when(eventRepo.findById(bookingId)).thenReturn(Optional.of(booking));
+        var settled = service.settle(vendorUser, bookingId, new DriverBookingService.Settlement(0, 100, null, null, 0L, 0L, null));
+        service.applyRefundResult(settled, Map.of("status", "FAILED", "error", "gateway timeout"));
+        var out = service.retryRefund(bookingId);
+        var refund = JSON.readTree(out.getMenuDescription()).path("settlement").path("refund");
+        assertThat(refund.path("status").asText()).isEqualTo("REQUESTED");
+        assertThat(refund.path("attempts").asInt()).isEqualTo(2);
+        verify(kafka, times(2)).send(eq("event.booking.refund.requested"), anyString(), anyString());
     }
 }

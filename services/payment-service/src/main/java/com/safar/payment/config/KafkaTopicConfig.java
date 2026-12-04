@@ -85,6 +85,11 @@ public class KafkaTopicConfig {
         return new NewTopic("chef.booking.refund.requested", 1, (short) 1);
     }
 
+    @Bean
+    public NewTopic eventBookingRefundResultTopic() {
+        return new NewTopic("event.booking.refund.result", 1, (short) 1);
+    }
+
     // --- Donation topics ---
 
     @Bean

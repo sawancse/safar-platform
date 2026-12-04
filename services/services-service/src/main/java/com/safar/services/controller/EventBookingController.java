@@ -33,6 +33,7 @@ import java.util.UUID;
 public class EventBookingController {
 
     private final EventBookingService eventBookingService;
+    private final com.safar.services.service.DriverBookingService driverBookingService;
     private final EventBookingStaffService eventBookingStaffService;
     private final EventBookingVendorService eventBookingVendorService;
     private final ChefProfileRepository chefProfileRepo;
@@ -98,6 +99,13 @@ public class EventBookingController {
                                                          Authentication auth) {
         requireAdmin(auth);
         return ResponseEntity.ok(eventBookingService.adminAssignChef(id, chefId));
+    }
+
+    /** Admin: retry a driver-trip settlement refund that failed (or got no answer). */
+    @PostMapping("/admin/{id}/driver-refund-retry")
+    public ResponseEntity<EventBooking> adminRetryDriverRefund(@PathVariable UUID id, Authentication auth) {
+        requireAdmin(auth);
+        return ResponseEntity.ok(driverBookingService.retryRefund(id));
     }
 
     @PostMapping("/admin/{id}/cancel")

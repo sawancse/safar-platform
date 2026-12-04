@@ -7,5 +7,6 @@ public enum RefundType {
     MEDICAL_TREATMENT,
     PRORATED,
     FX_ADJUSTED,
-    CHEF_BOOKING
+    CHEF_BOOKING,
+    DRIVER_SETTLEMENT       // advance was more than a driver trip's final (odometer) bill
 }

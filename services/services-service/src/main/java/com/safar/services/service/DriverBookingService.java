@@ -66,6 +66,7 @@ public class DriverBookingService {
     private final EventBookingVendorRepository assignmentRepo;
     private final CommissionRateService commissionRateService;
     private final EventBookingService eventBookingService;
+    private final org.springframework.kafka.core.KafkaTemplate<String, String> kafka;
 
     // ── Customer: request a trip ─────────────────────────────
 
@@ -208,6 +209,11 @@ public class DriverBookingService {
             throw new IllegalArgumentException("This booking isn't billed by rate card");
         }
         Map<String, Object> t = (Map<String, Object>) tripMap;
+        Map<String, Object> prevRefund = refundOf(md);
+        if (prevRefund != null && !REFUND_FAILED.equals(prevRefund.get("status"))) {
+            throw new IllegalStateException("A refund of " + DriverRateCard.rupees(num(prevRefund.get("amountPaise")))
+                    + " has already been sent to the customer for this trip, so the bill can't be changed. Contact support.");
+        }
 
         if (in.startKm() == null || in.endKm() == null) throw new IllegalArgumentException("Enter the start and end odometer readings");
         if (in.startKm() < 0 || in.endKm() < in.startKm()) throw new IllegalArgumentException("End reading must be at or above the start reading");
@@ -268,7 +274,16 @@ public class DriverBookingService {
         st.put("finalTotalPaise", finalTotal);
         st.put("advancePaidPaise", advance);
         st.put("balancePaise", Math.max(0, due));
-        if (refundDue > 0) st.put("refundDuePaise", refundDue);
+        if (refundDue > 0) {
+            st.put("refundDuePaise", refundDue);
+            // Automatic refund of the difference to the original payment (payment-service, via Kafka).
+            Map<String, Object> refund = new LinkedHashMap<>();
+            refund.put("status", REFUND_REQUESTED);
+            refund.put("amountPaise", refundDue);
+            refund.put("requestedAt", OffsetDateTime.now().toString());
+            refund.put("attempts", 1);
+            st.put("refund", refund);
+        }
         if (note != null) st.put("note", note);
         st.put("at", OffsetDateTime.now().toString());
         md.put("settlement", st);
@@ -278,6 +293,126 @@ public class DriverBookingService {
         EventBooking saved = eventRepo.save(b);
         log.info("Driver trip {} settled by vendor user={} km={} final={} advance={} refundDue={}",
                 bookingId, vendorUserId, km, finalTotal, advance, refundDue);
+        if (refundDue > 0) sendRefundAfterCommit(saved, refundDue);
+        return saved;
+    }
+
+    // ── Automatic refund when the advance exceeds the final bill ──
+
+    static final String REFUND_REQUESTED = "REQUESTED";
+    static final String REFUND_PROCESSED = "PROCESSED";
+    static final String REFUND_FAILED = "FAILED";
+    static final int MAX_AUTO_ATTEMPTS = 3;
+
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> refundOf(Map<String, Object> md) {
+        return md.get("settlement") instanceof Map<?, ?> st && ((Map<String, Object>) st).get("refund") instanceof Map<?, ?> r
+                ? (Map<String, Object>) r : null;
+    }
+
+    /** Ask payment-service to refund, only once this transaction has committed (no refund for a rolled-back bill). */
+    private void sendRefundAfterCommit(EventBooking b, long amountPaise) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("bookingId", b.getId().toString());
+        m.put("bookingRef", b.getBookingRef());
+        m.put("razorpayPaymentId", b.getAdvanceRazorpayPaymentId());
+        m.put("razorpayOrderId", b.getAdvanceRazorpayOrderId());
+        m.put("amountPaise", amountPaise);
+        m.put("reason", "Trip settlement " + b.getBookingRef());
+        m.put("type", "DRIVER_SETTLEMENT");
+        String json = write(m);
+        Runnable send = () -> {
+            try {
+                kafka.send("event.booking.refund.requested", b.getId().toString(), json);
+                log.info("Refund requested for driver trip {}: {} paise", b.getBookingRef(), amountPaise);
+            } catch (Exception e) {
+                log.warn("Refund request for {} not sent ({}); the retry job will resend it", b.getBookingRef(), e.getMessage());
+            }
+        };
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void afterCommit() { send.run(); }
+                    });
+        } else {
+            send.run();
+        }
+    }
+
+    /** payment-service's answer: PROCESSED | FAILED | PENDING (an earlier attempt still in flight). */
+    @org.springframework.kafka.annotation.KafkaListener(topics = "event.booking.refund.result", groupId = "services-refund-result")
+    @Transactional
+    public void onRefundResult(String message) {
+        Map<String, Object> r = read(message);
+        UUID id;
+        try { id = UUID.fromString(String.valueOf(r.get("bookingId"))); } catch (Exception e) { return; }
+        eventRepo.findById(id).ifPresent(b -> applyRefundResult(b, r));
+    }
+
+    void applyRefundResult(EventBooking b, Map<String, Object> result) {
+        Map<String, Object> md = read(b.getMenuDescription());
+        Map<String, Object> refund = refundOf(md);
+        if (refund == null) return;
+        String status = String.valueOf(result.get("status"));
+        if (REFUND_PROCESSED.equals(status)) {
+            refund.put("status", REFUND_PROCESSED);
+            refund.put("processedAt", OffsetDateTime.now().toString());
+            if (result.get("refundId") != null) refund.put("refundId", result.get("refundId"));
+            if (result.get("gatewayRefundId") != null) refund.put("gatewayRefundId", result.get("gatewayRefundId"));
+            refund.remove("error");
+        } else if (REFUND_FAILED.equals(status)) {
+            refund.put("status", REFUND_FAILED);
+            refund.put("error", String.valueOf(result.getOrDefault("error", "Refund failed")));
+            refund.put("failedAt", OffsetDateTime.now().toString());
+        } else {
+            return;   // PENDING: leave REQUESTED; the retry job re-asks later
+        }
+        b.setMenuDescription(write(md));
+        EventBooking saved = eventRepo.save(b);
+        log.info("Driver trip {} refund {}: {}", b.getBookingRef(), refund.get("status"), refund.get("error"));
+        if (REFUND_PROCESSED.equals(refund.get("status"))) eventBookingService.publish("event.booking.refunded", saved);
+    }
+
+    /**
+     * Re-sends refund requests that got no answer (Kafka down, lost message) and retries
+     * failed ones a few times. Safe: payment-service refunds at most once per booking.
+     */
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelayString = "${services.driver-refund.retry-ms:1800000}", initialDelay = 300000)
+    @Transactional
+    public void retryRefunds() {
+        OffsetDateTime cutoff = OffsetDateTime.now().minusMinutes(30);
+        for (EventBooking b : eventRepo.findDriverTripsWithOpenRefund()) {
+            Map<String, Object> md = read(b.getMenuDescription());
+            Map<String, Object> refund = refundOf(md);
+            if (refund == null) continue;
+            int attempts = num(refund.get("attempts"));
+            String last = String.valueOf(refund.getOrDefault("failedAt", refund.get("requestedAt")));
+            boolean due;
+            try { due = OffsetDateTime.parse(last).isBefore(cutoff); } catch (Exception e) { due = true; }
+            if (!due || attempts >= MAX_AUTO_ATTEMPTS) continue;
+            resend(b, md, refund, attempts + 1);
+        }
+    }
+
+    /** Admin: retry a failed refund now (ignores the automatic attempt limit). */
+    @Transactional
+    public EventBooking retryRefund(UUID bookingId) {
+        EventBooking b = eventRepo.findById(bookingId).orElseThrow(() -> new IllegalArgumentException("Booking not found"));
+        Map<String, Object> md = read(b.getMenuDescription());
+        Map<String, Object> refund = refundOf(md);
+        if (refund == null) throw new IllegalArgumentException("This booking has no refund to retry");
+        if (REFUND_PROCESSED.equals(refund.get("status"))) throw new IllegalStateException("The refund was already processed");
+        return resend(b, md, refund, num(refund.get("attempts")) + 1);
+    }
+
+    private EventBooking resend(EventBooking b, Map<String, Object> md, Map<String, Object> refund, int attempt) {
+        refund.put("status", REFUND_REQUESTED);
+        refund.put("attempts", attempt);
+        refund.put("requestedAt", OffsetDateTime.now().toString());
+        refund.remove("failedAt");
+        b.setMenuDescription(write(md));
+        EventBooking saved = eventRepo.save(b);
+        sendRefundAfterCommit(saved, num(refund.get("amountPaise")));
         return saved;
     }
 

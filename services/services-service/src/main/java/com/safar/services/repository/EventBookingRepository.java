@@ -66,6 +66,16 @@ public interface EventBookingRepository extends JpaRepository<EventBooking, UUID
     List<EventBooking> findOpenInquiries(@Param("types") String[] types,
                                           @Param("cities") String[] cities);
 
+    /** Driver partner trips whose settlement refund is still REQUESTED (no answer yet) or FAILED. */
+    // CASE guards the jsonb cast: only rows that are our own driver-trip JSON get parsed.
+    @Query(value = """
+        SELECT * FROM chefs.event_bookings eb
+        WHERE (CASE WHEN eb.menu_description LIKE '{%partnerQuote%refund%'
+                    THEN eb.menu_description::jsonb -> 'settlement' -> 'refund' ->> 'status'
+               END) IN ('REQUESTED', 'FAILED')
+        """, nativeQuery = true)
+    List<EventBooking> findDriverTripsWithOpenRefund();
+
     /**
      * Backfill query — bookings past the CONFIRMED gate that are missing the
      * start-job OTP. Used at startup to repair legacy rows so the customer's
