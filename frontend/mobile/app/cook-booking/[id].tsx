@@ -9,6 +9,7 @@ import { api } from '@/lib/api';
 import { getAccessToken, getUserId } from '@/lib/auth';
 import { formatPaise } from '@/lib/utils';
 import CookPaymentWebView from '@/components/CookPaymentWebView';
+import { driverRows } from '@/lib/driverHire';
 
 const STAGES = [
   { key: 'confirmed', label: 'Confirmed', icon: '✅' },
@@ -53,6 +54,7 @@ export default function CookBookingDetailScreen() {
 
   // pay / rate
   const [payOrder, setPayOrder] = useState<any>(null);
+  const [payKind, setPayKind] = useState<'advance' | 'balance'>('balance');
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
@@ -108,6 +110,24 @@ export default function CookBookingDetailScreen() {
     }
   }
 
+  // Accepted booking request (partner confirmed the price): pay the advance from here.
+  async function payAdvance() {
+    const token = await getAccessToken();
+    if (!token || !booking) return;
+    const adv = booking.advanceAmountPaise ?? 0;
+    if (adv <= 0) return;
+    setBusy(true);
+    try {
+      const order = await api.createCookPaymentOrder(booking.id, adv, token);
+      setPayKind('advance');
+      setPayOrder(order);
+    } catch (e: any) {
+      Alert.alert('Could not start payment', e.message ?? 'Try again');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function payBalance() {
     const token = await getAccessToken();
     if (!token || !booking) return;
@@ -116,6 +136,7 @@ export default function CookBookingDetailScreen() {
     setBusy(true);
     try {
       const order = await api.createCookPaymentOrder(booking.id, bal, token);
+      setPayKind('balance');
       setPayOrder(order);
     } catch (e: any) {
       Alert.alert('Could not start payment', e.message ?? 'Try again');
@@ -128,11 +149,12 @@ export default function CookBookingDetailScreen() {
     const token = await getAccessToken();
     try {
       if (token) {
-        if (isEvent) await api.payEventBookingBalance(booking.id, res.orderId, res.paymentId, token);
+        if (payKind === 'advance') await api.markEventAdvancePaid(booking.id, res.orderId, res.paymentId, token);
+        else if (isEvent) await api.payEventBookingBalance(booking.id, res.orderId, res.paymentId, token);
         else await api.payChefBookingBalance(booking.id, res.orderId, res.paymentId, token);
       }
       setPayOrder(null);
-      Alert.alert('Paid', 'Balance payment received.');
+      Alert.alert('Paid', payKind === 'advance' ? 'Advance received. Your booking is confirmed.' : 'Balance payment received.');
       load();
     } catch (e: any) {
       setPayOrder(null);
@@ -182,6 +204,13 @@ export default function CookBookingDetailScreen() {
   const balancePaid = booking.paymentStatus === 'FULLY_PAID' || booking.balancePaidAt;
   const canRate = booking.status === 'COMPLETED' && !booking.ratingGiven;
   const isCustomer = !userId || userId === booking.customerId;
+  const md: any = (() => { try { return booking.menuDescription ? JSON.parse(booking.menuDescription) : null; } catch { return null; } })();
+  const isDriver = md?.type === 'DRIVER_HIRE';
+  const settlement = md?.settlement;
+  // Booking request the partner accepted (price confirmed) → customer pays the advance here.
+  const awaitingAdvance = isEvent && booking.status === 'CONFIRMED' && !booking.advanceRazorpayPaymentId
+    && (booking.advanceAmountPaise ?? 0) > 0;
+  const awaitingPartner = isEvent && booking.status === 'INQUIRY' && md?.bookingMode === 'REQUEST_FIRST';
 
   return (
     <View style={styles.container}>
@@ -233,6 +262,23 @@ export default function CookBookingDetailScreen() {
           </View>
         )}
 
+        {/* Booking request states */}
+        {isCustomer && awaitingPartner && (
+          <View style={styles.reqCard}>
+            <Text style={styles.reqTitle}>⏳ Waiting for {md?.businessName ?? 'the partner'} to confirm</Text>
+            <Text style={styles.reqText}>Nothing to pay yet. You'll be notified when they confirm the price.</Text>
+          </View>
+        )}
+        {isCustomer && awaitingAdvance && (
+          <View style={styles.reqCard}>
+            <Text style={styles.reqTitle}>✅ Confirmed{md?.quote && md.quote.quotedPaise !== md.quote.listedPaise ? ` at ${formatPaise(md.quote.quotedPaise)}` : ''}</Text>
+            {md?.quote?.note ? <Text style={styles.reqText}>“{md.quote.note}”</Text> : null}
+            <TouchableOpacity style={[styles.primaryBtn, busy && styles.btnDisabled]} disabled={busy} onPress={payAdvance}>
+              {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryBtnText}>Pay advance {formatPaise(booking.advanceAmountPaise ?? 0)}</Text>}
+            </TouchableOpacity>
+          </View>
+        )}
+
         {/* Tabs */}
         <View style={styles.tabBar}>
           {(['details', 'provider', 'pay', 'rate'] as Tab[]).map((t) => (
@@ -251,6 +297,30 @@ export default function CookBookingDetailScreen() {
               {isEvent && booking.eventType ? <Row label="Occasion" value={pretty(booking.eventType)} /> : null}
               {isEvent && booking.guestCount ? <Row label="Guests" value={String(booking.guestCount)} /> : null}
               {booking.menuName ? <Row label="Menu" value={booking.menuName} /> : null}
+              {isDriver && driverRows(md).map(([k, v]) => <Row key={k} label={k} value={v} />)}
+              {isDriver && md?.estKm != null && md?.trip?.service === 'WITH_CAR' ? <Row label="Estimated km" value={String(md.estKm)} /> : null}
+              {isDriver && (md?.estimate || settlement) ? (
+                <View style={styles.billBox}>
+                  <Text style={styles.billTitle}>
+                    {settlement ? `Final bill: ${settlement.km} km (odometer ${settlement.startKm} → ${settlement.endKm})` : 'Estimate'}
+                  </Text>
+                  {((settlement?.bill ?? md.estimate)?.lines ?? []).map((l: any, i: number) => (
+                    <Row key={i} label={l.label} value={formatPaise(l.paise)} />
+                  ))}
+                  <Row label={`GST ${(settlement?.bill ?? md.estimate)?.gstPct ?? ''}%`} value={formatPaise((settlement?.bill ?? md.estimate)?.gst ?? 0)} />
+                  {settlement?.tollsPaise > 0 ? <Row label="Tolls (actuals)" value={formatPaise(settlement.tollsPaise)} /> : null}
+                  {settlement?.parkingPaise > 0 ? <Row label="Parking (actuals)" value={formatPaise(settlement.parkingPaise)} /> : null}
+                  <Row label={settlement ? 'Final total' : 'Estimated total'} value={formatPaise(settlement ? settlement.finalTotalPaise : md.estimate.total)} bold />
+                  {settlement?.refundDuePaise > 0 ? (
+                    <Text style={styles.refundText}>
+                      {settlement.refund?.status === 'PROCESSED'
+                        ? `✓ ${formatPaise(settlement.refundDuePaise)} refunded to your original payment method.`
+                        : `${formatPaise(settlement.refundDuePaise)} is being refunded to your original payment method.`}
+                    </Text>
+                  ) : null}
+                  {!settlement ? <Text style={styles.muted}>The final bill uses the km actually driven. Tolls and parking are extra.</Text> : null}
+                </View>
+              ) : null}
               <Row label="Address" value={booking.address || booking.venueAddress || '—'} />
               {booking.specialRequests ? <Row label="Notes" value={booking.specialRequests} /> : null}
               <Row label="Total" value={formatPaise(booking.totalAmountPaise ?? 0)} />
@@ -288,7 +358,13 @@ export default function CookBookingDetailScreen() {
               <Row label="Total" value={formatPaise(booking.totalAmountPaise ?? 0)} />
               <Row label="Advance paid" value={formatPaise(booking.advancePaidPaise ?? booking.advanceAmountPaise ?? 0)} />
               <Row label="Balance due" value={formatPaise(balance)} bold />
-              {balancePaid ? (
+              {awaitingAdvance ? (
+                <TouchableOpacity style={[styles.primaryBtn, busy && styles.btnDisabled]} disabled={busy} onPress={payAdvance}>
+                  {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryBtnText}>Pay advance {formatPaise(booking.advanceAmountPaise ?? 0)}</Text>}
+                </TouchableOpacity>
+              ) : awaitingPartner ? (
+                <Text style={styles.muted}>Nothing to pay until the partner confirms.</Text>
+              ) : balancePaid ? (
                 <View style={styles.paidBox}><Text style={styles.paidText}>✅ Balance fully paid</Text></View>
               ) : balance > 0 ? (
                 <TouchableOpacity style={[styles.primaryBtn, busy && styles.btnDisabled]} disabled={busy} onPress={payBalance}>
@@ -439,6 +515,12 @@ const styles = StyleSheet.create({
   profileLink:    { color: '#f97316', fontWeight: '600', marginTop: 16 },
 
   paidBox:        { backgroundColor: '#f0fdf4', borderRadius: 10, padding: 14, marginTop: 12, alignItems: 'center' },
+  reqCard:        { backgroundColor: '#eef2ff', borderRadius: 12, padding: 14, marginHorizontal: 16, marginTop: 12, borderWidth: 1, borderColor: '#c7d2fe' },
+  reqTitle:       { fontSize: 14, fontWeight: '700', color: '#3730a3' },
+  reqText:        { fontSize: 12, color: '#4338ca', marginTop: 4 },
+  billBox:        { backgroundColor: '#f9fafb', borderRadius: 10, padding: 12, marginTop: 12, borderWidth: 1, borderColor: '#e5e7eb' },
+  billTitle:      { fontSize: 13, fontWeight: '700', color: '#111827', marginBottom: 6 },
+  refundText:     { fontSize: 12, color: '#047857', marginTop: 8 },
   paidText:       { color: '#15803d', fontWeight: '700' },
 
   label:          { fontSize: 13, fontWeight: '600', color: '#374151', marginBottom: 8, marginTop: 4 },

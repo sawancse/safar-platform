@@ -1478,6 +1478,13 @@ export const api = {
       method: 'POST', headers: { Authorization: `Bearer ${token}` },
     });
   },
+  // Driver partner trip request, priced from the partner's rate card; the partner reviews it before payment.
+  bookDriverPartner(listingId: string, data: object, token: string) {
+    return apiFetch<any>(`/api/v1/services/listings/${listingId}/driver-book`, {
+      method: 'POST', body: JSON.stringify(data),
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    });
+  },
   // Ranked verified pandits for the customer's puja criteria (public, no PII).
   matchPandits(criteria: object) {
     return apiFetch<any[]>('/api/v1/services/pandit/match', {

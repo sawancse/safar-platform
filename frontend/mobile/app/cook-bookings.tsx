@@ -6,6 +6,7 @@ import { useRouter, useFocusEffect, Stack } from 'expo-router';
 import { api } from '@/lib/api';
 import { getAccessToken } from '@/lib/auth';
 import { formatPaise } from '@/lib/utils';
+import { driverHeading } from '@/lib/driverHire';
 
 type Tab = 'bookings' | 'events' | 'subscriptions';
 
@@ -24,6 +25,15 @@ const STATUS_COLORS: Record<string, { bg: string; fg: string }> = {
 function pretty(s?: string) {
   if (!s) return '';
   return s.split('_').map((w) => w.charAt(0) + w.slice(1).toLowerCase()).join(' ');
+}
+
+/** "🚗 2 drivers · Outstation to Mysuru" for driver bookings, else null. */
+function driverTitle(item: any): string | null {
+  try {
+    const md = item.menuDescription ? JSON.parse(item.menuDescription) : null;
+    if (md?.type !== 'DRIVER_HIRE') return null;
+    return `🚗 ${driverHeading(md)}${md.businessName ? ` — ${md.businessName}` : ''}`;
+  } catch { return null; }
 }
 
 function StatusBadge({ status }: { status?: string }) {
@@ -104,7 +114,7 @@ export default function CookBookingsScreen() {
         <View style={styles.cardTop}>
           <View style={{ flex: 1 }}>
             <Text style={styles.cardTitle}>
-              {isEvent ? `${pretty(item.eventType) || 'Event'} — ${item.chefName || item.vendorBusinessName || 'Cook'}` : (item.chefName || 'Cook booking')}
+              {isEvent ? (driverTitle(item) ?? `${pretty(item.eventType) || 'Event'} — ${item.chefName || item.vendorBusinessName || 'Cook'}`) : (item.chefName || 'Cook booking')}
             </Text>
             {item.bookingRef ? <Text style={styles.cardRef}>{item.bookingRef}</Text> : null}
           </View>

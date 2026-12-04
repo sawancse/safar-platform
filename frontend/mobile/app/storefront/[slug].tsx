@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, ActivityIndicator, Image,
-  Modal, FlatList, Pressable, Linking, useWindowDimensions,
+  Modal, FlatList, Pressable, Linking, useWindowDimensions, TouchableOpacity,
 } from 'react-native';
-import { useLocalSearchParams, Stack } from 'expo-router';
+import { useLocalSearchParams, useRouter, Stack } from 'expo-router';
+import { carRateLine, rupees } from '@/lib/driverRates';
 import { api } from '@/lib/api';
 import { formatPaise } from '@/lib/utils';
 import {
@@ -137,7 +138,7 @@ function ItemSheet({ item, onClose }: { item: any; onClose: () => void }) {
 
 const TYPE_EMOJI: Record<string, string> = {
   CAKE_DESIGNER: '🎂', SINGER: '🎤', PANDIT: '🪔', DECORATOR: '🌸',
-  STAFF_HIRE: '🧑‍🍳', COOK: '👨‍🍳', APPLIANCE_RENTAL: '🍳',
+  STAFF_HIRE: '🧑‍🍳', COOK: '👨‍🍳', APPLIANCE_RENTAL: '🍳', DRIVER_HIRE: '🚗',
 };
 
 const TRUST_BADGE: Record<string, { label: string; bg: string; text: string }> = {
@@ -153,6 +154,7 @@ function stars(n: number) {
 
 export default function StorefrontScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
+  const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [listing, setListing] = useState<any>(null);
   const [items, setItems] = useState<any[]>([]);
@@ -230,7 +232,30 @@ export default function StorefrontScreen() {
           </>
         ) : null}
 
+        {/* Driver partners: rate card + quote request instead of items */}
+        {listing.serviceType === 'DRIVER_HIRE' ? (
+          <View>
+            <Text style={styles.sectionTitle}>Rates</Text>
+            {listing.driverRates?.driverOnly ? (
+              <Text style={styles.about}>
+                🔑 Driver for your car: {rupees(listing.driverRates.driverOnly.hourlyBasePaise)} for {listing.driverRates.driverOnly.baseHours} hrs,
+                then {rupees(listing.driverRates.driverOnly.extraHourPaise)}/hr
+              </Text>
+            ) : null}
+            {(listing.driverRates?.cars ?? []).map((c: any) => (
+              <Text key={c.id} style={styles.about}>🚘 {c.name}: {carRateLine(c)}</Text>
+            ))}
+            {!listing.driverRates ? <Text style={styles.muted}>This partner hasn't published rates yet.</Text> : (
+              <TouchableOpacity style={{ backgroundColor: '#4f46e5', borderRadius: 12, paddingVertical: 14, alignItems: 'center', marginTop: 10 }}
+                onPress={() => router.push(`/driver-partner/${listing.vendorSlug}`)}>
+                <Text style={{ color: '#fff', fontWeight: '700', fontSize: 15 }}>Get a quote</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        ) : null}
+
         {/* Items */}
+        {listing.serviceType !== 'DRIVER_HIRE' && <>
         <Text style={styles.sectionTitle}>{`What ${listing.businessName} offers`}</Text>
         {items.length === 0 ? (
           <Text style={styles.muted}>This vendor takes direct booking requests.</Text>
@@ -279,6 +304,7 @@ export default function StorefrontScreen() {
             );
           })
         )}
+        </>}
 
         {/* Reviews */}
         {reviews.length > 0 ? (

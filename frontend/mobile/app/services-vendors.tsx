@@ -11,6 +11,7 @@ const TYPE_META: Record<string, { emoji: string; label: string }> = {
   PANDIT:           { emoji: '🪔', label: 'Pandits' },
   SINGER:           { emoji: '🎤', label: 'Singers' },
   STAFF_HIRE:       { emoji: '🧑‍🍳', label: 'Staff' },
+  DRIVER_HIRE:      { emoji: '🚗', label: 'Drivers' },
   APPLIANCE_RENTAL: { emoji: '🍳', label: 'Appliances' },
   COOK:             { emoji: '👨‍🍳', label: 'Cooks' },
 };

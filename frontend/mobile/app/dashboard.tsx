@@ -33,6 +33,7 @@ const QUICK_ACTIONS: QuickAction[] = [
 
 const SERVICE_ACTIONS: QuickAction[] = [
   { label: 'Pandit & Puja', icon: '🪔', route: '/pandit' },
+  { label: 'Hire a Driver', icon: '🚗', route: '/driver-hire' },
   { label: 'Agreements',   icon: '📄', route: '/agreements' },
   { label: 'Legal Check',  icon: '⚖️', route: '/legal' },
   { label: 'Interiors',    icon: '🛋️', route: '/interiors' },
