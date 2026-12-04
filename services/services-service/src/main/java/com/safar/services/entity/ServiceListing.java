@@ -116,6 +116,13 @@ public class ServiceListing {
     @Column(name = "booking_mode", length = 20)
     private String bookingMode;
 
+    /** booking_mode is NOT NULL (V36): new listings default to pay-at-checkout. */
+    @PrePersist
+    @PreUpdate
+    void defaultBookingMode() {
+        if (bookingMode == null || bookingMode.isBlank()) bookingMode = "PAY_ADVANCE";
+    }
+
     public boolean requestFirst() { return "REQUEST_FIRST".equals(bookingMode); }
 
     @Column(name = "cancellation_policy", length = 30)

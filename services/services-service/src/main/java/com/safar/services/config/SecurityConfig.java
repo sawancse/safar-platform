@@ -28,6 +28,9 @@ public class SecurityConfig {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/actuator/**").permitAll()
+                        // Let the error dispatch through so a server error shows as itself (500 + message)
+                        // instead of a misleading 401 from re-running the security chain on /error.
+                        .requestMatchers("/error").permitAll()
                         .requestMatchers("/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         // Internal service-to-service (admin merge, etc.) — restricted to VPC in prod
                         .requestMatchers("/api/v1/internal/**").permitAll()
