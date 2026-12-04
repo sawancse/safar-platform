@@ -28,6 +28,7 @@ const SERVICE_TYPES = [
   { key: 'STAFF_HIRE',       label: 'Staff Hire',     emoji: '🧑‍🍳' },
   { key: 'COOK',             label: 'Cook',           emoji: '👨‍🍳' },
   { key: 'APPLIANCE_RENTAL', label: 'Appliance',      emoji: '🍳' },
+  { key: 'DRIVER_HIRE',      label: 'Driver',         emoji: '🚗' },
   { key: 'PHOTOGRAPHER',     label: 'Photographer',   emoji: '📷' },
   { key: 'DJ',               label: 'DJ',             emoji: '🎧' },
   { key: 'MEHENDI',          label: 'Mehendi',        emoji: '🌿' },

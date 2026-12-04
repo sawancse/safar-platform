@@ -64,6 +64,12 @@ public class KycGatesConfig {
                 KycDocumentType.AADHAAR, KycDocumentType.PAN, KycDocumentType.GST));
         OPTIONAL.put(ServiceListingType.APPLIANCE_RENTAL, Set.of());
 
+        // DRIVER_HIRE — driving licence + police verification (drives the customer's car)
+        REQUIRED.put(ServiceListingType.DRIVER_HIRE, Set.of(
+                KycDocumentType.AADHAAR, KycDocumentType.PAN,
+                KycDocumentType.DRIVING_LICENSE, KycDocumentType.POLICE_VERIFICATION));
+        OPTIONAL.put(ServiceListingType.DRIVER_HIRE, Set.of(KycDocumentType.GST));
+
         // V2 types — minimal gates until each launches
         for (ServiceListingType v2 : new ServiceListingType[]{
                 ServiceListingType.PHOTOGRAPHER, ServiceListingType.DJ,

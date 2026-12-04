@@ -86,6 +86,7 @@ public class ServiceListingService {
         combined.put("ratingCount", 0);
         combined.put("completedBookingsCount", 0);
         if (req.typeAttributes() != null) combined.putAll(req.typeAttributes());
+        combined.remove("rateCard");   // set via updateDriverRates only
 
         ServiceListing entity = objectMapper.convertValue(combined, entityClassFor(type));
         ServiceListing saved = repo.save(entity);
@@ -131,6 +132,9 @@ public class ServiceListingService {
 
         Map<String, Object> patch = sharedFieldsFromUpdate(req);
         if (req.typeAttributes() != null) patch.putAll(req.typeAttributes());
+        // The driver rate card has its own validated endpoint (updateDriverRates); a generic
+        // Jackson merge would append to the cars list instead of replacing it.
+        patch.remove("rateCard");
 
         // VERIFIED + PAUSED listings: split patch into material (re-review)
         // and non-material (apply silently).
@@ -142,6 +146,27 @@ public class ServiceListingService {
         applyPatch(existing, patch);
         ServiceListing saved = repo.save(existing);
         log.info("Updated DRAFT service listing {} by vendor {}", saved.getId(), vendorUserId);
+        return saved;
+    }
+
+    /**
+     * Driver partner sets their rate card (driver-only and/or cars priced per km / daily,
+     * fuel included / customer pays / by mileage). Validated by DriverRateCard and replaced
+     * whole. Rates aren't material: they apply live, and every quote is reviewed by the
+     * partner before the customer pays.
+     */
+    @Transactional
+    public ServiceListing updateDriverRates(UUID listingId, Map<String, Object> body, UUID vendorUserId) {
+        ServiceListing existing = mustOwn(listingId, vendorUserId);
+        if (!(existing instanceof DriverAttributes d)) {
+            throw new IllegalArgumentException("Rate cards are only for driver partners");
+        }
+        if (existing.getStatus() == ServiceListingStatus.SUSPENDED) {
+            throw new IllegalStateException("Cannot edit a SUSPENDED listing — contact support");
+        }
+        d.setRateCard(DriverRateCard.toMap(DriverRateCard.parse(body)));
+        ServiceListing saved = repo.save(d);
+        log.info("Driver rate card updated on listing {} by vendor {}", listingId, vendorUserId);
         return saved;
     }
 
@@ -244,6 +269,7 @@ public class ServiceListingService {
             case DECORATOR -> DecorAttributes.class;
             case STAFF_HIRE -> StaffAttributes.class;
             case APPLIANCE_RENTAL -> ApplianceRentalAttributes.class;
+            case DRIVER_HIRE -> DriverAttributes.class;
             // V2 types fall back to parent until child tables are added
             default -> throw new IllegalArgumentException(
                     "service_type " + type + " not yet supported in MVP");
@@ -495,6 +521,7 @@ public class ServiceListingService {
             case "SINGER"        -> VendorServiceType.LIVE_MUSIC;
             case "STAFF_HIRE"    -> VendorServiceType.STAFF_HIRE;
             case "APPLIANCE_RENTAL" -> VendorServiceType.APPLIANCE_RENTAL;
+            case "DRIVER_HIRE"   -> VendorServiceType.DRIVER_HIRE;
             default             -> null;
         };
     }

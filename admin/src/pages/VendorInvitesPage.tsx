@@ -43,6 +43,7 @@ const SERVICE_TYPES = [
   { value: 'STAFF_HIRE',     label: '🧑‍🍳 Staff Hire' },
   { value: 'COOK',           label: '👨‍🍳 Cook' },
   { value: 'APPLIANCE_RENTAL', label: '🍳 Appliance' },
+  { value: 'DRIVER_HIRE',    label: '🚗 Driver' },
   { value: 'PHOTOGRAPHER',   label: '📷 Photographer' },
   { value: 'DJ',             label: '🎧 DJ' },
   { value: 'MEHENDI',        label: '🌿 Mehendi' },

@@ -6,5 +6,6 @@ public enum VendorServiceType {
     PANDIT_PUJA,
     LIVE_MUSIC,
     APPLIANCE_RENTAL,
-    STAFF_HIRE
+    STAFF_HIRE,
+    DRIVER_HIRE
 }

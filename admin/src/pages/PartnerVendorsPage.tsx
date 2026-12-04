@@ -47,6 +47,7 @@ const SERVICE_TYPES: { key: string; label: string; icon: string }[] = [
   { key: 'LIVE_MUSIC',       label: 'Singers / Bands',icon: '🎺' },
   { key: 'APPLIANCE_RENTAL', label: 'Appliances',     icon: '🍳' },
   { key: 'STAFF_HIRE',       label: 'Staff Vendors',  icon: '🧑‍🍳' },
+  { key: 'DRIVER_HIRE',      label: 'Drivers',        icon: '🚗' },
 ];
 
 const INDIA_CITIES = [

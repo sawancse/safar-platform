@@ -64,6 +64,17 @@ public class EventBookingService {
      */
     private record BespokeBreakdown(String type, long total, long advance) {}
 
+    /** menuDescription.type, or null when absent / not JSON. */
+    static String menuType(String menuDescription) {
+        if (menuDescription == null || menuDescription.isBlank()) return null;
+        try {
+            Object t = JSON.readValue(menuDescription, new TypeReference<Map<String, Object>>() {}).get("type");
+            return t instanceof String s ? s : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private BespokeBreakdown parseBespokeBreakdown(String menuDescription) {
         if (menuDescription == null || menuDescription.isBlank()) return null;
         try {
@@ -181,7 +192,18 @@ public class EventBookingService {
         // authoritative total the customer already saw. Trust it when present
         // instead of running the chef-centric per-plate math which would
         // compute ₹300 for a ₹12,000 singer booking.
-        BespokeBreakdown bespoke = parseBespokeBreakdown(req.menuDescription());
+        //
+        // Driver hire is the exception: its price is recomputed server-side from
+        // the trip fields and the browser's breakdown is replaced.
+        String menuDescription = req.menuDescription();
+        BespokeBreakdown bespoke;
+        if ("DRIVER_HIRE".equals(menuType(menuDescription))) {
+            DriverHirePricing.Priced priced = DriverHirePricing.price(menuDescription, req.eventTime());
+            menuDescription = priced.menuDescription();
+            bespoke = new BespokeBreakdown("DRIVER_HIRE", priced.breakdown().total(), priced.breakdown().advance());
+        } else {
+            bespoke = parseBespokeBreakdown(menuDescription);
+        }
 
         // Calculate food cost: use chef's eventMinPlatePaise or default ₹300/plate.
         // Bespoke service bookings have no chef / food component — zero it out.
@@ -251,7 +273,7 @@ public class EventBookingService {
                 .locality(req.locality())
                 .pincode(req.pincode())
                 .menuPackageId(req.menuPackageId())
-                .menuDescription(req.menuDescription())
+                .menuDescription(menuDescription)
                 .cuisinePreferences(req.cuisinePreferences())
                 .pricePerPlatePaise(pricePerPlate)
                 .totalFoodPaise(totalFoodPaise)
@@ -885,6 +907,9 @@ public class EventBookingService {
                 && event.getStatus() != EventBookingStatus.IN_PROGRESS) {
             throw new IllegalArgumentException("Event must be ADVANCE_PAID or IN_PROGRESS to complete");
         }
+        if (DriverBookingService.needsSettlement(event.getMenuDescription())) {
+            throw new IllegalArgumentException("Enter the odometer readings and final bill before completing this trip");
+        }
 
         event.setStatus(EventBookingStatus.COMPLETED);
         event.setCompletedAt(OffsetDateTime.now());
@@ -1017,6 +1042,7 @@ public class EventBookingService {
             case "SINGER"        -> "LIVE_MUSIC";
             case "STAFF_HIRE"    -> "STAFF_HIRE";
             case "APPLIANCE_RENTAL" -> "APPLIANCE_RENTAL";
+            case "DRIVER_HIRE"   -> "DRIVER_HIRE";
             default              -> null;
         };
     }
@@ -1086,8 +1112,13 @@ public class EventBookingService {
     static String storefrontItemsSummary(String menuDescription) {
         if (menuDescription == null || menuDescription.isBlank()) return "";
         try {
-            var items = EVENT_JSON.readTree(menuDescription).path("items");
-            if (!items.isArray()) return "";
+            var root = EVENT_JSON.readTree(menuDescription);
+            var items = root.path("items");
+            if (!items.isArray()) {
+                // Driver partner trips carry a one-line summary instead of items
+                String summary = root.path("summary").asText("");
+                return summary.length() > 300 ? summary.substring(0, 297) + "..." : summary;
+            }
             List<String> parts = new ArrayList<>();
             for (var it : items) {
                 StringBuilder sb = new StringBuilder(it.path("label").asText("Item"))

@@ -149,6 +149,15 @@ public class ServiceListingController {
     }
 
     /** Vendor: open / block a batch of dates on their own listing. */
+    /** Driver partner's rate card — replaced whole, validated server-side. */
+    @PutMapping("/{id}/driver-rates")
+    public ResponseEntity<ServiceListingResponse> setDriverRates(@PathVariable UUID id,
+                                                                 @RequestBody java.util.Map<String, Object> body,
+                                                                 Authentication auth) {
+        return ResponseEntity.ok(ServiceListingResponse.from(
+                listingService.updateDriverRates(id, body, userId(auth))));
+    }
+
     @PutMapping("/{id}/availability")
     public ResponseEntity<List<AvailabilityResponse>> setAvailability(
             @PathVariable UUID id,

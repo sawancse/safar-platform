@@ -19,6 +19,7 @@ public enum ServiceListingType {
     STAFF_HIRE,
     COOK,
     APPLIANCE_RENTAL,
+    DRIVER_HIRE,
     PHOTOGRAPHER,
     DJ,
     MEHENDI,

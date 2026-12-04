@@ -9,5 +9,6 @@ public enum KycDocumentType {
     LINEAGE_PROOF,          // mandatory: pandit (parampara letter or institution cert)
     IPRS,                   // optional: singer (commercial public performance license)
     INSURANCE,              // optional: decor (electricals/heavy props)
+    DRIVING_LICENSE,        // mandatory: driver-hire
     OTHER
 }

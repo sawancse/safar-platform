@@ -40,6 +40,7 @@ public record ServiceListingResponse(
         Integer defaultLeadTimeHours,
         String cancellationPolicy,
         String bookingMode,
+        java.util.Map<String, Object> driverRates,   // DRIVER_HIRE only: the partner's rate card
         BigDecimal avgRating,
         Integer ratingCount,
         Integer completedBookingsCount,
@@ -82,6 +83,7 @@ public record ServiceListingResponse(
                 l.getDefaultLeadTimeHours(),
                 l.getCancellationPolicy(),
                 l.getBookingMode() == null ? "PAY_ADVANCE" : l.getBookingMode(),
+                l instanceof com.safar.services.entity.DriverAttributes d ? d.getRateCard() : null,
                 l.getAvgRating(),
                 l.getRatingCount(),
                 l.getCompletedBookingsCount(),

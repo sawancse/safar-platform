@@ -28,6 +28,7 @@ import java.util.UUID;
 public class StorefrontBookingController {
 
     private final StorefrontBookingService storefrontBookingService;
+    private final com.safar.services.service.DriverBookingService driverBookingService;
 
     private static UUID userId(Authentication auth) {
         return UUID.fromString(auth.getName());
@@ -62,6 +63,20 @@ public class StorefrontBookingController {
             if (n != null) note = n.toString();
         }
         return ResponseEntity.ok(storefrontBookingService.accept(userId(auth), id, total, note));
+    }
+
+    /** Customer requests a trip from a driver partner, priced from the partner's rate card. */
+    @PostMapping("/services/listings/{id}/driver-book")
+    public ResponseEntity<EventBooking> driverBook(Authentication auth, @PathVariable UUID id,
+                                                   @RequestBody com.safar.services.dto.DriverBookingRequest req) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(driverBookingService.book(userId(auth), id, req));
+    }
+
+    /** Driver partner enters odometer readings (+ tolls / parking paid) → final bill. */
+    @PostMapping("/chef-events/{id}/driver-settle")
+    public ResponseEntity<EventBooking> driverSettle(Authentication auth, @PathVariable UUID id,
+                                                     @RequestBody com.safar.services.service.DriverBookingService.Settlement body) {
+        return ResponseEntity.ok(driverBookingService.settle(userId(auth), id, body));
     }
 
     @PostMapping("/chef-events/{id}/vendor-decline")
