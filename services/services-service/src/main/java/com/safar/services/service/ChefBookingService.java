@@ -32,6 +32,7 @@ public class ChefBookingService {
     private final ChefProfileRepository chefProfileRepo;
     private final ChefMenuRepository menuRepo;
     private final KafkaTemplate<String, String> kafka;
+    private final PaymentClient paymentClient;
 
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String ALPHANUMERIC = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -140,6 +141,15 @@ public class ChefBookingService {
         if (booking.getStatus() != ChefBookingStatus.PENDING_PAYMENT) {
             throw new IllegalArgumentException("Booking is not awaiting payment");
         }
+        if (razorpayOrderId == null || razorpayOrderId.isBlank()
+                || razorpayPaymentId == null || razorpayPaymentId.isBlank()) {
+            throw new IllegalArgumentException("razorpayOrderId and razorpayPaymentId are required to confirm payment");
+        }
+        // The ids alone prove nothing. payment-service checks with Razorpay that this is a
+        // captured payment for this booking's order covering the advance (and records the
+        // payment id, which refunds on cancellation need).
+        paymentClient.confirmEventPayment(bookingId, razorpayOrderId.trim(), razorpayPaymentId.trim(),
+                booking.getAdvanceAmountPaise() == null ? 0 : booking.getAdvanceAmountPaise());
 
         booking.setRazorpayOrderId(razorpayOrderId);
         booking.setRazorpayPaymentId(razorpayPaymentId);
@@ -324,6 +334,9 @@ public class ChefBookingService {
             throw new IllegalArgumentException(
                     "razorpayOrderId and razorpayPaymentId are required to record balance payment");
         }
+        // Verified with Razorpay by payment-service (see confirmPayment).
+        paymentClient.confirmEventPayment(bookingId, razorpayOrderId.trim(), razorpayPaymentId.trim(),
+                booking.getBalanceAmountPaise() == null ? 0 : booking.getBalanceAmountPaise());
 
         booking.setBalanceRazorpayOrderId(razorpayOrderId);
         booking.setBalanceRazorpayPaymentId(razorpayPaymentId);
