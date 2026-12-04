@@ -192,6 +192,48 @@ public class SmsService {
         log.info("Sent vendor-new-booking SMS to {}", maskPhone(phone));
     }
 
+    // Request-first storefront bookings (vendor accepts + quotes, then the customer pays):
+    //   vendor:   "New booking request ##ref## on ##date##: ##items##. Review and accept by ##deadline##
+    //              at bhramankaro.com/vendor/dashboard - BhramanKaro"
+    //   customer: "##vendor## accepted your booking ##ref##. Pay the ##amount## advance to confirm at
+    //              bhramankaro.com/cooks/my-bookings - BhramanKaro"
+    //   vendor:   "Advance of ##amount## received for booking ##ref## on ##date##. The booking is confirmed.
+    //              Details at bhramankaro.com/vendor/dashboard - BhramanKaro"
+
+    @Value("${msg91.sms.vendor-booking-request-template-id:}")
+    private String vendorBookingRequestTemplateId;
+
+    @Value("${msg91.sms.service-quote-ready-template-id:}")
+    private String serviceQuoteReadyTemplateId;
+
+    @Value("${msg91.sms.vendor-advance-received-template-id:}")
+    private String vendorAdvanceReceivedTemplateId;
+
+    /** Vendor: a customer sent a booking request — review the price and accept. */
+    public void sendVendorBookingRequest(String phone, String bookingRef, String date, String items, String deadline) {
+        if (phone == null || phone.isBlank() || !isConfigured(vendorBookingRequestTemplateId)) return;
+        sendTemplateSms(phone, vendorBookingRequestTemplateId, Map.of(
+                "ref", bookingRef, "date", date, "items", truncate(items, 30),
+                "deadline", deadline == null || deadline.isBlank() ? "soon" : deadline));
+        log.info("Sent vendor-booking-request SMS to {}", maskPhone(phone));
+    }
+
+    /** Customer: the vendor accepted the request — pay the advance (the payment link). */
+    public void sendServiceQuoteReady(String phone, String vendorName, String bookingRef, String amount) {
+        if (phone == null || phone.isBlank() || !isConfigured(serviceQuoteReadyTemplateId)) return;
+        sendTemplateSms(phone, serviceQuoteReadyTemplateId, Map.of(
+                "vendor", truncate(vendorName, 30), "ref", bookingRef, "amount", amount));
+        log.info("Sent service-quote-ready SMS to {}", maskPhone(phone));
+    }
+
+    /** Vendor: the customer paid the advance on a request the vendor already accepted. */
+    public void sendVendorAdvanceReceived(String phone, String bookingRef, String date, String amount) {
+        if (phone == null || phone.isBlank() || !isConfigured(vendorAdvanceReceivedTemplateId)) return;
+        sendTemplateSms(phone, vendorAdvanceReceivedTemplateId, Map.of(
+                "amount", amount, "ref", bookingRef, "date", date));
+        log.info("Sent vendor-advance-received SMS to {}", maskPhone(phone));
+    }
+
     /** DLT variables are capped (~30 chars) — keep within limits, ASCII only (unicode doubles SMS cost). */
     public static String truncate(String s, int max) {
         if (s == null) return "";

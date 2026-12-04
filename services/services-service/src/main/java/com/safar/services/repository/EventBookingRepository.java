@@ -49,6 +49,7 @@ public interface EventBookingRepository extends JpaRepository<EventBooking, UUID
     @Query(value = """
         SELECT eb.* FROM chefs.event_bookings eb
         WHERE eb.chef_id IS NULL
+          AND eb.status NOT IN ('CANCELLED', 'COMPLETED')
           AND NOT EXISTS (
                 SELECT 1 FROM chefs.event_booking_vendor v
                 WHERE v.event_booking_id = eb.id

@@ -126,6 +126,94 @@ class EventBookingStorefrontTest {
         assertThat(customerHtml).contains("Booking placed").contains("Sa Re Ga Ma Events").contains("₹11,500");
     }
 
+    // ── REQUEST_FIRST: vendor accepts + quotes before the customer pays ──
+
+    static final String REQ = ",\"bookingMode\":\"REQUEST_FIRST\"";
+
+    @Test
+    void requestCreated_tellsCustomerNothingToPay_andPagesVendor() {
+        when(userClient.getUser(customerId)).thenReturn(new UserClient.UserInfo("asha@example.com", "Asha", "9876543210"));
+        when(userClient.getUser(vendorId)).thenReturn(new UserClient.UserInfo("vendor@example.com", "Ravi", "9123456789"));
+
+        consumer.onEventBookingEvent(event(String.format(SF, vendorId) + REQ), "event.booking.created");
+
+        verify(inApp).create(eq(UUID.fromString(customerId)), eq("Request sent to Sa Re Ga Ma Events"),
+                contains("Nothing to pay yet"), eq("EVENT_BOOKING_CREATED"), anyString(), eq("EVENT_BOOKING"));
+        verify(inApp).create(eq(UUID.fromString(vendorId)), eq("New booking request SF-TEST1234"),
+                contains("accept by 4 Dec, 11:05 am"), eq("STOREFRONT_BOOKING_REQUEST"), anyString(), eq("EVENT_BOOKING"));
+        verify(emailTemplates).sendHtmlEmail(eq("vendor@example.com"), contains("review & accept"),
+                eq("storefront-vendor-booking-request"), any());
+        verify(sms).sendVendorBookingRequest(eq("9123456789"), eq("SF-TEST1234"), eq("2026-12-20"), anyString(), eq("4 Dec, 11:05 am"));
+        verify(sms, never()).sendServiceBookingPaid(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void vendorAccepted_sendsCustomerThePaymentLink_withRevisedPrice() {
+        when(userClient.getUser(customerId)).thenReturn(new UserClient.UserInfo("asha@example.com", "Asha", "9876543210"));
+
+        consumer.onEventBookingEvent(event(String.format(SF, vendorId) + REQ
+                + ",\"quoteChanged\":true,\"listedTotalPaise\":2000000,\"quoteNote\":\"Includes travel\""), "event.booking.quoted");
+
+        verify(inApp).create(eq(UUID.fromString(customerId)), eq("Sa Re Ga Ma Events accepted your request"),
+                contains("revised total of ₹23,000"), eq("EVENT_BOOKING_QUOTED"), anyString(), eq("EVENT_BOOKING"));
+        verify(emailTemplates).sendHtmlEmail(eq("asha@example.com"), contains("pay ₹11,500"), eq("storefront-quote-ready"), any());
+        verify(sms).sendServiceQuoteReady("9876543210", "Sa Re Ga Ma Events", "SF-TEST1234", "₹11,500");
+    }
+
+    @Test
+    void requestPaid_confirmsBooking_vendorNotAskedToAcceptAgain() {
+        when(userClient.getUser(customerId)).thenReturn(new UserClient.UserInfo("asha@example.com", "Asha", "9876543210"));
+        when(userClient.getUser(vendorId)).thenReturn(new UserClient.UserInfo("vendor@example.com", "Ravi", "9123456789"));
+
+        consumer.onEventBookingEvent(event(String.format(SF, vendorId) + REQ), "event.booking.advance.paid");
+
+        verify(inApp).create(eq(UUID.fromString(customerId)), eq("Booking confirmed"), contains("is confirmed"),
+                eq("EVENT_BOOKING_ADVANCE_PAID"), anyString(), eq("EVENT_BOOKING"));
+        verify(inApp).create(eq(UUID.fromString(vendorId)), eq("Booking confirmed SF-TEST1234"), contains("paid the advance"),
+                eq("STOREFRONT_BOOKING_PAID"), anyString(), eq("EVENT_BOOKING"));
+        verify(sms).sendVendorAdvanceReceived("9123456789", "SF-TEST1234", "2026-12-20", "₹11,500");
+        verify(sms, never()).sendVendorNewBooking(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void requestTemplates_renderWithRealThymeleaf() {
+        ClassLoaderTemplateResolver r = new ClassLoaderTemplateResolver();
+        r.setPrefix("templates/");
+        r.setSuffix(".html");
+        r.setTemplateMode("HTML");
+        r.setCharacterEncoding("UTF-8");
+        TemplateEngine engine = new org.thymeleaf.spring6.SpringTemplateEngine();
+        engine.setTemplateResolver(r);
+
+        EmailContext ctx = new EmailContext();
+        ctx.setBookingId(UUID.randomUUID().toString());
+        ctx.setBookingRef("SF-TEST1234");
+        ctx.setCustomerName("Asha");
+        ctx.setServiceDate("2026-12-20");
+        ctx.setEventTime("19:00");
+        ctx.setCity("Hyderabad");
+        ctx.setTotalAmount("₹25,000");
+        ctx.setAdvanceAmount("₹12,500");
+        ctx.setBalanceAmount("₹12,500");
+        java.util.Map<String, Object> ex = new java.util.HashMap<>(Map.of("vendorName", "Sa Re Ga Ma Events",
+                "respondBy", "4 Dec, 11:05 am", "itemsSummary", "Event organiser x1", "storefront", true,
+                "requestFirst", true, "accepted", true, "quoteChanged", true, "listedTotal", "₹20,000",
+                "quoteNote", "Includes travel"));
+        ctx.setExtras(ex);
+        Context c = new Context();
+        c.setVariable("ctx", ctx);
+
+        String quote = engine.process("email/storefront-quote-ready", c);
+        assertThat(quote).contains("₹20,000").contains("₹25,000").contains("Includes travel")
+                .contains("my-bookings?pay=" + ctx.getBookingId()).contains("Pay ₹12,500 advance");
+        String vendorReq = engine.process("email/storefront-vendor-booking-request", c);
+        assertThat(vendorReq).contains("New booking request").contains("4 Dec, 11:05 am");
+        String placed = engine.process("email/storefront-booking-placed", c);
+        assertThat(placed).contains("Request sent").contains("Nothing to pay yet").doesNotContain("Advance to pay now");
+        String paid = engine.process("email/storefront-vendor-new-booking", c);
+        assertThat(paid).contains("booking is confirmed").contains("View booking").doesNotContain("Please accept by");
+    }
+
     @Test
     void smsVariables_areAsciiAndCapped() {
         assertThat(SmsService.truncate("Wedding sangeet ×1 (Sufi, with sound, arrive 18:30)", 30))

@@ -661,6 +661,11 @@ public class EventBookingService {
         if (!event.getCustomerId().equals(customerId)) {
             throw new IllegalArgumentException("Not authorized to modify this event");
         }
+        if (event.getServiceListingId() != null) {
+            // Storefront bookings are priced from the vendor's items (and the vendor's quote) —
+            // cancel and rebook to change them.
+            throw new IllegalArgumentException("Storefront bookings can't be modified — cancel and book again");
+        }
         if (event.getStatus() != EventBookingStatus.INQUIRY && event.getStatus() != EventBookingStatus.QUOTED) {
             throw new IllegalArgumentException("Event can only be modified in INQUIRY or QUOTED status");
         }
@@ -1053,6 +1058,27 @@ public class EventBookingService {
                         .format(java.time.format.DateTimeFormatter.ofPattern("d MMM, h:mm a"))));
         String items = storefrontItemsSummary(e.getMenuDescription());
         if (!items.isEmpty()) m.put("itemsSummary", items);
+        m.putAll(storefrontQuoteFields(e.getMenuDescription()));
+        return m;
+    }
+
+    /** bookingMode (PAY_ADVANCE | REQUEST_FIRST) + the vendor's revised quote, if any. */
+    static Map<String, Object> storefrontQuoteFields(String menuDescription) {
+        Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("bookingMode", "PAY_ADVANCE");
+        if (menuDescription == null || menuDescription.isBlank()) return m;
+        try {
+            var md = EVENT_JSON.readTree(menuDescription);
+            if ("REQUEST_FIRST".equals(md.path("bookingMode").asText())) m.put("bookingMode", "REQUEST_FIRST");
+            var q = md.path("quote");
+            if (q.isObject()) {
+                long listed = q.path("listedPaise").asLong(0);
+                long quoted = q.path("quotedPaise").asLong(0);
+                m.put("quoteChanged", listed != quoted);
+                m.put("listedTotalPaise", listed);
+                if (q.hasNonNull("note")) m.put("quoteNote", q.get("note").asText());
+            }
+        } catch (Exception ignored) { /* not JSON — leave defaults */ }
         return m;
     }
 

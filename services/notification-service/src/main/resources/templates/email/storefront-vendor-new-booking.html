@@ -17,10 +17,13 @@
   </td></tr>
   <tr><td style="padding:28px 32px;">
     <p style="font-size:16px;color:#333;margin:0 0 14px;">Hi <span th:text="${ctx.extras['vendorName']}">there</span>,</p>
-    <p style="font-size:15px;color:#555;line-height:1.6;margin:0 0 18px;">
+    <p th:if="${ctx.extras['accepted'] != true}" style="font-size:15px;color:#555;line-height:1.6;margin:0 0 18px;">
       <strong th:text="${ctx.customerName}">A customer</strong> booked you from your BhramanKaro storefront and has paid the advance.
     </p>
-    <div th:if="${ctx.extras['respondBy'] != ''}" style="background:#FEF3C7;border:1px solid #FDE68A;border-radius:10px;padding:14px 16px;margin:0 0 18px;font-size:14px;color:#92400E;">
+    <p th:if="${ctx.extras['accepted'] == true}" style="font-size:15px;color:#555;line-height:1.6;margin:0 0 18px;">
+      <strong th:text="${ctx.customerName}">The customer</strong> has paid the advance for the request you accepted. The booking is confirmed &mdash; no further action needed until the day.
+    </p>
+    <div th:if="${ctx.extras['accepted'] != true and ctx.extras['respondBy'] != ''}" style="background:#FEF3C7;border:1px solid #FDE68A;border-radius:10px;padding:14px 16px;margin:0 0 18px;font-size:14px;color:#92400E;">
       &#9200; Please accept by <strong th:text="${ctx.extras['respondBy']}">time</strong>. If you don't respond in time, BhramanKaro will reassign the booking.
     </div>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;color:#484848;">
@@ -33,7 +36,8 @@
     <p style="font-size:13px;color:#767676;margin:16px 0 0;">The full venue address, the customer's genre / sound / arrival-time choices and song requests are on the booking page.</p>
     <div style="text-align:center;margin:28px 0 8px;">
       <a th:href="'https://bhramankaro.com/vendor/bookings/' + ${ctx.bookingId}" href="https://bhramankaro.com/vendor/dashboard"
-         style="background:#FF5A5F;color:#fff;padding:14px 32px;border-radius:8px;text-decoration:none;font-size:16px;font-weight:bold;display:inline-block;">Review &amp; accept</a>
+         style="background:#FF5A5F;color:#fff;padding:14px 32px;border-radius:8px;text-decoration:none;font-size:16px;font-weight:bold;display:inline-block;"
+         th:text="${ctx.extras['accepted'] == true} ? 'View booking' : 'Review & accept'">Review &amp; accept</a>
     </div>
   </td></tr>
   <tr><td style="background:#FAFAFA;border-top:1px solid #eee;padding:18px 32px;text-align:center;font-size:12px;color:#999;">

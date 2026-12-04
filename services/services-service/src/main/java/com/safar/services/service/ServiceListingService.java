@@ -325,6 +325,12 @@ public class ServiceListingService {
         if (req.defaultLeadTimeHours() != null) m.put("defaultLeadTimeHours", req.defaultLeadTimeHours());
         if (req.cancellationPolicy() != null) m.put("cancellationPolicy", req.cancellationPolicy());
         if (req.cancellationTermsMd() != null) m.put("cancellationTermsMd", req.cancellationTermsMd());
+        if (req.bookingMode() != null) {
+            if (!"PAY_ADVANCE".equals(req.bookingMode()) && !"REQUEST_FIRST".equals(req.bookingMode())) {
+                throw new IllegalArgumentException("bookingMode must be PAY_ADVANCE or REQUEST_FIRST");
+            }
+            m.put("bookingMode", req.bookingMode());
+        }
         return m;
     }
 

@@ -112,6 +112,12 @@ public class ServiceListing {
     @Column(name = "default_lead_time_hours")
     private Integer defaultLeadTimeHours;
 
+    /** PAY_ADVANCE (pay at checkout) | REQUEST_FIRST (vendor accepts + quotes, then customer pays). */
+    @Column(name = "booking_mode", length = 20)
+    private String bookingMode;
+
+    public boolean requestFirst() { return "REQUEST_FIRST".equals(bookingMode); }
+
     @Column(name = "cancellation_policy", length = 30)
     private String cancellationPolicy;
 

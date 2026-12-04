@@ -58,6 +58,11 @@ public class StorefrontBookingService {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String REF_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    static final int MAX_QUOTE_MULTIPLE = 5;
+
+    /** Hours the vendor has to answer (a paid booking, or a REQUEST_FIRST request). */
+    @org.springframework.beans.factory.annotation.Value("${services.direct-booking.respond-hours:12}")
+    private long respondHours = 12;
 
     private final ServiceListingRepository listingRepo;
     private final ServiceItemRepository itemRepo;
@@ -146,6 +151,8 @@ public class StorefrontBookingService {
         StorefrontPricing.Quote q = StorefrontPricing.quote(requested, items, units,
                 commissionRateService.effectiveRate(listing), listing.getServiceType(), choices);
 
+        // REQUEST_FIRST vendors review the request (and may revise the price) before the customer pays.
+        boolean request = listing.requestFirst();
         String menuType = EventBookingService.mapListingTypeToMenuType(listing.getServiceType());
         EventBooking booking = EventBooking.builder()
                 .bookingRef(generateRef())
@@ -163,7 +170,7 @@ public class StorefrontBookingService {
                 .city(trimOrNull(req.city()) != null ? req.city().trim() : listing.getHomeCity())
                 .pincode(trimOrNull(req.pincode()))
                 .serviceListingId(listingId)
-                .menuDescription(menuDescription(menuType, listing, q, start, end, cov))
+                .menuDescription(menuDescription(menuType, listing, q, start, end, cov, request))
                 .pricePerPlatePaise(0L)
                 .totalFoodPaise(0L)
                 .otherAddonsPaise(q.totalPaise())
@@ -173,10 +180,11 @@ public class StorefrontBookingService {
                 .platformFeePaise(q.platformFeePaise())
                 .chefEarningsPaise(q.vendorPayoutPaise())
                 .specialRequests(trimOrNull(req.notes()))
-                // Fixed vendor price → no quote step; customer pays the advance next.
-                .status(EventBookingStatus.CONFIRMED)
-                .confirmedAt(OffsetDateTime.now())
-                .startJobOtp(String.format("%04d", RANDOM.nextInt(10000)))
+                // PAY_ADVANCE: fixed vendor price → no quote step; customer pays the advance next.
+                // REQUEST_FIRST: INQUIRY until the vendor accepts (CONFIRMED = payment link live).
+                .status(request ? EventBookingStatus.INQUIRY : EventBookingStatus.CONFIRMED)
+                .confirmedAt(request ? null : OffsetDateTime.now())
+                .startJobOtp(request ? null : String.format("%04d", RANDOM.nextInt(10000)))
                 .build();
         EventBooking saved = eventRepo.save(booking);
 
@@ -186,12 +194,15 @@ public class StorefrontBookingService {
                 .status(VendorAssignmentStatus.ASSIGNED)
                 .source(EventBookingVendor.SOURCE_STOREFRONT)
                 .assignedAt(OffsetDateTime.now())
+                // A request pages the vendor right away; a pay-first booking only once paid.
+                .respondBy(request ? OffsetDateTime.now().plusHours(respondHours) : null)
                 .payoutPaise(q.vendorPayoutPaise())
-                .adminNotes("Booked directly from storefront /" + listing.getVendorSlug())
+                .adminNotes((request ? "Booking request" : "Booked directly") + " from storefront /" + listing.getVendorSlug())
                 .build());
 
-        log.info("Storefront booking {} ref={} listing={} vendor={} customer={} total={} units={}",
-                saved.getId(), saved.getBookingRef(), listingId, vendor.getId(), customerId, q.totalPaise(), units);
+        log.info("Storefront {} {} ref={} listing={} vendor={} customer={} total={} units={}",
+                request ? "request" : "booking", saved.getId(), saved.getBookingRef(), listingId,
+                vendor.getId(), customerId, q.totalPaise(), units);
         eventBookingService.publish("event.booking.created", saved);
         return saved;
     }
@@ -200,11 +211,26 @@ public class StorefrontBookingService {
 
     @Transactional
     public EventBookingVendor accept(UUID vendorUserId, UUID bookingId) {
+        return accept(vendorUserId, bookingId, null, null);
+    }
+
+    /**
+     * @param revisedTotalPaise REQUEST_FIRST only: the vendor's revised total (null = listed price)
+     * @param note              REQUEST_FIRST only: why the price changed / what's included, shown to the customer
+     */
+    @Transactional
+    public EventBookingVendor accept(UUID vendorUserId, UUID bookingId, Long revisedTotalPaise, String note) {
         EventBookingVendor row = myPendingRow(vendorUserId, bookingId);
         EventBooking booking = eventRepo.findById(bookingId)
                 .orElseThrow(() -> new IllegalArgumentException("Booking not found"));
         if (booking.getStatus() == EventBookingStatus.CANCELLED) {
             throw new IllegalStateException("The customer cancelled this booking");
+        }
+        if (booking.getStatus() == EventBookingStatus.INQUIRY) {
+            return acceptRequest(row, booking, revisedTotalPaise, note);
+        }
+        if (revisedTotalPaise != null && revisedTotalPaise != booking.getTotalAmountPaise().longValue()) {
+            throw new IllegalStateException("The customer has already paid for this booking — the price can't be changed now");
         }
         row.setStatus(VendorAssignmentStatus.CONFIRMED);
         row.setConfirmedAt(OffsetDateTime.now());
@@ -213,6 +239,85 @@ public class StorefrontBookingService {
         log.info("Vendor user={} accepted storefront booking {}", vendorUserId, bookingId);
         eventBookingService.publish("event.booking.vendor.accepted", booking);
         return saved;
+    }
+
+    /**
+     * REQUEST_FIRST: the vendor accepts the request, optionally at a revised price. The booking
+     * moves to CONFIRMED, which is the state the customer can pay the advance from — that is the
+     * "payment link" (my-bookings → Pay advance). Notifications go out on event.booking.quoted.
+     */
+    private EventBookingVendor acceptRequest(EventBookingVendor row, EventBooking booking,
+                                             Long revisedTotalPaise, String note) {
+        long listed = booking.getTotalAmountPaise() == null ? 0 : booking.getTotalAmountPaise();
+        long total = revisedTotalPaise == null ? listed : revisedTotalPaise;
+        if (total < 100) throw new IllegalArgumentException("The quote must be at least ₹1");
+        if (listed > 0 && total > listed * MAX_QUOTE_MULTIPLE) {
+            throw new IllegalArgumentException("The quote can be at most " + MAX_QUOTE_MULTIPLE
+                    + "× the listed price — decline and ask the customer to rebook if the job changed");
+        }
+        String cleanNote = trimOrNull(note);
+        if (cleanNote != null && cleanNote.length() > 500) throw new IllegalArgumentException("Keep the note under 500 characters");
+
+        ServiceListing listing = booking.getServiceListingId() == null ? null
+                : listingRepo.findById(booking.getServiceListingId()).orElse(null);
+        java.math.BigDecimal rate = listing != null ? commissionRateService.effectiveRate(listing) : null;
+        if (rate == null && listed > 0 && booking.getPlatformFeePaise() != null) {
+            // Fall back to the rate the original quote used
+            rate = java.math.BigDecimal.valueOf(booking.getPlatformFeePaise() * 100.0 / listed);
+        }
+        StorefrontPricing.Split s = StorefrontPricing.split(total, rate);
+
+        booking.setTotalAmountPaise(s.totalPaise());
+        booking.setOtherAddonsPaise(s.totalPaise());
+        booking.setAdvanceAmountPaise(s.advancePaise());
+        booking.setBalanceAmountPaise(s.balancePaise());
+        booking.setPlatformFeePaise(s.platformFeePaise());
+        booking.setChefEarningsPaise(s.vendorPayoutPaise());
+        booking.setMenuDescription(withQuote(booking.getMenuDescription(), listed, total, cleanNote));
+        booking.setStatus(EventBookingStatus.CONFIRMED);
+        booking.setQuotedAt(OffsetDateTime.now());
+        booking.setConfirmedAt(OffsetDateTime.now());
+        if (booking.getStartJobOtp() == null) booking.setStartJobOtp(String.format("%04d", RANDOM.nextInt(10000)));
+        EventBooking saved = eventRepo.save(booking);
+
+        row.setStatus(VendorAssignmentStatus.CONFIRMED);
+        row.setConfirmedAt(OffsetDateTime.now());
+        row.setRespondBy(null);
+        row.setPayoutPaise(s.vendorPayoutPaise());
+        EventBookingVendor savedRow = assignmentRepo.save(row);
+
+        log.info("Vendor accepted storefront request {} ref={} listed={} quoted={}",
+                saved.getId(), saved.getBookingRef(), listed, total);
+        eventBookingService.publish("event.booking.quoted", saved);
+        return savedRow;
+    }
+
+    /** Adds {"quote": {listedPaise, quotedPaise, note, at}} to the booking's menuDescription JSON. */
+    @SuppressWarnings("unchecked")
+    static String withQuote(String menuDescription, long listedPaise, long quotedPaise, String note) {
+        Map<String, Object> md;
+        try {
+            md = menuDescription == null || menuDescription.isBlank()
+                    ? new LinkedHashMap<>() : JSON.readValue(menuDescription, LinkedHashMap.class);
+        } catch (Exception e) {
+            md = new LinkedHashMap<>();
+        }
+        Map<String, Object> quote = new LinkedHashMap<>();
+        quote.put("listedPaise", listedPaise);
+        quote.put("quotedPaise", quotedPaise);
+        if (note != null) quote.put("note", note);
+        quote.put("at", OffsetDateTime.now().toString());
+        md.put("quote", quote);
+        Object b = md.get("breakdown");
+        if (b instanceof Map<?, ?>) {
+            long advance = Math.round(quotedPaise * (StorefrontPricing.ADVANCE_PCT / 100.0));
+            md.put("breakdown", Map.of("total", quotedPaise, "advance", advance, "balance", quotedPaise - advance));
+        }
+        try {
+            return JSON.writeValueAsString(md);
+        } catch (Exception e) {
+            throw new IllegalStateException("Could not save the quote", e);
+        }
     }
 
     @Transactional
@@ -265,6 +370,17 @@ public class StorefrontBookingService {
         row.setRespondBy(null);
         EventBookingVendor saved = assignmentRepo.save(row);
         eventRepo.findById(row.getEventBookingId()).ifPresent(b -> {
+            if (b.getStatus() == EventBookingStatus.CANCELLED) return; // customer already cancelled
+            if (b.getStatus() == EventBookingStatus.INQUIRY) {
+                // Unpaid request the vendor turned down / let lapse: nothing to hand over — close it.
+                b.setStatus(EventBookingStatus.CANCELLED);
+                b.setCancelledAt(OffsetDateTime.now());
+                b.setCancellationReason(reason);
+                eventRepo.save(b);
+                log.info("Storefront request {} closed: {}", b.getId(), reason);
+                eventBookingService.publish("event.booking.cancelled", b);
+                return;
+            }
             log.info("Storefront booking {} released to platform pool: {}", b.getId(), reason);
             eventBookingService.publish("event.booking.vendor.released", b);
         });
@@ -295,10 +411,12 @@ public class StorefrontBookingService {
     }
 
     private static String menuDescription(String type, ServiceListing l, StorefrontPricing.Quote q,
-                                          LocalDate start, LocalDate end, ServiceCoverage.Result cov) {
+                                          LocalDate start, LocalDate end, ServiceCoverage.Result cov,
+                                          boolean request) {
         Map<String, Object> md = new LinkedHashMap<>();
         md.put("type", type != null ? type : l.getServiceType());
         md.put("source", "STOREFRONT");
+        md.put("bookingMode", request ? "REQUEST_FIRST" : "PAY_ADVANCE");
         md.put("listingId", l.getId().toString());
         md.put("vendorSlug", l.getVendorSlug());
         md.put("businessName", l.getBusinessName());

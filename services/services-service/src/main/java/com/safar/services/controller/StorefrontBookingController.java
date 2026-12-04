@@ -46,8 +46,22 @@ public class StorefrontBookingController {
     }
 
     @PostMapping("/chef-events/{id}/vendor-accept")
-    public ResponseEntity<EventBookingVendor> accept(Authentication auth, @PathVariable UUID id) {
-        return ResponseEntity.ok(storefrontBookingService.accept(userId(auth), id));
+    public ResponseEntity<EventBookingVendor> accept(Authentication auth, @PathVariable UUID id,
+                                                     @RequestBody(required = false) java.util.Map<String, Object> body) {
+        // Optional body for booking requests: {"totalPaise": 2500000, "note": "Includes travel to Lonavala"}
+        Long total = null;
+        String note = null;
+        if (body != null) {
+            Object t = body.get("totalPaise");
+            if (t instanceof Number n) total = n.longValue();
+            else if (t instanceof String s && !s.isBlank()) {
+                try { total = Long.parseLong(s.trim()); }
+                catch (NumberFormatException e) { throw new IllegalArgumentException("totalPaise must be a whole number"); }
+            }
+            Object n = body.get("note");
+            if (n != null) note = n.toString();
+        }
+        return ResponseEntity.ok(storefrontBookingService.accept(userId(auth), id, total, note));
     }
 
     @PostMapping("/chef-events/{id}/vendor-decline")

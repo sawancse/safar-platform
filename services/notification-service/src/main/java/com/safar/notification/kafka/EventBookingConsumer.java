@@ -98,6 +98,13 @@ public class EventBookingConsumer {
             extras.put("vendorName", vendorName);
             extras.put("respondBy", txt(node, "respondBy", ""));
             extras.put("itemsSummary", txt(node, "itemsSummary", ""));
+            // REQUEST_FIRST: vendor reviews + accepts (maybe at a revised price) before the customer pays
+            boolean requestFirst = "REQUEST_FIRST".equals(txt(node, "bookingMode", ""));
+            extras.put("requestFirst", requestFirst);
+            extras.put("accepted", requestFirst);   // by the time a request-first booking is paid, the vendor has accepted
+            extras.put("quoteChanged", node.path("quoteChanged").asBoolean(false));
+            extras.put("listedTotal", formatINR(node.path("listedTotalPaise").asLong(0)));
+            extras.put("quoteNote", txt(node, "quoteNote", ""));
 
             // Build shared context
             EmailContext ctx = new EmailContext();
@@ -121,8 +128,17 @@ public class EventBookingConsumer {
             ctx.setCustomerPhone(customerPhone);
             ctx.setExtras(extras);
 
+            if (storefront && requestFirst && topic.equals("event.booking.created")) {
+                handleStorefrontRequested(bookingId, customerId, vendorUserId, vendorName, customerName,
+                        bookingRef, eventDate, ctx);
+                return;
+            }
             if (storefront && topic.equals("event.booking.created")) {
                 handleStorefrontPlaced(bookingId, customerId, vendorName, bookingRef, eventDate, ctx);
+                return;
+            }
+            if (storefront && topic.equals("event.booking.quoted")) {
+                handleStorefrontQuoteReady(bookingId, customerId, vendorName, bookingRef, eventDate, ctx);
                 return;
             }
             if (storefront && topic.equals("event.booking.advance.paid")) {
@@ -198,6 +214,66 @@ public class EventBookingConsumer {
         log.info("Storefront booking placed notifications sent: {} customer={}", bookingRef, customerId);
     }
 
+    // ── Storefront (REQUEST_FIRST): request sent → vendor reviews + quotes ──
+
+    private void handleStorefrontRequested(String bookingId, String customerId, String vendorUserId,
+                                           String vendorName, String customerName, String bookingRef,
+                                           String eventDate, EmailContext ctx) {
+        String respondBy = String.valueOf(ctx.getExtras().getOrDefault("respondBy", ""));
+        String items = String.valueOf(ctx.getExtras().getOrDefault("itemsSummary", ""));
+        String by = respondBy.isBlank() ? "" : " by " + respondBy;
+
+        if (customerId != null) {
+            inAppNotificationService.create(UUID.fromString(customerId), "Request sent to " + vendorName,
+                    "Your booking request " + bookingRef + " for " + eventDate + " is with " + vendorName
+                            + ". They'll confirm the price" + by + ", then you'll get a link to pay the advance. Nothing to pay yet.",
+                    "EVENT_BOOKING_CREATED", bookingId, "EVENT_BOOKING");
+        }
+        sendHtmlEmail(customerId, "Request sent to " + vendorName + " — " + bookingRef, "storefront-booking-placed", ctx);
+
+        if (vendorUserId != null) {
+            inAppNotificationService.create(UUID.fromString(vendorUserId), "New booking request " + bookingRef,
+                    customerName + " requested " + (items.isBlank() ? "your service" : items) + " for " + eventDate
+                            + ". Review the price and accept" + by + ".",
+                    "STOREFRONT_BOOKING_REQUEST", bookingId, "EVENT_BOOKING");
+            String vendorEmail = emailOf(vendorUserId);
+            if (vendorEmail != null) {
+                try {
+                    emailTemplateService.sendHtmlEmail(vendorEmail, "New booking request " + bookingRef + " — review & accept",
+                            "storefront-vendor-booking-request", ctx);
+                } catch (Exception e) {
+                    log.warn("Vendor request email failed for {}: {}", bookingRef, e.getMessage());
+                }
+            }
+            smsService.sendVendorBookingRequest(phoneOf(vendorUserId), bookingRef, eventDate, items, respondBy);
+        } else {
+            log.warn("Storefront request {} has no vendorUserId — vendor not notified", bookingRef);
+        }
+        log.info("Storefront request notifications sent: {} customer={} vendor={}", bookingRef, customerId, vendorUserId);
+    }
+
+    // ── Storefront (REQUEST_FIRST): vendor accepted → customer gets the payment link ──
+
+    private void handleStorefrontQuoteReady(String bookingId, String customerId, String vendorName,
+                                            String bookingRef, String eventDate, EmailContext ctx) {
+        boolean changed = Boolean.TRUE.equals(ctx.getExtras().get("quoteChanged"));
+        if (customerId != null) {
+            inAppNotificationService.create(UUID.fromString(customerId), vendorName + " accepted your request",
+                    vendorName + " accepted " + bookingRef + " for " + eventDate
+                            + (changed ? " at a revised total of " + ctx.getTotalAmount() : "")
+                            + ". Pay the " + ctx.getAdvanceAmount() + " advance to confirm.",
+                    "EVENT_BOOKING_QUOTED", bookingId, "EVENT_BOOKING");
+        }
+        sendHtmlEmail(customerId, vendorName + " accepted — pay " + ctx.getAdvanceAmount() + " to confirm " + bookingRef,
+                "storefront-quote-ready", ctx);
+        String customerPhone = ctx.getCustomerPhone();
+        if ((customerPhone == null || customerPhone.isBlank()) && customerId != null) {
+            customerPhone = phoneOf(customerId);
+        }
+        smsService.sendServiceQuoteReady(customerPhone, vendorName, bookingRef, ctx.getAdvanceAmount());
+        log.info("Storefront quote-ready notifications sent: {} customer={} changed={}", bookingRef, customerId, changed);
+    }
+
     // ── Storefront: advance paid → customer receipt + vendor "accept it" ─
 
     private void handleStorefrontPaid(String bookingId, String customerId, String vendorUserId,
@@ -205,12 +281,15 @@ public class EventBookingConsumer {
                                       String eventDate, EmailContext ctx) {
         String respondBy = String.valueOf(ctx.getExtras().getOrDefault("respondBy", ""));
         String items = String.valueOf(ctx.getExtras().getOrDefault("itemsSummary", ""));
+        // REQUEST_FIRST: the vendor accepted before the customer paid — payment confirms the booking.
+        boolean accepted = Boolean.TRUE.equals(ctx.getExtras().get("accepted"));
 
         // Customer: in-app + receipt email + SMS
         if (customerId != null) {
-            inAppNotificationService.create(UUID.fromString(customerId), "Payment Received",
+            inAppNotificationService.create(UUID.fromString(customerId), accepted ? "Booking confirmed" : "Payment Received",
                     "Advance of " + ctx.getAdvanceAmount() + " received for " + bookingRef + " with " + vendorName
-                            + ". " + vendorName + " will confirm shortly. Balance due: " + ctx.getBalanceAmount(),
+                            + (accepted ? ". Your booking is confirmed." : ". " + vendorName + " will confirm shortly.")
+                            + " Balance due: " + ctx.getBalanceAmount(),
                     "EVENT_BOOKING_ADVANCE_PAID", bookingId, "EVENT_BOOKING");
         }
         sendHtmlEmail(customerId, "Payment Received — " + bookingRef, "event-booking-advance-paid", ctx);
@@ -222,21 +301,29 @@ public class EventBookingConsumer {
 
         // Vendor: in-app + email + SMS — they must accept before respondBy or the job is released
         if (vendorUserId != null) {
-            String deadline = respondBy.isBlank() ? "" : " Accept by " + respondBy + ".";
-            inAppNotificationService.create(UUID.fromString(vendorUserId), "New paid booking " + bookingRef,
-                    customerName + " booked " + (items.isBlank() ? "your service" : items) + " for " + eventDate
-                            + " and paid the advance." + deadline,
+            String deadline = accepted || respondBy.isBlank() ? "" : " Accept by " + respondBy + ".";
+            inAppNotificationService.create(UUID.fromString(vendorUserId),
+                    (accepted ? "Booking confirmed " : "New paid booking ") + bookingRef,
+                    customerName + (accepted ? " paid the advance for " : " booked ")
+                            + (items.isBlank() ? "your service" : items) + " on " + eventDate
+                            + (accepted ? ". The booking is confirmed." : " and paid the advance." + deadline),
                     "STOREFRONT_BOOKING_PAID", bookingId, "EVENT_BOOKING");
             String vendorEmail = emailOf(vendorUserId);
             if (vendorEmail != null) {
                 try {
-                    emailTemplateService.sendHtmlEmail(vendorEmail, "New paid booking " + bookingRef + " — please accept",
+                    emailTemplateService.sendHtmlEmail(vendorEmail,
+                            accepted ? "Advance received — " + bookingRef + " is confirmed"
+                                     : "New paid booking " + bookingRef + " — please accept",
                             "storefront-vendor-new-booking", ctx);
                 } catch (Exception e) {
                     log.warn("Vendor email failed for {}: {}", bookingRef, e.getMessage());
                 }
             }
-            smsService.sendVendorNewBooking(phoneOf(vendorUserId), bookingRef, eventDate, items, respondBy);
+            if (accepted) {
+                smsService.sendVendorAdvanceReceived(phoneOf(vendorUserId), bookingRef, eventDate, ctx.getAdvanceAmount());
+            } else {
+                smsService.sendVendorNewBooking(phoneOf(vendorUserId), bookingRef, eventDate, items, respondBy);
+            }
         } else {
             log.warn("Storefront booking {} paid but event has no vendorUserId — vendor not notified", bookingRef);
         }

@@ -37,5 +37,7 @@ public record UpdateServiceListingRequest(
         String cancellationPolicy,
         String cancellationTermsMd,
 
+        String bookingMode,                 // PAY_ADVANCE | REQUEST_FIRST
+
         Map<String, Object> typeAttributes
 ) {}

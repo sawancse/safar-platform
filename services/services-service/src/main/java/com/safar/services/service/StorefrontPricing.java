@@ -87,12 +87,21 @@ public final class StorefrontPricing {
         }
         if (total <= 0) throw new IllegalArgumentException("Booking total must be more than ₹0");
 
+        Split s = split(total, commissionPct);
+        return new Quote(lines, units, total, s.advancePaise(), s.balancePaise(), s.platformFeePaise(), s.vendorPayoutPaise());
+    }
+
+    public record Split(long totalPaise, long advancePaise, long balancePaise, long platformFeePaise, long vendorPayoutPaise) {}
+
+    /** Advance / balance / fee / payout for a total — also used when a vendor revises the quote. */
+    public static Split split(long total, BigDecimal commissionPct) {
+        if (total <= 0) throw new IllegalArgumentException("Booking total must be more than ₹0");
         long advance = Math.round(total * (ADVANCE_PCT / 100.0));
         BigDecimal pct = commissionPct == null ? BigDecimal.ZERO : commissionPct;
         long fee = BigDecimal.valueOf(total).multiply(pct)
                 .divide(BigDecimal.valueOf(100), 0, RoundingMode.HALF_UP).longValueExact();
         fee = Math.max(0, Math.min(fee, total));
-        return new Quote(lines, units, total, advance, total - advance, fee, total - fee);
+        return new Split(total, advance, total - advance, fee, total - fee);
     }
 
     /** Merge duplicate item ids (qty summed), preserving first-seen order. */
