@@ -138,6 +138,17 @@ public class ChefBookingService {
         if (!booking.getCustomerId().equals(customerId)) {
             throw new IllegalArgumentException("Not authorized to confirm payment for this booking");
         }
+        // Already recorded with this payment (e.g. the webhook reconciler got there first).
+        if (razorpayPaymentId != null && razorpayPaymentId.trim().equals(booking.getRazorpayPaymentId())) {
+            return booking;
+        }
+        return recordAdvancePayment(booking, razorpayOrderId, razorpayPaymentId);
+    }
+
+    /** Records a verified advance payment (checkout callback or webhook reconciler). */
+    @Transactional
+    public ChefBooking recordAdvancePayment(ChefBooking booking, String razorpayOrderId, String razorpayPaymentId) {
+        UUID bookingId = booking.getId();
         if (booking.getStatus() != ChefBookingStatus.PENDING_PAYMENT) {
             throw new IllegalArgumentException("Booking is not awaiting payment");
         }
@@ -319,6 +330,16 @@ public class ChefBookingService {
         if (!booking.getCustomerId().equals(customerId)) {
             throw new org.springframework.security.access.AccessDeniedException("Not authorized to pay this booking");
         }
+        if (razorpayPaymentId != null && razorpayPaymentId.trim().equals(booking.getBalanceRazorpayPaymentId())) {
+            return booking;   // already recorded with this payment
+        }
+        return recordBalancePayment(booking, razorpayOrderId, razorpayPaymentId);
+    }
+
+    /** Records a verified balance payment (checkout callback or webhook reconciler). */
+    @Transactional
+    public ChefBooking recordBalancePayment(ChefBooking booking, String razorpayOrderId, String razorpayPaymentId) {
+        UUID bookingId = booking.getId();
         if (booking.getBalancePaidAt() != null) {
             throw new IllegalArgumentException("Balance already paid");
         }

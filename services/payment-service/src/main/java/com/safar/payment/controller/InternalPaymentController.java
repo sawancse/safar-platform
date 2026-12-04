@@ -25,6 +25,32 @@ public class InternalPaymentController {
 
     private final BookingPaymentService bookingPaymentService;
 
+    private final com.safar.payment.repository.PaymentRepository paymentRepo;
+
+    public record BookingIds(java.util.List<UUID> bookingIds) {}
+
+    /**
+     * Captured Razorpay payments for these bookings: lets services-service mark a booking
+     * paid when the customer paid but closed the browser before confirming.
+     */
+    @PostMapping("/captured-for-bookings")
+    public ResponseEntity<java.util.List<Map<String, Object>>> capturedForBookings(@RequestBody BookingIds req) {
+        java.util.List<Map<String, Object>> out = new java.util.ArrayList<>();
+        if (req == null || req.bookingIds() == null || req.bookingIds().isEmpty()) return ResponseEntity.ok(out);
+        if (req.bookingIds().size() > 500) return ResponseEntity.badRequest().build();
+        for (Payment p : paymentRepo.findByBookingIdInAndStatusAndRazorpayPaymentIdIsNotNull(
+                req.bookingIds(), com.safar.payment.entity.enums.PaymentStatus.CAPTURED)) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("bookingId", p.getBookingId());
+            m.put("razorpayOrderId", p.getRazorpayOrderId());
+            m.put("razorpayPaymentId", p.getRazorpayPaymentId());
+            m.put("amountPaise", p.getAmountPaise());
+            m.put("capturedAt", p.getCapturedAt());
+            out.add(m);
+        }
+        return ResponseEntity.ok(out);
+    }
+
     public record ConfirmEventPayment(UUID bookingId, String razorpayOrderId, String razorpayPaymentId, Long minAmountPaise) {}
 
     @PostMapping("/confirm-event-payment")

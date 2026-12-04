@@ -401,7 +401,20 @@ public class EventBookingService {
             throw new org.springframework.security.access.AccessDeniedException(
                     "You can only pay advance for your own event bookings");
         }
+        // Already recorded with this payment (e.g. the webhook reconciler got there first).
+        if (razorpayPaymentId != null && razorpayPaymentId.trim().equals(event.getAdvanceRazorpayPaymentId())) {
+            return event;
+        }
+        return recordAdvancePayment(event, razorpayOrderId, razorpayPaymentId);
+    }
 
+    /**
+     * Records a verified advance payment. Used by the customer's checkout callback and by
+     * the webhook reconciler (customer closed the browser after paying).
+     */
+    @Transactional
+    public EventBooking recordAdvancePayment(EventBooking event, String razorpayOrderId, String razorpayPaymentId) {
+        UUID eventId = event.getId();
         if (event.getStatus() != EventBookingStatus.CONFIRMED) {
             throw new IllegalArgumentException("Event must be CONFIRMED before marking advance paid");
         }
@@ -493,6 +506,16 @@ public class EventBookingService {
         if (!event.getCustomerId().equals(customerId)) {
             throw new org.springframework.security.access.AccessDeniedException("Not authorized to pay this event");
         }
+        if (razorpayPaymentId != null && razorpayPaymentId.trim().equals(event.getBalanceRazorpayPaymentId())) {
+            return event;   // already recorded with this payment
+        }
+        return recordBalancePayment(event, razorpayOrderId, razorpayPaymentId);
+    }
+
+    /** Records a verified balance payment (checkout callback or webhook reconciler). */
+    @Transactional
+    public EventBooking recordBalancePayment(EventBooking event, String razorpayOrderId, String razorpayPaymentId) {
+        UUID eventId = event.getId();
         if (event.getBalancePaidAt() != null) {
             throw new IllegalArgumentException("Balance already paid");
         }

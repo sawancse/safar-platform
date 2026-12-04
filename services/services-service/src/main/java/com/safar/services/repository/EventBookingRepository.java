@@ -76,6 +76,18 @@ public interface EventBookingRepository extends JpaRepository<EventBooking, UUID
         """, nativeQuery = true)
     List<EventBooking> findDriverTripsWithOpenRefund();
 
+    /** Payment reconciler: CONFIRMED awaiting the advance, or advance paid with a balance still due. */
+    @Query("""
+        SELECT e FROM EventBooking e
+        WHERE e.createdAt > :since
+          AND ((e.status = com.safar.services.entity.enums.EventBookingStatus.CONFIRMED AND e.advanceRazorpayPaymentId IS NULL)
+               OR (e.status IN (com.safar.services.entity.enums.EventBookingStatus.ADVANCE_PAID,
+                                com.safar.services.entity.enums.EventBookingStatus.IN_PROGRESS,
+                                com.safar.services.entity.enums.EventBookingStatus.COMPLETED)
+                   AND e.balancePaidAt IS NULL AND e.balanceAmountPaise > 0))
+        """)
+    List<EventBooking> findAwaitingPayment(@Param("since") java.time.OffsetDateTime since);
+
     /**
      * Backfill query — bookings past the CONFIRMED gate that are missing the
      * start-job OTP. Used at startup to repair legacy rows so the customer's

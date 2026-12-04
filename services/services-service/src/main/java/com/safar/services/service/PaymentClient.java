@@ -65,6 +65,30 @@ public class PaymentClient {
         }
     }
 
+    public record Captured(UUID bookingId, String razorpayOrderId, String razorpayPaymentId, long amountPaise,
+                           java.time.OffsetDateTime capturedAt) {}
+
+    /** Captured Razorpay payments recorded by payment-service for these bookings. Empty on any error. */
+    public java.util.List<Captured> capturedForBookings(java.util.Collection<UUID> bookingIds) {
+        java.util.List<Captured> out = new java.util.ArrayList<>();
+        if (bookingIds == null || bookingIds.isEmpty()) return out;
+        HttpHeaders h = new HttpHeaders();
+        h.setContentType(MediaType.APPLICATION_JSON);
+        try {
+            String json = restTemplate.postForObject(paymentServiceUrl + "/api/v1/internal/payments/captured-for-bookings",
+                    new HttpEntity<>(Map.of("bookingIds", bookingIds), h), String.class);
+            for (JsonNode n : objectMapper.readTree(json == null ? "[]" : json)) {
+                java.time.OffsetDateTime at = null;
+                try { at = java.time.OffsetDateTime.parse(n.path("capturedAt").asText()); } catch (Exception ignored) { }
+                out.add(new Captured(UUID.fromString(n.path("bookingId").asText()), n.path("razorpayOrderId").asText(null),
+                        n.path("razorpayPaymentId").asText(null), n.path("amountPaise").asLong(0), at));
+            }
+        } catch (Exception e) {
+            log.warn("Captured-payments lookup failed: {}", e.getMessage());
+        }
+        return out;
+    }
+
     private String errorOf(String json) {
         try {
             JsonNode n = objectMapper.readTree(json);

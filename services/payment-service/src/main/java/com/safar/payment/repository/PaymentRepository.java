@@ -10,4 +10,8 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
     Optional<Payment> findByRazorpayOrderId(String razorpayOrderId);
     Optional<Payment> findByRazorpayPaymentId(String razorpayPaymentId);
     Optional<Payment> findFirstByBookingIdOrderByCreatedAtDesc(UUID bookingId);
+
+    /** Captured payments (signed webhook or verified confirm) for these bookings. */
+    java.util.List<Payment> findByBookingIdInAndStatusAndRazorpayPaymentIdIsNotNull(
+            java.util.Collection<UUID> bookingIds, com.safar.payment.entity.enums.PaymentStatus status);
 }
