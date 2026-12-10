@@ -166,7 +166,7 @@ public class SmsService {
     // DLT templates (register on the DLT portal, then MSG91 Flow; variables in ##var##):
     //   customer: "Payment of ##amount## received for booking ##ref## with ##vendor## on ##date##.
     //              Track it at bhramankaro.com/cooks/my-bookings - BhramanKaro"
-    //   vendor:   "New paid booking ##ref## on ##date##: ##items##. Accept by ##deadline## at
+    //   vendor:   "New paid booking ##ref## on ##date## for ##items##. Accept by ##deadline## at
     //              bhramankaro.com/vendor/dashboard - BhramanKaro"
 
     @Value("${msg91.sms.service-booking-paid-template-id:}")
@@ -193,7 +193,7 @@ public class SmsService {
     }
 
     // Request-first storefront bookings (vendor accepts + quotes, then the customer pays):
-    //   vendor:   "New booking request ##ref## on ##date##: ##items##. Review and accept by ##deadline##
+    //   vendor:   "New booking request ##ref## on ##date## for ##items##. Review and accept by ##deadline##
     //              at bhramankaro.com/vendor/dashboard - BhramanKaro"
     //   customer: "##vendor## accepted your booking ##ref##. Pay the ##amount## advance to confirm at
     //              bhramankaro.com/cooks/my-bookings - BhramanKaro"
