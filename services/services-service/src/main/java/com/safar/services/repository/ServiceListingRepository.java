@@ -25,8 +25,22 @@ public interface ServiceListingRepository extends JpaRepository<ServiceListing, 
 
     List<ServiceListing> findByHasPendingChangesTrue();
 
-    @Query("SELECT l FROM ServiceListing l WHERE l.status = 'VERIFIED' AND l.serviceType = :serviceType AND l.homeCity = :city")
-    List<ServiceListing> findVerifiedByTypeAndCity(String serviceType, String city);
+    /**
+     * IDs of VERIFIED listings, each filter optional (null = any). City matches the home
+     * city or any service city in cities[], case-insensitively. Returns IDs, not entities:
+     * ServiceListing has joined attribute tables (e.g. appliance rental) that a native
+     * "SELECT l.*" cannot map; load the rows with findAllById.
+     */
+    @Query(value = """
+        SELECT l.id
+          FROM services.service_listings l
+         WHERE l.status = 'VERIFIED'
+           AND (CAST(:serviceType AS text) IS NULL OR l.service_type = CAST(:serviceType AS text))
+           AND (CAST(:city AS text) IS NULL
+                OR lower(l.home_city) = lower(CAST(:city AS text))
+                OR EXISTS (SELECT 1 FROM unnest(l.cities) c WHERE lower(c) = lower(CAST(:city AS text))))
+        """, nativeQuery = true)
+    List<UUID> findVerifiedIds(String serviceType, String city);
 
     /**
      * Listings VERIFIED on a given date — joins service_listing_availability so
@@ -36,17 +50,19 @@ public interface ServiceListingRepository extends JpaRepository<ServiceListing, 
      *
      * NOTE: returns listings that have NO availability row for the date too,
      * since vendors who haven't blocked dates are implicitly available. Only
-     * AVAILABLE rows in the calendar table count.
+     * AVAILABLE rows in the calendar table count. Returns IDs (see findVerifiedIds).
      */
     @Query(value = """
-        SELECT l.*
+        SELECT l.id
           FROM services.service_listings l
           LEFT JOIN services.service_listing_availability a
                  ON a.service_listing_id = l.id AND a.date = :date
          WHERE l.status = 'VERIFIED'
-           AND (:serviceType IS NULL OR l.service_type = :serviceType)
-           AND (:city IS NULL OR l.home_city = :city)
+           AND (CAST(:serviceType AS text) IS NULL OR l.service_type = CAST(:serviceType AS text))
+           AND (CAST(:city AS text) IS NULL
+                OR lower(l.home_city) = lower(CAST(:city AS text))
+                OR EXISTS (SELECT 1 FROM unnest(l.cities) c WHERE lower(c) = lower(CAST(:city AS text))))
            AND (a.id IS NULL OR a.status = 'AVAILABLE')
         """, nativeQuery = true)
-    List<ServiceListing> findVerifiedAvailableOn(java.time.LocalDate date, String serviceType, String city);
+    List<UUID> findVerifiedIdsAvailableOn(java.time.LocalDate date, String serviceType, String city);
 }

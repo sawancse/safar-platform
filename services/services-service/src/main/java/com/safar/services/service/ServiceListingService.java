@@ -413,18 +413,13 @@ public class ServiceListingService {
      */
     @Transactional(readOnly = true)
     public List<ServiceListing> listVerified(String serviceType, String city, java.time.LocalDate availableOn) {
-        if (availableOn != null) {
-            return repo.findVerifiedAvailableOn(availableOn,
-                    serviceType,
-                    (city != null && !city.isBlank()) ? city.trim() : null);
-        }
-        if (serviceType != null && city != null && !city.isBlank()) {
-            return repo.findVerifiedByTypeAndCity(serviceType, city.trim());
-        }
-        if (serviceType != null) {
-            return repo.findByServiceTypeAndStatus(serviceType, ServiceListingStatus.VERIFIED);
-        }
-        return repo.findByStatus(ServiceListingStatus.VERIFIED);
+        String type = (serviceType != null && !serviceType.isBlank()) ? serviceType.trim() : null;
+        String c = (city != null && !city.isBlank()) ? city.trim() : null;
+        // Each filter applies on its own (a city-only search used to return every vendor).
+        List<UUID> ids = availableOn != null
+                ? repo.findVerifiedIdsAvailableOn(availableOn, type, c)
+                : repo.findVerifiedIds(type, c);
+        return ids.isEmpty() ? List.of() : repo.findAllById(ids);
     }
 
     // ── Lifecycle transitions ───────────────────────────────
