@@ -39,7 +39,7 @@ public class VendorInviteService {
     private final VendorInviteRepository repo;
     private static final SecureRandom RNG = new SecureRandom();
 
-    @Value("${safar.web-url:https://safar.com}")
+    @Value("${safar.web-url:https://bhramankaro.com}")
     private String safarWebUrl;
 
     @Transactional

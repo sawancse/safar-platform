@@ -50,6 +50,22 @@ const SERVICE_TYPES = [
   { value: 'MAKEUP_ARTIST',  label: '💄 Makeup Artist' },
 ];
 
+// Public web origin for invite links. Must match services-service safar.web-url.
+const WEB_URL = (import.meta.env.VITE_WEB_URL as string | undefined) || 'https://bhramankaro.com';
+
+// Same slug mapping as VendorInviteService.serviceTypeSlug on the backend.
+function inviteSlug(serviceType: string): string {
+  switch (serviceType) {
+    case 'CAKE_DESIGNER': return 'cake';
+    case 'DECORATOR': return 'decor';
+    default: return serviceType.toLowerCase().replace(/_/g, '-');
+  }
+}
+
+function inviteDeepLink(i: Invite): string {
+  return `${WEB_URL}/vendor/onboard/${inviteSlug(i.serviceType)}?invite=${i.inviteToken}`;
+}
+
 function statusOf(i: Invite): { label: string; color: string } {
   if (i.cancelledAt) return { label: 'Cancelled', color: 'default' };
   if (new Date(i.expiresAt) < new Date()) return { label: 'Expired', color: 'default' };
@@ -197,7 +213,7 @@ export default function VendorInvitesPage() {
         const s = statusOf(i);
         const canCancel = !i.openedAt && !i.cancelledAt;
         const isActive = s.label !== 'Cancelled' && s.label !== 'Expired';
-        const deepLink = `${window.location.origin.replace('admin.', '')}/vendor/onboard/${i.serviceType.toLowerCase().replace('_designer','').replace('_hire','-hire').replace('decorator','decor')}?invite=${i.inviteToken}`;
+        const deepLink = inviteDeepLink(i);
         const msg = `Hi ${i.businessName || 'there'} — start selling on BhramanKaro in 10 minutes: ${deepLink}\n\nYour phone is pre-filled. You'll need ID + (for food) FSSAI to publish.`;
         return (
           <Space size={4}>

@@ -65,6 +65,10 @@ razorpay:
 encryption:
   aes-key: ${ENCRYPTION_AES_KEY:t+YZDpLpyNyfaZcSbH9Ak2CMYbJjBKzEdJYZR130CDI=}
 
+# Public web origin used in vendor invite deep-links (VendorInviteService).
+safar:
+  web-url: ${SAFAR_WEB_URL:https://bhramankaro.com}
+
 services:
   auth-service:
     url: ${AUTH_SERVICE_URL:http://localhost:8888}
