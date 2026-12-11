@@ -10,8 +10,29 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { WebView, WebViewNavigation } from 'react-native-webview';
+import { WebView, WebViewMessageEvent, WebViewNavigation } from 'react-native-webview';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as Notifications from 'expo-notifications';
+import { registerForPushNotifications } from '@/lib/notifications';
+
+// Runs in the page after every load: hands the web session's JWT to the shell so it can
+// register this phone for push. Re-sent every 15 s to catch a login without a full reload.
+const AUTH_BRIDGE = `(function(){
+  function send(){
+    try {
+      var t = localStorage.getItem('access_token') || '';
+      window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'auth', token: t }));
+    } catch (e) {}
+  }
+  send();
+  if (!window.__bkAuthBridge) { window.__bkAuthBridge = setInterval(send, 15000); }
+})(); true;`;
+
+/** A push's data.url is a site path like "/messages?conversation=…". */
+function pushPath(response: Notifications.NotificationResponse | null): string | null {
+  const url = response?.notification?.request?.content?.data?.url;
+  return typeof url === 'string' && url.startsWith('/') ? url : null;
+}
 
 /**
  * The app is a thin native shell around the BhramanKaro web app, so the look, feel and
@@ -49,6 +70,35 @@ export default function WebShell() {
   const [canGoBack, setCanGoBack] = useState(false);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [startUrl, setStartUrl] = useState<string | null>(null);
+  const registeredFor = useRef<string>('');
+
+  // Opened by tapping a push while the app was closed → start on that page.
+  useEffect(() => {
+    Notifications.getLastNotificationResponseAsync()
+      .then((r) => setStartUrl(WEB_URL + (pushPath(r) ?? '')))
+      .catch(() => setStartUrl(WEB_URL));
+  }, []);
+
+  // Tapped a push while the app was open or in the background → navigate the web view.
+  useEffect(() => {
+    const sub = Notifications.addNotificationResponseReceivedListener((r) => {
+      const path = pushPath(r);
+      if (path) ref.current?.injectJavaScript(`window.location.href = ${JSON.stringify(WEB_URL + path)}; true;`);
+    });
+    return () => sub.remove();
+  }, []);
+
+  const onMessage = useCallback((e: WebViewMessageEvent) => {
+    try {
+      const msg = JSON.parse(e.nativeEvent.data);
+      if (msg?.type !== 'auth' || !msg.token || msg.token === registeredFor.current) return;
+      registeredFor.current = msg.token;   // once per session token, not every 15 s
+      registerForPushNotifications(msg.token).catch(() => {});
+    } catch {
+      /* not ours */
+    }
+  }, []);
 
   useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -89,10 +139,12 @@ export default function WebShell() {
             <Text style={styles.btnText}>Retry</Text>
           </TouchableOpacity>
         </View>
-      ) : (
+      ) : startUrl === null ? null : (
         <WebView
           ref={ref}
-          source={{ uri: WEB_URL }}
+          source={{ uri: startUrl }}
+          injectedJavaScript={AUTH_BRIDGE}
+          onMessage={onMessage}
           style={styles.web}
           javaScriptEnabled
           domStorageEnabled

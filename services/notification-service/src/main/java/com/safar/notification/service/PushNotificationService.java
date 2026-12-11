@@ -69,6 +69,17 @@ public class PushNotificationService {
         log.info("Sent {} push reminders for abandoned search to user {}", tokens.size(), userId);
     }
 
+    /** Push to every device the user has registered. No-op when they have none. */
+    public void sendToUser(UUID userId, String title, String body, Map<String, Object> data) {
+        if (userId == null) return;
+        List<String> tokens = lookupTokens(userId);
+        if (tokens.isEmpty()) return;
+        for (String token : tokens) {
+            sendOne(token, title, body, data);
+        }
+        log.debug("Sent {} push(es) to user {}: {}", tokens.size(), userId, title);
+    }
+
     // ── Token lookup ────────────────────────────────────────────
 
     private List<String> lookupTokens(UUID userId) {

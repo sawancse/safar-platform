@@ -36,6 +36,9 @@ public class KafkaTopicConfig {
     @Bean public NewTopic chefBookingModified() { return new NewTopic("chef.booking.modified", 1, (short) 1); }
     @Bean public NewTopic chefBookingReminder() { return new NewTopic("chef.booking.reminder", 1, (short) 1); }
 
+    // Chat messages consumed (published by messaging-service)
+    @Bean public NewTopic messageCreated() { return new NewTopic("message.created", 1, (short) 1); }
+
     // Event booking events consumed
     @Bean public NewTopic eventBookingCreated() { return new NewTopic("event.booking.created", 1, (short) 1); }
     @Bean public NewTopic eventBookingQuoted() { return new NewTopic("event.booking.quoted", 1, (short) 1); }

@@ -23,7 +23,7 @@ Notifications.setNotificationHandler({
 /**
  * Register for push notifications and send token to server.
  */
-export async function registerForPushNotifications(): Promise<string | null> {
+export async function registerForPushNotifications(accessToken?: string): Promise<string | null> {
   if (!Device.isDevice) {
     console.log('Push notifications require a physical device');
     return null;
@@ -80,17 +80,18 @@ export async function registerForPushNotifications(): Promise<string | null> {
   }
 
   // Send token to server
-  await sendTokenToServer(pushToken);
+  await sendTokenToServer(pushToken, accessToken);
 
   return pushToken;
 }
 
 /**
- * Send push token to notification service.
+ * Send push token to user-service. The WebShell passes the web session's JWT;
+ * native screens fall back to the token in SecureStore.
  */
-async function sendTokenToServer(pushToken: string): Promise<void> {
+async function sendTokenToServer(pushToken: string, token?: string): Promise<void> {
   try {
-    const accessToken = await SecureStore.getItemAsync('access_token');
+    const accessToken = token || (await SecureStore.getItemAsync('access_token'));
     if (!accessToken) return;
 
     await axios.post(

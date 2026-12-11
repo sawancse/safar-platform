@@ -112,7 +112,7 @@ public class MessagingService {
 
         // Publish Kafka event AFTER transaction commits (don't hold DB connection during Kafka send)
         final UUID convId = conversation.getId();
-        final String content = req.content();
+        final String content = preview;   // text, or "Shared an image" etc. for attachments
         final UUID listing = req.listingId();
         org.springframework.transaction.support.TransactionSynchronizationManager
                 .registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization() {
@@ -210,14 +210,19 @@ public class MessagingService {
 
     // ── Helpers ──────────────────────────────────────────────────────────────
 
+    private static final com.fasterxml.jackson.databind.ObjectMapper EVENT_JSON =
+            new com.fasterxml.jackson.databind.ObjectMapper();
+
     private void publishMessageCreatedEvent(UUID conversationId, UUID senderId, UUID recipientId,
                                             UUID listingId, String content) {
         try {
-            String preview = truncate(content, 100);
-            String event = String.format(
-                    "{\"conversationId\":\"%s\",\"senderId\":\"%s\",\"recipientId\":\"%s\",\"listingId\":\"%s\",\"contentPreview\":\"%s\"}",
-                    conversationId, senderId, recipientId, listingId, preview.replace("\"", "\\\""));
-            kafkaTemplate.send("message.created", conversationId.toString(), event);
+            java.util.Map<String, Object> event = new java.util.LinkedHashMap<>();
+            event.put("conversationId", conversationId.toString());
+            event.put("senderId", senderId.toString());
+            event.put("recipientId", recipientId.toString());
+            if (listingId != null) event.put("listingId", listingId.toString());
+            event.put("contentPreview", content == null ? "" : truncate(content, 100));
+            kafkaTemplate.send("message.created", conversationId.toString(), EVENT_JSON.writeValueAsString(event));
         } catch (Exception e) {
             log.warn("Failed to publish message.created event: {}", e.getMessage());
         }
