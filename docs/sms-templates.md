@@ -30,7 +30,7 @@ static word between every pair of variables.
 | 4 | `MSG91_SMS_SERVICE_QUOTE_READY_TEMPLATE` | Customer | `##vendor## accepted your booking ##ref##. Pay the ##amount## advance to confirm at bhramankaro.com/cooks/my-bookings - BhramanKaro` |
 | 5 | `MSG91_SMS_VENDOR_ADVANCE_RECEIVED_TEMPLATE` | Vendor | `Advance of ##amount## received for booking ##ref## on ##date##. The booking is confirmed. Details at bhramankaro.com/vendor/dashboard - BhramanKaro` |
 | 6 | `MSG91_SMS_DRIVER_TRIP_BILL_TEMPLATE` | Customer | `Trip ##ref## is closed: ##km## km driven, final bill ##total##, balance due ##balance##. View or pay at bhramankaro.com/cooks/my-bookings - BhramanKaro` |
-| 7 | `MSG91_SMS_REFUND_PROCESSED_TEMPLATE` | Customer | `Refund of ##amount## for booking ##x## has been sent to your original payment method. It can take 5-7 working days to show. - BhramanKaro` |
+| 7 | `MSG91_SMS_REFUND_PROCESSED_TEMPLATE` | Customer | `Refund of ##amount## for booking ##ref## has been sent to your original payment method. It can take 5-7 working days to show. - BhramanKaro` |
 
 Quick-book driver receipts reuse #1. Partner driver trips use #3–#5.
 
