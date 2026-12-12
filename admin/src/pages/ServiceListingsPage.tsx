@@ -478,7 +478,13 @@ export default function ServiceListingsPage() {
                   },
                   {
                     title: 'View', key: 'view',
-                    render: (_, d: KycDocRow) => (
+                    render: (_, d: KycDocRow) => d.documentType === 'FACE_VIDEO' ? (
+                      <div>
+                        <video src={d.documentUrl} controls playsInline
+                          style={{ width: 220, maxHeight: 160, borderRadius: 6, background: '#000' }} />
+                        <div style={{ fontSize: 11, color: '#6b7280' }}>Must say code {d.documentNumber || '—'}, match ID photo</div>
+                      </div>
+                    ) : (
                       <a href={d.documentUrl} target="_blank" rel="noreferrer">Open</a>
                     ),
                   },

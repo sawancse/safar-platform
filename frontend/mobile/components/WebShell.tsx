@@ -152,6 +152,8 @@ export default function WebShell() {
           thirdPartyCookiesEnabled
           geolocationEnabled
           allowsInlineMediaPlayback
+          // Face video KYC records in-page with getUserMedia; site is our own, so grant
+          mediaCapturePermissionGrantType="grant"
           allowsBackForwardNavigationGestures
           pullToRefreshEnabled
           setSupportMultipleWindows={false}

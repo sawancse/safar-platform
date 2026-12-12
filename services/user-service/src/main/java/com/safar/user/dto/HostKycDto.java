@@ -24,6 +24,8 @@ public record HostKycDto(
         String aadhaarBackUrl,
         String panUrl,
         String selfieUrl,
+        String faceVideoUrl,
+        String faceVideoCode,
         // Address
         String addressLine1,
         String addressLine2,

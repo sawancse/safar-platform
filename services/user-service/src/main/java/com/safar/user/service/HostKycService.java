@@ -117,12 +117,17 @@ public class HostKycService {
 
     @Transactional
     public HostKycDto updateDocuments(UUID userId, String aadhaarFrontUrl, String aadhaarBackUrl,
-                                       String panUrl, String selfieUrl) {
+                                       String panUrl, String selfieUrl,
+                                       String faceVideoUrl, String faceVideoCode) {
         HostKyc kyc = getOrCreate(userId);
         if (aadhaarFrontUrl != null) kyc.setAadhaarFrontUrl(aadhaarFrontUrl);
         if (aadhaarBackUrl != null) kyc.setAadhaarBackUrl(aadhaarBackUrl);
         if (panUrl != null) kyc.setPanUrl(panUrl);
         if (selfieUrl != null) kyc.setSelfieUrl(selfieUrl);
+        if (faceVideoUrl != null) {
+            kyc.setFaceVideoUrl(faceVideoUrl);
+            kyc.setFaceVideoCode(faceVideoCode);
+        }
         log.info("Host KYC documents updated for user {}", userId);
         return toDto(kycRepository.save(kyc));
     }
@@ -139,8 +144,8 @@ public class HostKycService {
         if (kyc.getPanUrl() == null) {
             throw new IllegalStateException("PAN card image is required");
         }
-        if (kyc.getSelfieUrl() == null) {
-            throw new IllegalStateException("Selfie photo is required for identity verification");
+        if (kyc.getSelfieUrl() == null && kyc.getFaceVideoUrl() == null) {
+            throw new IllegalStateException("A selfie with your ID or a face video is required for identity verification");
         }
         if (kyc.getBankAccountNumber() == null || kyc.getBankIfsc() == null) {
             throw new IllegalStateException("Bank details are required before submitting KYC");
@@ -319,6 +324,7 @@ public class HostKycService {
                 k.getPanNumber(), k.getPanVerified(),
                 k.getAadhaarFrontUrl(), k.getAadhaarBackUrl(),
                 k.getPanUrl(), k.getSelfieUrl(),
+                k.getFaceVideoUrl(), k.getFaceVideoCode(),
                 k.getAddressLine1(), k.getAddressLine2(),
                 k.getCity(), k.getState(), k.getPincode(),
                 k.getBankAccountName(), maskedAccount,

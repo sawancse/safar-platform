@@ -10,5 +10,6 @@ public enum KycDocumentType {
     IPRS,                   // optional: singer (commercial public performance license)
     INSURANCE,              // optional: decor (electricals/heavy props)
     DRIVING_LICENSE,        // mandatory: driver-hire
+    FACE_VIDEO,             // optional: short live face video; documentNumber = the code spoken in it
     OTHER
 }

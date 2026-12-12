@@ -58,7 +58,8 @@ public class HostKycController {
         UUID userId = UUID.fromString(auth.getName());
         return ResponseEntity.ok(kycService.updateDocuments(userId,
                 body.get("aadhaarFrontUrl"), body.get("aadhaarBackUrl"),
-                body.get("panUrl"), body.get("selfieUrl")));
+                body.get("panUrl"), body.get("selfieUrl"),
+                body.get("faceVideoUrl"), body.get("faceVideoCode")));
     }
 
     @PostMapping("/submit")

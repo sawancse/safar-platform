@@ -64,6 +64,13 @@ public class HostKyc {
     @Column(name = "selfie_url", length = 500)
     private String selfieUrl;
 
+    // Face video KYC (alternative to selfie): short recording + the code spoken in it
+    @Column(name = "face_video_url", length = 500)
+    private String faceVideoUrl;
+
+    @Column(name = "face_video_code", length = 12)
+    private String faceVideoCode;
+
     // Step 2: Address
     @Column(name = "address_line1")
     private String addressLine1;

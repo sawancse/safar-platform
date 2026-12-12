@@ -28,6 +28,8 @@ interface KycRecord {
   aadhaarBackUrl?: string;
   panUrl?: string;
   selfieUrl?: string;
+  faceVideoUrl?: string;
+  faceVideoCode?: string;
   addressLine1: string;
   city: string;
   state: string;
@@ -357,7 +359,7 @@ export default function KycPage() {
             </Descriptions>
 
             {/* Document Images */}
-            {(selectedKyc.aadhaarFrontUrl || selectedKyc.aadhaarBackUrl || selectedKyc.panUrl || selectedKyc.selfieUrl) ? (
+            {(selectedKyc.aadhaarFrontUrl || selectedKyc.aadhaarBackUrl || selectedKyc.panUrl || selectedKyc.selfieUrl || selectedKyc.faceVideoUrl) ? (
               <Card size="small" title="Uploaded Documents" style={{ marginBottom: 16 }}>
                 <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
                   {[
@@ -373,6 +375,18 @@ export default function KycPage() {
                     </div>
                   ))}
                 </div>
+                {selectedKyc.faceVideoUrl && (
+                  <div style={{ marginTop: 12 }}>
+                    <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
+                      Face video {selectedKyc.faceVideoCode && <>— host must say code <Tag color="blue" style={{ fontFamily: 'monospace' }}>{selectedKyc.faceVideoCode}</Tag></>}
+                    </div>
+                    <video src={selectedKyc.faceVideoUrl} controls playsInline
+                      style={{ width: '100%', maxHeight: 280, borderRadius: 8, background: '#000' }} />
+                    <div style={{ fontSize: 11, color: '#6b7280', marginTop: 4 }}>
+                      Check: same face as the Aadhaar/PAN photo, code spoken correctly, head turns left and right.
+                    </div>
+                  </div>
+                )}
               </Card>
             ) : (
               <Card size="small" style={{ marginBottom: 16, background: '#fff7e6', borderColor: '#ffd591' }}>
