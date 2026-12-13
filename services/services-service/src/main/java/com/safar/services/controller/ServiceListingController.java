@@ -86,6 +86,24 @@ public class ServiceListingController {
                 .map(ServiceListingResponse::from).toList());
     }
 
+    /** The vendor's face video KYC — one per vendor, shared by all their listings. 204 if none. */
+    @GetMapping("/me/face-video")
+    public ResponseEntity<KycDocumentResponse> getMyFaceVideo(Authentication auth) {
+        return kycService.findVendorFaceVideo(userId(auth))
+                .map(d -> ResponseEntity.ok(KycDocumentResponse.from(d)))
+                .orElse(ResponseEntity.noContent().build());
+    }
+
+    /** Record / replace the vendor's face video. Body: {documentUrl, documentNumber (spoken code)}. */
+    @PostMapping("/me/face-video")
+    public ResponseEntity<KycDocumentResponse> uploadMyFaceVideo(@RequestBody java.util.Map<String, String> body,
+                                                                 Authentication auth) {
+        String url = body.get("documentUrl");
+        if (url == null || url.isBlank()) throw new IllegalArgumentException("documentUrl required");
+        VendorKycDocument doc = kycService.uploadVendorFaceVideo(userId(auth), url, body.get("documentNumber"));
+        return ResponseEntity.status(HttpStatus.CREATED).body(KycDocumentResponse.from(doc));
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<ServiceListingResponse> get(@PathVariable UUID id, Authentication auth) {
         ServiceListing listing = listingService.get(id);

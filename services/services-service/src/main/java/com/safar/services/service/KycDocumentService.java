@@ -12,8 +12,13 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.safar.services.entity.enums.KycDocumentType;
+
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -44,9 +49,15 @@ public class KycDocumentService {
         if (req.documentUrl() == null || req.documentUrl().isBlank())
             throw new IllegalArgumentException("documentUrl required");
 
-        // Replace any existing doc of the same type — vendor reuploads override
-        kycRepo.findByServiceListingIdAndDocumentType(listingId, req.documentType())
-                .forEach(existing -> kycRepo.deleteById(existing.getId()));
+        // Replace any existing doc of the same type — vendor reuploads override.
+        // FACE_VIDEO is per vendor, not per listing: drop it from ALL of the vendor's listings.
+        if (req.documentType() == KycDocumentType.FACE_VIDEO) {
+            kycRepo.findByServiceListingIdInAndDocumentType(vendorListingIds(vendorUserId), KycDocumentType.FACE_VIDEO)
+                    .forEach(existing -> kycRepo.deleteById(existing.getId()));
+        } else {
+            kycRepo.findByServiceListingIdAndDocumentType(listingId, req.documentType())
+                    .forEach(existing -> kycRepo.deleteById(existing.getId()));
+        }
 
         VendorKycDocument doc = VendorKycDocument.builder()
                 .serviceListingId(listingId)
@@ -69,7 +80,38 @@ public class KycDocumentService {
         if (!isAdmin && !listing.getVendorUserId().equals(requesterUserId)) {
             throw new AccessDeniedException("Cannot view another vendor's KYC docs");
         }
-        return kycRepo.findByServiceListingId(listingId);
+        List<VendorKycDocument> docs = new ArrayList<>(kycRepo.findByServiceListingId(listingId).stream()
+                .filter(d -> d.getDocumentType() != KycDocumentType.FACE_VIDEO)
+                .toList());
+        // The vendor's single face video, whichever listing it was recorded on.
+        findVendorFaceVideo(listing.getVendorUserId()).ifPresent(docs::add);
+        return docs;
+    }
+
+    // ── Face video: one per vendor ─────────────────────────────
+
+    @Transactional(readOnly = true)
+    public Optional<VendorKycDocument> findVendorFaceVideo(UUID vendorUserId) {
+        List<UUID> ids = vendorListingIds(vendorUserId);
+        if (ids.isEmpty()) return Optional.empty();
+        return kycRepo.findByServiceListingIdInAndDocumentType(ids, KycDocumentType.FACE_VIDEO).stream()
+                .max(Comparator.comparing(VendorKycDocument::getUploadedAt,
+                        Comparator.nullsFirst(Comparator.naturalOrder())));
+    }
+
+    /** Vendor-level upload: anchored to the vendor's oldest listing. */
+    @Transactional
+    public VendorKycDocument uploadVendorFaceVideo(UUID vendorUserId, String url, String code) {
+        ServiceListing anchor = listingRepo.findByVendorUserId(vendorUserId).stream()
+                .min(Comparator.comparing(ServiceListing::getCreatedAt,
+                        Comparator.nullsLast(Comparator.naturalOrder())))
+                .orElseThrow(() -> new IllegalArgumentException("Create a service listing first"));
+        return upload(anchor.getId(),
+                new UploadKycDocumentRequest(KycDocumentType.FACE_VIDEO, url, code, null), vendorUserId);
+    }
+
+    private List<UUID> vendorListingIds(UUID vendorUserId) {
+        return listingRepo.findByVendorUserId(vendorUserId).stream().map(ServiceListing::getId).toList();
     }
 
     @Transactional

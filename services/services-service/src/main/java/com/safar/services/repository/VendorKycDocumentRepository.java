@@ -18,5 +18,7 @@ public interface VendorKycDocumentRepository extends JpaRepository<VendorKycDocu
 
     List<VendorKycDocument> findByServiceListingIdAndVerificationStatus(UUID serviceListingId, KycVerificationStatus status);
 
+    List<VendorKycDocument> findByServiceListingIdInAndDocumentType(java.util.Collection<UUID> serviceListingIds, KycDocumentType documentType);
+
     boolean existsByServiceListingIdAndDocumentType(UUID serviceListingId, KycDocumentType documentType);
 }
