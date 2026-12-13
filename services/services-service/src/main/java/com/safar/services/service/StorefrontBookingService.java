@@ -154,6 +154,9 @@ public class StorefrontBookingService {
 
         StorefrontPricing.Quote q = StorefrontPricing.quote(requested, items, units,
                 commissionRateService.effectiveRate(listing), listing.getServiceType(), choices);
+        // Appliance rentals: refundable deposit per item, charged with the advance and held by the platform.
+        DepositService.Deposit deposit = listing instanceof ApplianceRentalAttributes
+                ? DepositService.compute(requested, items) : DepositService.Deposit.NONE;
 
         // REQUEST_FIRST vendors review the request (and may revise the price) before the customer pays.
         boolean request = listing.requestFirst();
@@ -174,13 +177,15 @@ public class StorefrontBookingService {
                 .city(trimOrNull(req.city()) != null ? req.city().trim() : listing.getHomeCity())
                 .pincode(trimOrNull(req.pincode()))
                 .serviceListingId(listingId)
-                .menuDescription(menuDescription(menuType, listing, q, start, end, cov, request))
+                .menuDescription(menuDescription(menuType, listing, q, start, end, cov, request, deposit))
                 .pricePerPlatePaise(0L)
                 .totalFoodPaise(0L)
                 .otherAddonsPaise(q.totalPaise())
                 .totalAmountPaise(q.totalPaise())
-                .advanceAmountPaise(q.advancePaise())
+                .advanceAmountPaise(q.advancePaise() + deposit.totalPaise())   // deposit rides with the advance
                 .balanceAmountPaise(q.balancePaise())
+                .depositPaise(deposit.totalPaise() > 0 ? deposit.totalPaise() : null)
+                .depositStatus(deposit.totalPaise() > 0 ? DepositService.UNPAID : null)
                 .platformFeePaise(q.platformFeePaise())
                 .chefEarningsPaise(q.vendorPayoutPaise())
                 .specialRequests(trimOrNull(req.notes()))
@@ -273,7 +278,7 @@ public class StorefrontBookingService {
 
         booking.setTotalAmountPaise(s.totalPaise());
         booking.setOtherAddonsPaise(s.totalPaise());
-        booking.setAdvanceAmountPaise(s.advancePaise());
+        booking.setAdvanceAmountPaise(s.advancePaise() + DepositService.depositOf(booking));   // deposit doesn't change with the quote
         booking.setBalanceAmountPaise(s.balancePaise());
         booking.setPlatformFeePaise(s.platformFeePaise());
         booking.setChefEarningsPaise(s.vendorPayoutPaise());
@@ -421,7 +426,7 @@ public class StorefrontBookingService {
 
     private static String menuDescription(String type, ServiceListing l, StorefrontPricing.Quote q,
                                           LocalDate start, LocalDate end, ServiceCoverage.Result cov,
-                                          boolean request) {
+                                          boolean request, DepositService.Deposit deposit) {
         Map<String, Object> md = new LinkedHashMap<>();
         md.put("type", type != null ? type : l.getServiceType());
         md.put("source", "STOREFRONT");
@@ -448,8 +453,18 @@ public class StorefrontBookingService {
         }
         md.put("items", lines);
         md.put("breakdown", Map.of("total", q.totalPaise(), "advance", q.advancePaise(), "balance", q.balancePaise()));
-        if (l instanceof ApplianceRentalAttributes ar && ar.getSecurityDepositPaise() != null && ar.getSecurityDepositPaise() > 0) {
-            md.put("securityDepositPaise", ar.getSecurityDepositPaise());
+        if (deposit != null && deposit.totalPaise() > 0) {
+            List<Map<String, Object>> dl = new ArrayList<>();
+            for (DepositService.Line d : deposit.lines()) {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("itemId", d.itemId().toString());
+                m.put("label", d.label());
+                m.put("qty", d.qty());
+                m.put("unitPaise", d.unitPaise());
+                m.put("linePaise", d.linePaise());
+                dl.add(m);
+            }
+            md.put("deposit", Map.of("totalPaise", deposit.totalPaise(), "lines", dl));
         }
         try {
             return JSON.writeValueAsString(md);

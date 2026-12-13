@@ -428,6 +428,47 @@ export default function CooksPage() {
     } catch { message.error('Could not retry the refund'); }
   };
 
+  // Appliance rental refundable deposit (V40): retry a failed refund / give back part of what the vendor kept.
+  const depositCall = async (id: string, path: string, body?: any) => {
+    const r = await fetch(`${(import.meta.env.VITE_API_URL || '')}/api/v1/chef-events/admin/${id}/${path}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      throw new Error(d?.detail || `HTTP ${r.status}`);
+    }
+  };
+  const handleDepositRetry = async (id: string) => {
+    try { await depositCall(id, 'deposit-retry'); message.success('Deposit refund re-sent'); loadData(); }
+    catch (e: any) { message.error(e.message || 'Could not retry the deposit refund'); }
+  };
+  const handleDepositAdjust = (r: any) => {
+    let amount = '';
+    let note = '';
+    const kept = (r.depositKeptPaise || 0) / 100;
+    Modal.confirm({
+      title: `Give back part of the deposit the vendor kept (₹${kept.toLocaleString('en-IN')})`,
+      content: (
+        <div style={{ display: 'grid', gap: 8 }}>
+          <div>Vendor&apos;s reason: “{r.depositKeptReason || '—'}”{r.depositPhotoUrl && <> · <a href={r.depositPhotoUrl} target="_blank" rel="noreferrer">photo</a></>}</div>
+          <Input type="number" placeholder={`Amount to refund (max ₹${kept})`} onChange={e => { amount = e.target.value; }} />
+          <Input.TextArea rows={2} placeholder="Why (shown in the booking)" onChange={e => { note = e.target.value; }} />
+          <div style={{ fontSize: 12, color: '#888' }}>This refunds the customer and takes the same amount off the vendor&apos;s payout. Once per booking.</div>
+        </div>
+      ),
+      okText: 'Refund',
+      onOk: async () => {
+        try {
+          await depositCall(r.id, 'deposit-adjust', { refundPaise: Math.round(Number(amount) * 100), note });
+          message.success('Refund sent to the customer');
+          loadData();
+        } catch (e: any) { message.error(e.message || 'Could not refund'); throw e; }
+      },
+    });
+  };
+
   // ── Dish catalog handlers ──
   const loadDishes = () => { adminApi.getDishCatalog(token).then((d: any) => setDishes(Array.isArray(d) ? d : [])); };
 
@@ -774,6 +815,35 @@ export default function CooksPage() {
                     </Button>
                   </Popconfirm>
                 </Tooltip>
+              );
+            })()}
+            {(() => {
+              if (!r.depositPaise) return null;
+              const inr = (p: number) => `₹${((p || 0) / 100).toLocaleString('en-IN')}`;
+              const st = r.depositStatus;
+              const kept = r.depositKeptPaise || 0;
+              const tag = st === 'HELD' ? <Tag color="blue">Deposit held {inr(r.depositPaise)}</Tag>
+                : st === 'REFUNDED' ? <Tag color="green">Deposit refunded {inr(r.depositRefundPaise)}{kept ? ` · kept ${inr(kept)}` : ''}</Tag>
+                : st === 'KEPT' ? <Tag color="orange">Deposit kept {inr(kept)}</Tag>
+                : st === 'REFUND_REQUESTED' ? <Tag color="cyan">Deposit refund pending {inr(r.depositRefundPaise)}</Tag>
+                : st === 'REFUND_FAILED' ? null
+                : <Tag>Deposit {inr(r.depositPaise)} {st === 'VOID' ? '(not charged)' : '(unpaid)'}</Tag>;
+              return (
+                <>
+                  {tag}
+                  {(st === 'REFUND_FAILED' || st === 'REFUND_REQUESTED') && (
+                    <Tooltip title={r.depositRefundError || 'Waiting for the payment service'}>
+                      <Popconfirm title={`Retry the ${inr(r.depositRefundPaise)} deposit refund now?`} onConfirm={() => handleDepositRetry(r.id)}>
+                        <Button size="small" danger={st === 'REFUND_FAILED'}>
+                          {st === 'REFUND_FAILED' ? `Deposit refund failed · Retry` : 'Retry deposit refund'}
+                        </Button>
+                      </Popconfirm>
+                    </Tooltip>
+                  )}
+                  {kept > 0 && (!r.depositAdjustStatus || r.depositAdjustStatus === 'REFUND_FAILED') && (
+                    <Button size="small" onClick={() => handleDepositAdjust(r)}>Refund part of kept deposit</Button>
+                  )}
+                </>
               );
             })()}
             <Tooltip title="Print"><Button size="small" icon={<PrinterOutlined />} onClick={() => printEvent(r, chefMap[r.chefId])} /></Tooltip>

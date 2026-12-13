@@ -17,12 +17,12 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Event-booking refunds requested by services-service (today: a driver trip whose
+ * Event-booking refunds requested by services-service (appliance deposits, and a driver trip whose
  * final odometer bill came in under the advance paid).
  *
  *   in:  event.booking.refund.requested {bookingId, bookingRef, razorpayPaymentId,
  *        razorpayOrderId, amountPaise, reason, type}
- *   out: event.booking.refund.result    {bookingId, status PROCESSED|FAILED,
+ *   out: event.booking.refund.result    {bookingId, type, status PROCESSED|FAILED,
  *        refundId, gatewayRefundId, amountPaise, error}
  *
  * The refund is checked against Razorpay and is idempotent per booking, so a
@@ -40,12 +40,19 @@ public class EventRefundConsumer {
     @KafkaListener(topics = "event.booking.refund.requested", groupId = "payment-event-refund-group")
     public void onRefundRequested(String message) {
         String bookingId = null;
+        String typeName = null;
         try {
             JsonNode n = objectMapper.readTree(message);
             bookingId = n.path("bookingId").asText(null);
             if (bookingId == null) { log.warn("Event refund skipped: no bookingId"); return; }
-            RefundType type = "DRIVER_SETTLEMENT".equals(n.path("type").asText()) ? RefundType.DRIVER_SETTLEMENT : null;
-            if (type == null) { log.warn("Event refund skipped: unsupported type {}", n.path("type").asText()); return; }
+            typeName = n.path("type").asText("");
+            RefundType type = switch (typeName) {
+                case "DRIVER_SETTLEMENT" -> RefundType.DRIVER_SETTLEMENT;
+                case "DEPOSIT_REFUND" -> RefundType.DEPOSIT_REFUND;           // appliance rental deposit back
+                case "DEPOSIT_ADJUSTMENT" -> RefundType.DEPOSIT_ADJUSTMENT;   // admin gave back part of what the vendor kept
+                default -> null;
+            };
+            if (type == null) { log.warn("Event refund skipped: unsupported type {}", typeName); return; }
 
             RefundRecord r = refundService.refundCapturedPayment(
                     UUID.fromString(bookingId),
@@ -56,18 +63,19 @@ public class EventRefundConsumer {
                     type);
             String status = r.getStatus() == RefundStatus.COMPLETED ? "PROCESSED"
                     : r.getStatus() == RefundStatus.FAILED ? "FAILED" : "PENDING";   // an earlier attempt is still in flight
-            publish(bookingId, status,
+            publish(bookingId, typeName, status,
                     r.getId().toString(), r.getGatewayRefundId(), r.getAmountPaise(), r.getFailureReason());
         } catch (Exception e) {
             log.error("Event refund request failed: {}", e.getMessage(), e);
-            if (bookingId != null) publish(bookingId, "FAILED", null, null, 0, e.getMessage());
+            if (bookingId != null) publish(bookingId, typeName, "FAILED", null, null, 0, e.getMessage());
         }
     }
 
-    private void publish(String bookingId, String status, String refundId, String gatewayRefundId, long amount, String error) {
+    private void publish(String bookingId, String type, String status, String refundId, String gatewayRefundId, long amount, String error) {
         try {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("bookingId", bookingId);
+            if (type != null && !type.isBlank()) m.put("type", type);   // lets each services-service listener pick its own
             m.put("status", status);
             if (refundId != null) m.put("refundId", refundId);
             if (gatewayRefundId != null) m.put("gatewayRefundId", gatewayRefundId);

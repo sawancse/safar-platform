@@ -350,6 +350,8 @@ public class DriverBookingService {
     @Transactional
     public void onRefundResult(String message) {
         Map<String, Object> r = read(message);
+        Object type = r.get("type");
+        if (type != null && !"DRIVER_SETTLEMENT".equals(type)) return;   // e.g. appliance deposit refunds (DepositService)
         UUID id;
         try { id = UUID.fromString(String.valueOf(r.get("bookingId"))); } catch (Exception e) { return; }
         eventRepo.findById(id).ifPresent(b -> applyRefundResult(b, r));

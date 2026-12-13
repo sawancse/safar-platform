@@ -50,6 +50,7 @@ public class ServiceItemService {
     public ServiceItem create(UUID listingId, ServiceItemRequest req, UUID vendorUserId) {
         ServiceListing listing = mustOwn(listingId, vendorUserId);
         validate(req);
+        Long deposit = depositFor(listing, req.depositPaise());
         ServiceItem item = ServiceItem.builder()
                 .serviceListingId(listing.getId())
                 .title(req.title())
@@ -60,6 +61,7 @@ public class ServiceItemService {
                 .optionsJson(toJson(req.options()))
                 .occasionTags(req.occasionTags())
                 .leadTimeHours(req.leadTimeHours())
+                .depositPaise(deposit)
                 .displayOrder(req.displayOrder() == null ? 0 : req.displayOrder())
                 .status("ACTIVE")
                 .build();
@@ -93,6 +95,7 @@ public class ServiceItemService {
         if (req.occasionTags() != null) item.setOccasionTags(req.occasionTags());
         if (req.leadTimeHours() != null) item.setLeadTimeHours(req.leadTimeHours());
         if (req.displayOrder() != null) item.setDisplayOrder(req.displayOrder());
+        if (req.depositPaise() != null) item.setDepositPaise(depositFor(listing, req.depositPaise()));
 
         return itemRepo.save(item);
     }
@@ -136,6 +139,21 @@ public class ServiceItemService {
             throw new IllegalArgumentException("title required");
         if (req.basePricePaise() == null || req.basePricePaise() < 0)
             throw new IllegalArgumentException("basePricePaise required and non-negative");
+    }
+
+    /** Max refundable deposit per unit: ₹1,00,000. */
+    static final long MAX_DEPOSIT_PAISE = 1_00_000_00L;
+
+    /** Deposits are for appliance rentals only; 0 clears it. */
+    static Long depositFor(ServiceListing listing, Long depositPaise) {
+        if (depositPaise == null || depositPaise == 0) return null;
+        if (!(listing instanceof com.safar.services.entity.ApplianceRentalAttributes)) {
+            throw new IllegalArgumentException("A refundable deposit can only be set on appliance rental items");
+        }
+        if (depositPaise < 100 || depositPaise > MAX_DEPOSIT_PAISE) {
+            throw new IllegalArgumentException("Deposit must be between ₹1 and ₹1,00,000 per item");
+        }
+        return depositPaise;
     }
 
     private static String blankToNull(String s) {

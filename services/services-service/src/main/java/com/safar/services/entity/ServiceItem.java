@@ -53,6 +53,10 @@ public class ServiceItem {
     @Column(name = "lead_time_hours")
     private Integer leadTimeHours;
 
+    /** V40 — refundable deposit per unit (appliance rentals); null/0 = none. */
+    @Column(name = "deposit_paise")
+    private Long depositPaise;
+
     @Column(nullable = false, length = 20)
     private String status = "ACTIVE";           // ACTIVE | PAUSED
 

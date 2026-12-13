@@ -48,6 +48,8 @@ public class EventBookingService {
     private final EventBookingVendorRepository eventBookingVendorRepo;
     private final PaymentClient paymentClient;
     private final VenueCalendar venueCalendar;
+    /** Lazy: DepositService publishes through this service. */
+    private final org.springframework.beans.factory.ObjectProvider<DepositService> depositServiceProvider;
 
     /** Hours a vendor has to accept a paid storefront booking before it is released to the pool. */
     @org.springframework.beans.factory.annotation.Value("${services.direct-booking.respond-hours:12}")
@@ -449,6 +451,8 @@ public class EventBookingService {
         if (event.getStartJobOtp() == null || event.getStartJobOtp().isBlank()) {
             event.setStartJobOtp(String.format("%04d", new java.security.SecureRandom().nextInt(10000)));
         }
+        DepositService deposits = depositService();
+        if (deposits != null) deposits.onAdvancePaid(event);   // appliance deposit now held by the platform
         EventBooking saved = eventRepo.save(event);
         log.info("Event booking advance paid: {} razorpayPaymentId={}", eventId, razorpayPaymentId);
 
@@ -608,6 +612,7 @@ public class EventBookingService {
         EventBooking saved = eventRepo.save(event);
         log.info("Event booking cancelled: {} by userId={}", eventId, userId);
         releaseCalendarHold(saved);
+        refundDepositOnCancel(saved);
 
         try {
             kafka.send("event.booking.cancelled", saved.getId().toString(), buildEventJson(saved));
@@ -814,6 +819,7 @@ public class EventBookingService {
         EventBooking saved = eventRepo.save(event);
         log.info("Admin cancelled event booking: {}", eventId);
         releaseCalendarHold(saved);
+        refundDepositOnCancel(saved);
         try { kafka.send("event.booking.cancelled", saved.getId().toString(), buildEventJson(saved)); }
         catch (Exception e) { log.warn("Kafka event.booking.cancelled failed: {}", e.getMessage()); }
         return saved;
@@ -1071,6 +1077,16 @@ public class EventBookingService {
         }
     }
 
+    private DepositService depositService() {
+        return depositServiceProvider == null ? null : depositServiceProvider.getIfAvailable();
+    }
+
+    /** A cancelled appliance rental gives back a paid deposit in full (no-op for everything else). */
+    void refundDepositOnCancel(EventBooking e) {
+        DepositService deposits = depositService();
+        if (deposits != null) deposits.onCancelled(e);
+    }
+
     /** A cancelled venue booking frees its date + session (no-op for everything else). */
     void releaseCalendarHold(EventBooking e) {
         if (venueCalendar != null && e.getServiceListingId() != null) venueCalendar.release(e.getId());
@@ -1131,6 +1147,7 @@ public class EventBookingService {
         if (!items.isEmpty()) m.put("itemsSummary", items);
         m.putAll(storefrontQuoteFields(e.getMenuDescription()));
         m.putAll(driverSettlementFields(e.getMenuDescription()));
+        m.putAll(DepositService.eventFields(e));
         return m;
     }
 

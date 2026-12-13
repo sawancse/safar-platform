@@ -38,7 +38,8 @@ public class EventBookingConsumer {
             topics = {"event.booking.created", "event.booking.quoted",
                       "event.booking.confirmed", "event.booking.advance.paid",
                       "event.booking.completed", "event.booking.cancelled",
-                      "event.booking.settled", "event.booking.refunded"},
+                      "event.booking.settled", "event.booking.refunded",
+                      "event.booking.deposit.kept"},
             groupId = "notification-event-group"
     )
     public void onEventBookingEvent(String message,
@@ -132,6 +133,10 @@ public class EventBookingConsumer {
             // Driver trips: partner closed the trip with the odometer / the automatic refund went through
             if (topic.equals("event.booking.settled")) {
                 handleDriverTripSettled(bookingId, customerId, bookingRef, node, ctx);
+                return;
+            }
+            if (topic.equals("event.booking.deposit.kept")) {
+                handleDepositKept(bookingId, customerId, vendorName, bookingRef, node);
                 return;
             }
             if (topic.equals("event.booking.refunded")) {
@@ -380,6 +385,22 @@ public class EventBookingConsumer {
         }
         smsService.sendRefundProcessed(customerPhoneOrAccount(customerId, ctx), bookingRef, amount);
         log.info("Refund notifications sent: {} amount={}", bookingRef, amount);
+    }
+
+    /** Appliance rental: the vendor kept part (or all) of the refundable deposit for damage / missing items. */
+    private void handleDepositKept(String bookingId, String customerId, String vendorName, String bookingRef, JsonNode node) {
+        long deposit = node.path("depositPaise").asLong(0);
+        long kept = node.path("depositKeptPaise").asLong(0);
+        if (customerId == null || kept <= 0) return;
+        String reason = node.path("depositKeptReason").asText("");
+        long back = Math.max(0, deposit - kept);
+        String body = vendorName + " kept " + formatINR(kept) + " of your " + formatINR(deposit) + " deposit for "
+                + bookingRef + (reason.isBlank() ? "." : ": \"" + reason + "\".")
+                + (back > 0 ? " The other " + formatINR(back) + " is being refunded to your original payment method." : "")
+                + " If you disagree, reply from your booking page or contact BhramanKaro support.";
+        inAppNotificationService.create(UUID.fromString(customerId), "Deposit: " + formatINR(kept) + " kept by the vendor",
+                body, "EVENT_BOOKING_DEPOSIT_KEPT", bookingId, "EVENT_BOOKING");
+        log.info("Deposit-kept notice sent: {} kept={} of {}", bookingRef, kept, deposit);
     }
 
     private String customerPhoneOrAccount(String customerId, EmailContext ctx) {

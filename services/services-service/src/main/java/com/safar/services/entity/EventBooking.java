@@ -198,6 +198,53 @@ public class EventBooking {
     @Column(name = "balance_razorpay_payment_id", length = 64)
     private String balanceRazorpayPaymentId;
 
+    // ── V40 refundable deposit (appliance rentals) — see DepositService ──
+    /** Deposit charged with the advance (included in advanceAmountPaise, not in totalAmountPaise). */
+    @Column(name = "deposit_paise")
+    private Long depositPaise;
+
+    /** UNPAID | HELD | REFUND_REQUESTED | REFUNDED | REFUND_FAILED | KEPT | VOID */
+    @Column(name = "deposit_status", length = 20)
+    private String depositStatus;
+
+    @Column(name = "deposit_kept_paise")
+    private Long depositKeptPaise;
+
+    @Column(name = "deposit_kept_reason", length = 500)
+    private String depositKeptReason;
+
+    @Column(name = "deposit_photo_url", columnDefinition = "TEXT")
+    private String depositPhotoUrl;
+
+    @Column(name = "deposit_returned_at")
+    private OffsetDateTime depositReturnedAt;
+
+    @Column(name = "deposit_refund_paise")
+    private Long depositRefundPaise;
+
+    @Column(name = "deposit_refund_requested_at")
+    private OffsetDateTime depositRefundRequestedAt;
+
+    @Column(name = "deposit_refund_attempts")
+    private Integer depositRefundAttempts;
+
+    @Column(name = "deposit_refunded_at")
+    private OffsetDateTime depositRefundedAt;
+
+    @Column(name = "deposit_refund_error", length = 500)
+    private String depositRefundError;
+
+    /** Admin gave back part of what the vendor kept (a second refund). */
+    @Column(name = "deposit_adjust_paise")
+    private Long depositAdjustPaise;
+
+    @Column(name = "deposit_adjust_note", length = 500)
+    private String depositAdjustNote;
+
+    /** REQUESTED | REFUNDED | REFUND_FAILED */
+    @Column(name = "deposit_adjust_status", length = 20)
+    private String depositAdjustStatus;
+
     // ── Live tracking (V29) — pushed by vendor's browser geolocation ──
     @Column(name = "chef_lat")
     private Double chefLat;

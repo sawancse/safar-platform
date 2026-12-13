@@ -22,7 +22,8 @@ public record ServiceItemResponse(
         String status,
         Integer displayOrder,
         OffsetDateTime createdAt,
-        OffsetDateTime updatedAt
+        OffsetDateTime updatedAt,
+        Long depositPaise
 ) {
     @SuppressWarnings("unchecked")
     public static ServiceItemResponse from(ServiceItem i, ObjectMapper mapper) {
@@ -36,7 +37,8 @@ public record ServiceItemResponse(
                 i.getPhotos(), i.getDescriptionMd(), i.getBasePricePaise(),
                 opts, i.getOccasionTags(), i.getLeadTimeHours(),
                 i.getStatus(), i.getDisplayOrder(),
-                i.getCreatedAt(), i.getUpdatedAt()
+                i.getCreatedAt(), i.getUpdatedAt(),
+                i.getDepositPaise()
         );
     }
 }

@@ -76,6 +76,9 @@ public interface EventBookingRepository extends JpaRepository<EventBooking, UUID
         """, nativeQuery = true)
     List<EventBooking> findDriverTripsWithOpenRefund();
 
+    /** V40 — bookings whose refundable deposit still needs attention. */
+    List<EventBooking> findByDepositStatusIn(java.util.Collection<String> statuses);
+
     /** Payment reconciler: CONFIRMED awaiting the advance, or advance paid with a balance still due. */
     @Query("""
         SELECT e FROM EventBooking e

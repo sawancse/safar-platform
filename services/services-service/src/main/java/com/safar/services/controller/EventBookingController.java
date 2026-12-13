@@ -34,6 +34,7 @@ public class EventBookingController {
 
     private final EventBookingService eventBookingService;
     private final com.safar.services.service.DriverBookingService driverBookingService;
+    private final com.safar.services.service.DepositService depositService;
     private final EventBookingStaffService eventBookingStaffService;
     private final EventBookingVendorService eventBookingVendorService;
     private final ChefProfileRepository chefProfileRepo;
@@ -106,6 +107,24 @@ public class EventBookingController {
     public ResponseEntity<EventBooking> adminRetryDriverRefund(@PathVariable UUID id, Authentication auth) {
         requireAdmin(auth);
         return ResponseEntity.ok(driverBookingService.retryRefund(id));
+    }
+
+    public record DepositAdjustRequest(Long refundPaise, String note) {}
+
+    /** Admin: give back part of the deposit the vendor kept (e.g. after a customer dispute). */
+    @PostMapping("/admin/{id}/deposit-adjust")
+    public ResponseEntity<EventBooking> adminDepositAdjust(@PathVariable UUID id, @RequestBody DepositAdjustRequest req,
+                                                           Authentication auth) {
+        requireAdmin(auth);
+        if (req == null || req.refundPaise() == null) throw new IllegalArgumentException("refundPaise is required");
+        return ResponseEntity.ok(depositService.adminAdjust(id, req.refundPaise(), req.note()));
+    }
+
+    /** Admin: resend a failed deposit refund. */
+    @PostMapping("/admin/{id}/deposit-retry")
+    public ResponseEntity<EventBooking> adminDepositRetry(@PathVariable UUID id, Authentication auth) {
+        requireAdmin(auth);
+        return ResponseEntity.ok(depositService.adminRetry(id));
     }
 
     @PostMapping("/admin/{id}/cancel")
@@ -337,6 +356,20 @@ public class EventBookingController {
     public ResponseEntity<EventBookingVendor> claimEvent(Authentication auth, @PathVariable UUID id) {
         UUID vendorUserId = UUID.fromString(auth.getName());
         return ResponseEntity.ok(eventBookingService.claimBooking(vendorUserId, id));
+    }
+
+    public record DepositReturnRequest(Long keepPaise, String reason, String photoUrl) {}
+
+    /**
+     * Appliance rentals: the vendor confirms the items came back, optionally keeping part of the
+     * refundable deposit for damage (reason required). The rest is refunded to the customer.
+     */
+    @PostMapping("/{id}/vendor-deposit-return")
+    public ResponseEntity<EventBooking> vendorDepositReturn(Authentication auth, @PathVariable UUID id,
+                                                            @RequestBody(required = false) DepositReturnRequest req) {
+        UUID vendorUserId = UUID.fromString(auth.getName());
+        return ResponseEntity.ok(depositService.vendorReturn(vendorUserId, id,
+                req == null ? null : req.keepPaise(), req == null ? null : req.reason(), req == null ? null : req.photoUrl()));
     }
 
     /** V29 — Self-service vendor marks the booking complete (after job is done). */
