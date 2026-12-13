@@ -38,7 +38,10 @@ type VendorRow = {
   active: boolean;
   notes?: string;
   createdAt?: string;
+  serviceListingId?: string;   // set for self-onboarded vendors (V28 bridge)
 };
+
+type FaceVideoDoc = { documentUrl: string; documentNumber?: string; verificationStatus?: string; uploadedAt?: string };
 
 const SERVICE_TYPES: { key: string; label: string; icon: string }[] = [
   { key: 'CAKE_DESIGNER',    label: 'Cake Designers', icon: '🎂' },
@@ -82,6 +85,8 @@ export default function PartnerVendorsPage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerVendor, setDrawerVendor] = useState<VendorRow | null>(null);
   const [kycNotes, setKycNotes] = useState('');
+  // Vendor face video KYC (one per vendor). undefined = loading, null = none
+  const [faceVideo, setFaceVideo] = useState<FaceVideoDoc | null | undefined>(undefined);
 
   const load = () => {
     setLoading(true);
@@ -135,6 +140,12 @@ export default function PartnerVendorsPage() {
     setDrawerVendor(row);
     setKycNotes(row.kycNotes || '');
     setDrawerOpen(true);
+    // Face video lives on the vendor's service listing KYC docs (vendor-level, shared by all listings)
+    if (!row.serviceListingId) { setFaceVideo(null); return; }
+    setFaceVideo(undefined);
+    adminApi.listServiceListingKyc(row.serviceListingId, token)
+      .then((docs: any[]) => setFaceVideo((docs || []).find(d => d.documentType === 'FACE_VIDEO') ?? null))
+      .catch(() => setFaceVideo(null));
   };
 
   const onSave = async () => {
@@ -461,6 +472,45 @@ export default function PartnerVendorsPage() {
             <div>
               <Title level={5}>KYC</Title>
               <Tag color={KYC_COLORS[drawerVendor.kycStatus || 'PENDING']}>{drawerVendor.kycStatus || 'PENDING'}</Tag>
+
+              <div style={{ marginTop: 12, border: '1px solid #f0f0f0', borderRadius: 8, padding: 12 }}>
+                <Text strong>🎥 Face video</Text>
+                {faceVideo === undefined ? (
+                  <div><Text type="secondary">Loading…</Text></div>
+                ) : faceVideo === null ? (
+                  <div>
+                    <Text type="secondary">
+                      {drawerVendor.serviceListingId
+                        ? 'Vendor has not recorded a face video yet.'
+                        : 'No face video — this vendor was added by admin and has no self-service account.'}
+                    </Text>
+                  </div>
+                ) : (
+                  <div style={{ marginTop: 8 }}>
+                    <video src={faceVideo.documentUrl} controls playsInline
+                      style={{ width: '100%', maxHeight: 280, borderRadius: 6, background: '#000' }} />
+                    <div style={{ marginTop: 6 }}>
+                      <Text style={{ fontSize: 12 }}>
+                        Vendor must say code{' '}
+                        <Tag color="blue" style={{ fontFamily: 'monospace' }}>{faceVideo.documentNumber || '—'}</Tag>
+                        and turn their head; face must match the ID photo.
+                      </Text>
+                    </div>
+                    {faceVideo.verificationStatus && (
+                      <Tag style={{ marginTop: 6 }}
+                        color={faceVideo.verificationStatus === 'VERIFIED' ? 'green' : faceVideo.verificationStatus === 'REJECTED' ? 'red' : 'orange'}>
+                        Video {faceVideo.verificationStatus}
+                      </Tag>
+                    )}
+                    {faceVideo.uploadedAt && (
+                      <Text type="secondary" style={{ fontSize: 11, marginLeft: 6 }}>
+                        Recorded {new Date(faceVideo.uploadedAt).toLocaleString('en-IN')}
+                      </Text>
+                    )}
+                  </div>
+                )}
+              </div>
+
               <Input.TextArea
                 rows={2}
                 value={kycNotes}
