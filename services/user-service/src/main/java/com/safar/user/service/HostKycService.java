@@ -149,8 +149,11 @@ public class HostKycService {
         if (kyc.getPanUrl() == null) {
             throw new IllegalStateException("PAN card image is required");
         }
-        if (kyc.getSelfieUrl() == null && kyc.getFaceVideoUrl() == null) {
-            throw new IllegalStateException("A selfie with your ID or a face video is required for identity verification");
+        boolean faceVideoOk = kyc.getFaceVideoUrl() != null && !"REJECTED".equals(kyc.getFaceVideoStatus());
+        if (kyc.getSelfieUrl() == null && !faceVideoOk) {
+            throw new IllegalStateException(kyc.getFaceVideoUrl() != null
+                    ? "Your face video was not accepted. Record a new one or upload a selfie with your ID"
+                    : "A selfie with your ID or a face video is required for identity verification");
         }
         if (kyc.getBankAccountNumber() == null || kyc.getBankIfsc() == null) {
             throw new IllegalStateException("Bank details are required before submitting KYC");
