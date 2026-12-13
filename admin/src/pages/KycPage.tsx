@@ -85,7 +85,8 @@ export default function KycPage() {
   const fetchKycs = async (status?: string) => {
     setLoading(true);
     try {
-      const { data } = await adminApi.getAllKycs(token, status === 'ALL' ? undefined : status);
+      // FACE_VIDEO is a client-side filter over all records
+      const { data } = await adminApi.getAllKycs(token, status === 'ALL' || status === 'FACE_VIDEO' ? undefined : status);
       setKycs(Array.isArray(data) ? data : []);
     } catch {
       setKycs([]);
@@ -168,6 +169,9 @@ export default function KycPage() {
           <span>{record.aadhaarVerified ? '\u2713' : '\u25CB'} Aadhaar {record.aadhaarNumber}</span>
           <span>{record.panVerified ? '\u2713' : '\u25CB'} PAN {record.panNumber}</span>
           <span>{record.bankVerified ? '\u2713' : '\u25CB'} Bank {record.bankAccountNumber}</span>
+          {record.faceVideoUrl
+            ? <Tag color="blue" style={{ marginTop: 4 }}>\uD83C\uDFA5 Face video</Tag>
+            : record.selfieUrl ? <Tag style={{ marginTop: 4 }}>Selfie</Tag> : null}
         </Space>
       ),
     },
@@ -278,12 +282,13 @@ export default function KycPage() {
           { key: 'SUBMITTED', label: <Badge count={pendingCount} offset={[10, 0]}>Pending Review</Badge> },
           { key: 'VERIFIED', label: 'Verified' },
           { key: 'REJECTED', label: 'Rejected' },
+          { key: 'FACE_VIDEO', label: '🎥 Face video' },
           { key: 'ALL', label: 'All' },
         ]}
       />
 
       <Table
-        dataSource={kycs}
+        dataSource={activeTab === 'FACE_VIDEO' ? kycs.filter(k => k.faceVideoUrl) : kycs}
         columns={columns}
         rowKey="id"
         loading={loading}
@@ -341,6 +346,27 @@ export default function KycPage() {
               </Card>
             )}
 
+            {/* Face video KYC — its own card so it is the first thing the reviewer sees */}
+            <Card size="small" title="🎥 Face video verification" style={{ marginBottom: 16 }}>
+              {selectedKyc.faceVideoUrl ? (
+                <>
+                  <video src={selectedKyc.faceVideoUrl} controls playsInline
+                    style={{ width: '100%', maxHeight: 320, borderRadius: 8, background: '#000' }} />
+                  <div style={{ marginTop: 8 }}>
+                    Host must say code{' '}
+                    <Tag color="blue" style={{ fontFamily: 'monospace', fontSize: 14 }}>{selectedKyc.faceVideoCode || '—'}</Tag>
+                  </div>
+                  <div style={{ fontSize: 11, color: '#6b7280', marginTop: 4 }}>
+                    Check: same face as the Aadhaar/PAN photo, code spoken correctly, head turns left and right.
+                  </div>
+                </>
+              ) : (
+                <Text type="secondary">
+                  No face video recorded{selectedKyc.selfieUrl ? ', so the host uploaded a selfie with ID instead (see documents below).' : '.'}
+                </Text>
+              )}
+            </Card>
+
             <Descriptions title="Contact" bordered size="small" column={2} style={{ marginBottom: 16 }}>
               <Descriptions.Item label="Account Name">{selectedKyc.hostName || '—'}</Descriptions.Item>
               <Descriptions.Item label="Phone">{selectedKyc.hostPhone || '—'}</Descriptions.Item>
@@ -359,7 +385,7 @@ export default function KycPage() {
             </Descriptions>
 
             {/* Document Images */}
-            {(selectedKyc.aadhaarFrontUrl || selectedKyc.aadhaarBackUrl || selectedKyc.panUrl || selectedKyc.selfieUrl || selectedKyc.faceVideoUrl) ? (
+            {(selectedKyc.aadhaarFrontUrl || selectedKyc.aadhaarBackUrl || selectedKyc.panUrl || selectedKyc.selfieUrl) ? (
               <Card size="small" title="Uploaded Documents" style={{ marginBottom: 16 }}>
                 <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
                   {[
@@ -375,18 +401,6 @@ export default function KycPage() {
                     </div>
                   ))}
                 </div>
-                {selectedKyc.faceVideoUrl && (
-                  <div style={{ marginTop: 12 }}>
-                    <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
-                      Face video {selectedKyc.faceVideoCode && <>— host must say code <Tag color="blue" style={{ fontFamily: 'monospace' }}>{selectedKyc.faceVideoCode}</Tag></>}
-                    </div>
-                    <video src={selectedKyc.faceVideoUrl} controls playsInline
-                      style={{ width: '100%', maxHeight: 280, borderRadius: 8, background: '#000' }} />
-                    <div style={{ fontSize: 11, color: '#6b7280', marginTop: 4 }}>
-                      Check: same face as the Aadhaar/PAN photo, code spoken correctly, head turns left and right.
-                    </div>
-                  </div>
-                )}
               </Card>
             ) : (
               <Card size="small" style={{ marginBottom: 16, background: '#fff7e6', borderColor: '#ffd591' }}>
