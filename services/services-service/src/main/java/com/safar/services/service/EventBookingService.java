@@ -47,6 +47,7 @@ public class EventBookingService {
     private final ServiceListingRepository serviceListingRepo;
     private final EventBookingVendorRepository eventBookingVendorRepo;
     private final PaymentClient paymentClient;
+    private final VenueCalendar venueCalendar;
 
     /** Hours a vendor has to accept a paid storefront booking before it is released to the pool. */
     @org.springframework.beans.factory.annotation.Value("${services.direct-booking.respond-hours:12}")
@@ -197,6 +198,10 @@ public class EventBookingService {
         // Driver hire is the exception: its price is recomputed server-side from
         // the trip fields and the browser's breakdown is replaced.
         String menuDescription = req.menuDescription();
+        if (VenueBookingService.MENU_TYPE.equals(menuType(menuDescription))) {
+            // Venues are priced from the venue's own rate card and hold its calendar.
+            throw new IllegalArgumentException("Book venues from the venue's page");
+        }
         BespokeBreakdown bespoke;
         if ("DRIVER_HIRE".equals(menuType(menuDescription))) {
             DriverHirePricing.Priced priced = DriverHirePricing.price(menuDescription, req.eventTime());
@@ -602,6 +607,7 @@ public class EventBookingService {
         event.setCancelledAt(OffsetDateTime.now());
         EventBooking saved = eventRepo.save(event);
         log.info("Event booking cancelled: {} by userId={}", eventId, userId);
+        releaseCalendarHold(saved);
 
         try {
             kafka.send("event.booking.cancelled", saved.getId().toString(), buildEventJson(saved));
@@ -807,6 +813,7 @@ public class EventBookingService {
         event.setCancelledAt(OffsetDateTime.now());
         EventBooking saved = eventRepo.save(event);
         log.info("Admin cancelled event booking: {}", eventId);
+        releaseCalendarHold(saved);
         try { kafka.send("event.booking.cancelled", saved.getId().toString(), buildEventJson(saved)); }
         catch (Exception e) { log.warn("Kafka event.booking.cancelled failed: {}", e.getMessage()); }
         return saved;
@@ -1064,6 +1071,11 @@ public class EventBookingService {
         }
     }
 
+    /** A cancelled venue booking frees its date + session (no-op for everything else). */
+    void releaseCalendarHold(EventBooking e) {
+        if (venueCalendar != null && e.getServiceListingId() != null) venueCalendar.release(e.getId());
+    }
+
     /** Inverse of ServiceListingService.mapToVendorType — listing type → menuDescription.type. */
     static String mapListingTypeToMenuType(String serviceListingType) {
         if (serviceListingType == null) return null;
@@ -1075,6 +1087,7 @@ public class EventBookingService {
             case "STAFF_HIRE"    -> "STAFF_HIRE";
             case "APPLIANCE_RENTAL" -> "APPLIANCE_RENTAL";
             case "DRIVER_HIRE"   -> "DRIVER_HIRE";
+            case "VENUE"         -> "VENUE";
             default              -> null;
         };
     }

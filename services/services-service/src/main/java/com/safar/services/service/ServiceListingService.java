@@ -114,7 +114,8 @@ public class ServiceListingService {
     private static final Set<String> MATERIAL_FIELDS = Set.of(
             "businessName", "vendorSlug",
             "pricingPattern", "pricingFormula",
-            "homeCity", "homeAddress", "homePincode"
+            "homeCity", "homeAddress", "homePincode",
+            "address", "venueType"                  // VENUE: where the venue is and what it is
     );
 
     @Transactional
@@ -167,6 +168,31 @@ public class ServiceListingService {
         d.setRateCard(DriverRateCard.toMap(DriverRateCard.parse(body)));
         ServiceListing saved = repo.save(d);
         log.info("Driver rate card updated on listing {} by vendor {}", listingId, vendorUserId);
+        return saved;
+    }
+
+    /**
+     * Venue sets its rate card: sessions, rental per session, guest limits, per-plate menu
+     * packages and spaces. Validated by VenueRateCard and replaced whole; the cheapest veg /
+     * non-veg plate and the capacity are copied to columns for browse filters. Like driver
+     * rates, prices apply live: every request is reviewed by the venue before the customer pays.
+     */
+    @Transactional
+    public ServiceListing updateVenuePricing(UUID listingId, Map<String, Object> body, UUID vendorUserId) {
+        ServiceListing existing = mustOwn(listingId, vendorUserId);
+        if (!(existing instanceof VenueAttributes v)) {
+            throw new IllegalArgumentException("Venue pricing is only for venues");
+        }
+        if (existing.getStatus() == ServiceListingStatus.SUSPENDED) {
+            throw new IllegalStateException("Cannot edit a SUSPENDED listing — contact support");
+        }
+        VenueRateCard.Card card = VenueRateCard.parse(body);
+        v.setPricing(VenueRateCard.toMap(card));
+        v.setVegPlatePaise(card.cheapest("VEG"));
+        v.setNonvegPlatePaise(card.cheapest("NON_VEG"));
+        v.setMaxGuests(card.maxGuests());
+        ServiceListing saved = repo.save(v);
+        log.info("Venue pricing updated on listing {} by vendor {}", listingId, vendorUserId);
         return saved;
     }
 
@@ -270,6 +296,7 @@ public class ServiceListingService {
             case STAFF_HIRE -> StaffAttributes.class;
             case APPLIANCE_RENTAL -> ApplianceRentalAttributes.class;
             case DRIVER_HIRE -> DriverAttributes.class;
+            case VENUE -> VenueAttributes.class;
             // V2 types fall back to parent until child tables are added
             default -> throw new IllegalArgumentException(
                     "service_type " + type + " not yet supported in MVP");
@@ -517,6 +544,7 @@ public class ServiceListingService {
             case "STAFF_HIRE"    -> VendorServiceType.STAFF_HIRE;
             case "APPLIANCE_RENTAL" -> VendorServiceType.APPLIANCE_RENTAL;
             case "DRIVER_HIRE"   -> VendorServiceType.DRIVER_HIRE;
+            case "VENUE"         -> VendorServiceType.VENUE;
             default             -> null;
         };
     }

@@ -4,6 +4,7 @@ import com.safar.services.dto.AvailabilityResponse;
 import com.safar.services.dto.SetAvailabilityRequest;
 import com.safar.services.entity.ServiceListing;
 import com.safar.services.entity.ServiceListingAvailability;
+import com.safar.services.entity.VenueAttributes;
 import com.safar.services.repository.ServiceListingAvailabilityRepository;
 import com.safar.services.repository.ServiceListingRepository;
 import lombok.RequiredArgsConstructor;
@@ -54,13 +55,22 @@ public class ServiceAvailabilityService {
             throw new IllegalArgumentException("status must be AVAILABLE, BLACKOUT or HIGH_DEMAND");
         }
 
+        String session = req.session() == null || req.session().isBlank() ? null : req.session().trim().toUpperCase();
+        if (session != null) {
+            if (!(listing instanceof VenueAttributes)) throw new IllegalArgumentException("Only venues block dates by session");
+            if (!VenueRateCard.SESSIONS.contains(session)) throw new IllegalArgumentException("session must be LUNCH, DINNER or FULL_DAY");
+        }
+
         List<AvailabilityResponse> out = new ArrayList<>();
         for (LocalDate d : req.dates()) {
             ServiceListingAvailability row = availabilityRepo
-                    .findByServiceListingIdAndDate(listingId, d)
+                    .findByServiceListingIdAndDate(listingId, d).stream()
+                    .filter(a -> java.util.Objects.equals(a.getSession(), session))
+                    .findFirst()
                     .orElseGet(() -> ServiceListingAvailability.builder()
                             .serviceListingId(listingId)
                             .date(d)
+                            .session(session)
                             .build());
             // A confirmed booking holds the date — never let a manual edit clobber it.
             if ("BOOKED".equalsIgnoreCase(row.getStatus())) {

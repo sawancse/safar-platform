@@ -41,6 +41,7 @@ public record ServiceListingResponse(
         String cancellationPolicy,
         String bookingMode,
         java.util.Map<String, Object> driverRates,   // DRIVER_HIRE only: the partner's rate card
+        java.util.Map<String, Object> venue,         // VENUE only: venue details + rate card (see venueOf)
         BigDecimal avgRating,
         Integer ratingCount,
         Integer completedBookingsCount,
@@ -84,6 +85,7 @@ public record ServiceListingResponse(
                 l.getCancellationPolicy(),
                 l.getBookingMode() == null ? "PAY_ADVANCE" : l.getBookingMode(),
                 l instanceof com.safar.services.entity.DriverAttributes d ? d.getRateCard() : null,
+                l instanceof com.safar.services.entity.VenueAttributes v ? venueOf(v) : null,
                 l.getAvgRating(),
                 l.getRatingCount(),
                 l.getCompletedBookingsCount(),
@@ -98,5 +100,26 @@ public record ServiceListingResponse(
                 l.getCreatedAt(),
                 l.getUpdatedAt()
         );
+    }
+
+    static java.util.Map<String, Object> venueOf(com.safar.services.entity.VenueAttributes v) {
+        java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("venueType", v.getVenueType());
+        m.put("locality", v.getLocality());
+        m.put("address", v.getAddress());
+        m.put("roomsCount", v.getRoomsCount());
+        m.put("parkingCapacity", v.getParkingCapacity());
+        m.put("outsideCateringAllowed", v.getOutsideCateringAllowed());
+        m.put("outsideDecorAllowed", v.getOutsideDecorAllowed());
+        m.put("alcoholAllowed", v.getAlcoholAllowed());
+        m.put("djAllowed", v.getDjAllowed());
+        m.put("lateNightAllowed", v.getLateNightAllowed());
+        m.put("amenities", v.getAmenities());
+        m.put("photos", v.getPhotos());
+        m.put("pricing", v.getPricing());
+        m.put("vegPlatePaise", v.getVegPlatePaise());
+        m.put("nonvegPlatePaise", v.getNonvegPlatePaise());
+        m.put("maxGuests", v.getMaxGuests());
+        return m;
     }
 }

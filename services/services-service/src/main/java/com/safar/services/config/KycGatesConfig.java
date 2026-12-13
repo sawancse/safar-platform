@@ -70,6 +70,11 @@ public class KycGatesConfig {
                 KycDocumentType.DRIVING_LICENSE, KycDocumentType.POLICE_VERIFICATION));
         OPTIONAL.put(ServiceListingType.DRIVER_HIRE, Set.of(KycDocumentType.GST));
 
+        // VENUE — owner / manager ID; GST and FSSAI (in-house catering) optional
+        REQUIRED.put(ServiceListingType.VENUE, Set.of(
+                KycDocumentType.AADHAAR, KycDocumentType.PAN));
+        OPTIONAL.put(ServiceListingType.VENUE, Set.of(KycDocumentType.GST, KycDocumentType.FSSAI));
+
         // V2 types — minimal gates until each launches
         for (ServiceListingType v2 : new ServiceListingType[]{
                 ServiceListingType.PHOTOGRAPHER, ServiceListingType.DJ,

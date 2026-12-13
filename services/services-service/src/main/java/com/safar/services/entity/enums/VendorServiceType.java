@@ -7,5 +7,6 @@ public enum VendorServiceType {
     LIVE_MUSIC,
     APPLIANCE_RENTAL,
     STAFF_HIRE,
-    DRIVER_HIRE
+    DRIVER_HIRE,
+    VENUE
 }

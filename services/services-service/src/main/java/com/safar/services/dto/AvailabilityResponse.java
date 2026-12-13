@@ -10,6 +10,7 @@ public record AvailabilityResponse(
         LocalDate date,
         String startTime,
         String endTime,
+        String session,
         String status,
         UUID bookingId,
         String notes
@@ -20,6 +21,7 @@ public record AvailabilityResponse(
                 a.getDate(),
                 a.getStartTime() != null ? a.getStartTime().toString() : null,
                 a.getEndTime() != null ? a.getEndTime().toString() : null,
+                a.getSession(),
                 a.getStatus(),
                 a.getBookingId(),
                 a.getNotes());

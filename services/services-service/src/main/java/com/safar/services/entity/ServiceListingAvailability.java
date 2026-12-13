@@ -37,6 +37,10 @@ public class ServiceListingAvailability {
     @Column(name = "end_time")
     private LocalTime endTime;          // null for DAY_GRAIN
 
+    /** Venues only: LUNCH, DINNER or FULL_DAY. NULL = the whole day (every other listing type). */
+    @Column(length = 20)
+    private String session;
+
     @Column(nullable = false, length = 20)
     private String status;              // AVAILABLE, BOOKED, BLACKOUT, HIGH_DEMAND
 

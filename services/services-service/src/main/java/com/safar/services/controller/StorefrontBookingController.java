@@ -29,6 +29,7 @@ public class StorefrontBookingController {
 
     private final StorefrontBookingService storefrontBookingService;
     private final com.safar.services.service.DriverBookingService driverBookingService;
+    private final com.safar.services.service.VenueBookingService venueBookingService;
 
     private static UUID userId(Authentication auth) {
         return UUID.fromString(auth.getName());
@@ -70,6 +71,13 @@ public class StorefrontBookingController {
     public ResponseEntity<EventBooking> driverBook(Authentication auth, @PathVariable UUID id,
                                                    @RequestBody com.safar.services.dto.DriverBookingRequest req) {
         return ResponseEntity.status(HttpStatus.CREATED).body(driverBookingService.book(userId(auth), id, req));
+    }
+
+    /** Customer asks a venue for a date + session, priced per plate from the venue's rate card. */
+    @PostMapping("/services/listings/{id}/venue-book")
+    public ResponseEntity<EventBooking> venueBook(Authentication auth, @PathVariable UUID id,
+                                                  @RequestBody com.safar.services.dto.VenueBookingRequest req) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(venueBookingService.book(userId(auth), id, req));
     }
 
     /** Driver partner enters odometer readings (+ tolls / parking paid) → final bill. */

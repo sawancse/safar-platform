@@ -114,4 +114,17 @@ public interface EventBookingRepository extends JpaRepository<EventBooking, UUID
         ORDER BY eb.created_at DESC
         """, nativeQuery = true)
     List<EventBooking> findReviewsForListing(@Param("listingId") UUID listingId);
+
+    /** Venue requests the venue accepted (date held) whose advance is still unpaid after the hold window. */
+    // CASE guards the jsonb cast: only rows that look like our own venue JSON get parsed.
+    @Query(value = """
+        SELECT * FROM chefs.event_bookings eb
+        WHERE eb.status = 'CONFIRMED'
+          AND eb.advance_razorpay_payment_id IS NULL
+          AND eb.service_listing_id IS NOT NULL
+          AND eb.confirmed_at < :before
+          AND (CASE WHEN eb.menu_description LIKE '%"VENUE"%'
+                    THEN eb.menu_description::jsonb ->> 'type' END) = 'VENUE'
+        """, nativeQuery = true)
+    List<EventBooking> findUnpaidVenueHolds(@Param("before") java.time.OffsetDateTime before);
 }

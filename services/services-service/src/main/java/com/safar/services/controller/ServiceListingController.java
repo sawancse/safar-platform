@@ -30,6 +30,7 @@ public class ServiceListingController {
     private final ServiceListingService listingService;
     private final KycDocumentService kycService;
     private final com.safar.services.service.ServiceAvailabilityService availabilityService;
+    private final com.safar.services.service.VenueBookingService venueBookingService;
 
     private UUID userId(Authentication auth) {
         return UUID.fromString(auth.getName());
@@ -174,6 +175,26 @@ public class ServiceListingController {
                                                                  Authentication auth) {
         return ResponseEntity.ok(ServiceListingResponse.from(
                 listingService.updateDriverRates(id, body, userId(auth))));
+    }
+
+    /** Venue rate card — sessions, rental, guest limits, menu packages, spaces; replaced whole. */
+    @PutMapping("/{id}/venue-pricing")
+    public ResponseEntity<ServiceListingResponse> setVenuePricing(@PathVariable UUID id,
+                                                                  @RequestBody java.util.Map<String, Object> body,
+                                                                  Authentication auth) {
+        return ResponseEntity.ok(ServiceListingResponse.from(
+                listingService.updateVenuePricing(id, body, userId(auth))));
+    }
+
+    /** Public: per-session status (BOOKED / BLACKOUT / HIGH_DEMAND) on dates that aren't fully open. */
+    @GetMapping("/{id}/venue-calendar")
+    public ResponseEntity<List<java.util.Map<String, Object>>> venueCalendar(
+            @PathVariable UUID id,
+            @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE)
+            java.time.LocalDate from,
+            @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE)
+            java.time.LocalDate to) {
+        return ResponseEntity.ok(venueBookingService.calendar(id, from, to));
     }
 
     @PutMapping("/{id}/availability")

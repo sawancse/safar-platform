@@ -99,6 +99,7 @@ public class SecurityConfig {
                         // Availability calendar: public read, vendor write (PUT rule first)
                         .requestMatchers(HttpMethod.PUT, "/api/v1/services/listings/*/availability").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/listings/*/availability").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/listings/*/venue-calendar").permitAll()
                         // Services-leg listings: public storefront browse
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/listings", "/api/v1/services/listings/by-slug/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/listings/*").permitAll()

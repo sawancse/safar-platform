@@ -72,6 +72,7 @@ public class StorefrontBookingService {
     private final EventBookingVendorRepository assignmentRepo;
     private final CommissionRateService commissionRateService;
     private final EventBookingService eventBookingService;
+    private final VenueCalendar venueCalendar;
 
     // ── Customer: book ──────────────────────────────────────
 
@@ -84,6 +85,9 @@ public class StorefrontBookingService {
         }
         if (listing.getVendorUserId().equals(customerId)) {
             throw new IllegalArgumentException("You can't book your own listing");
+        }
+        if (listing instanceof com.safar.services.entity.VenueAttributes) {
+            throw new IllegalArgumentException("Book this venue from its page — pick a date, session and menu");
         }
         if (req.items() == null || req.items().isEmpty()) {
             throw new IllegalArgumentException("Add at least one item to book");
@@ -274,6 +278,11 @@ public class StorefrontBookingService {
         booking.setPlatformFeePaise(s.platformFeePaise());
         booking.setChefEarningsPaise(s.vendorPayoutPaise());
         booking.setMenuDescription(withQuote(booking.getMenuDescription(), listed, total, cleanNote));
+        // Venues: hold the date + session now, so nobody else takes it while the customer pays.
+        String venueSession = VenueBookingService.sessionOf(booking.getMenuDescription());
+        if (venueSession != null && booking.getServiceListingId() != null) {
+            venueCalendar.hold(booking.getServiceListingId(), booking.getEventDate(), venueSession, booking.getId());
+        }
         booking.setStatus(EventBookingStatus.CONFIRMED);
         booking.setQuotedAt(OffsetDateTime.now());
         booking.setConfirmedAt(OffsetDateTime.now());

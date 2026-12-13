@@ -658,6 +658,7 @@ public class EmailContext {
             case "LIVE_MUSIC"       -> "music";
             case "STAFF_HIRE"       -> "staffing";
             case "DRIVER_HIRE"      -> "driver";
+            case "VENUE"            -> "venue";
             case "APPLIANCE_RENTAL" -> "appliance rental";
             case "COOK", "CHEF"     -> "catering";
             default                  -> "event";
@@ -676,6 +677,7 @@ public class EmailContext {
             case "LIVE_MUSIC"       -> "performer";
             case "STAFF_HIRE"       -> "staffing partner";
             case "DRIVER_HIRE"      -> "driver partner";
+            case "VENUE"            -> "venue";
             case "APPLIANCE_RENTAL" -> "rental partner";
             case "COOK", "CHEF"     -> "chef";
             default                  -> "service partner";
@@ -692,6 +694,7 @@ public class EmailContext {
             case "LIVE_MUSIC"       -> "Music • Events";
             case "STAFF_HIRE"       -> "Staffing • Events";
             case "DRIVER_HIRE"      -> "Drivers • Trips";
+            case "VENUE"            -> "Venues • Weddings";
             case "APPLIANCE_RENTAL" -> "Rentals • Events";
             case "COOK", "CHEF"     -> "Cooks • Events";
             default                  -> "Events";
@@ -716,6 +719,7 @@ public class EmailContext {
             case "LIVE_MUSIC"       -> "BhramanKaro — Live music for your moment";
             case "STAFF_HIRE"       -> "BhramanKaro — Reliable staff for every event";
             case "DRIVER_HIRE"      -> "BhramanKaro — Verified drivers for your car";
+            case "VENUE"            -> "BhramanKaro — Venues for every celebration";
             case "APPLIANCE_RENTAL" -> "BhramanKaro — Event rentals, on time";
             case "COOK", "CHEF"     -> "BhramanKaro Cooks — Home-cooked, Happiness Delivered";
             default                  -> "BhramanKaro — Events made simple";
@@ -733,6 +737,7 @@ public class EmailContext {
             case "LIVE_MUSIC"       -> "BhramanKaro Music Team";
             case "STAFF_HIRE"       -> "BhramanKaro Staffing Team";
             case "DRIVER_HIRE"      -> "BhramanKaro Drivers Team";
+            case "VENUE"            -> "BhramanKaro Venues Team";
             case "APPLIANCE_RENTAL" -> "BhramanKaro Rentals Team";
             case "COOK", "CHEF"     -> "BhramanKaro Cooks Team";
             default                  -> "BhramanKaro Team";
