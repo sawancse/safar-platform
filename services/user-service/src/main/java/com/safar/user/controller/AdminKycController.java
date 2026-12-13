@@ -67,6 +67,19 @@ public class AdminKycController {
         return ResponseEntity.ok(kycService.reject(kycId, adminId, body.get("reason")));
     }
 
+    /** Approve or reject only the face video: body {"approved": true|false, "reason": "..."}. */
+    @PostMapping("/{kycId}/face-video/review")
+    public ResponseEntity<HostKycDto> reviewFaceVideo(@PathVariable UUID kycId,
+                                                       @RequestBody Map<String, Object> body,
+                                                       Authentication auth) {
+        requireAdmin(auth);
+        UUID adminId = UUID.fromString(auth.getName());
+        boolean approved = Boolean.TRUE.equals(body.get("approved"));
+        Object reason = body.get("reason");
+        return ResponseEntity.ok(kycService.reviewFaceVideo(kycId, adminId, approved,
+                reason == null ? null : reason.toString()));
+    }
+
     /**
      * Bulk approve multiple KYCs at once.
      */

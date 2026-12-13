@@ -7,7 +7,16 @@ import {
   CheckCircleOutlined, CloseCircleOutlined, ExclamationCircleOutlined,
   SafetyOutlined, UserOutlined,
 } from '@ant-design/icons';
+import axios from 'axios';
 import { adminApi } from '../lib/api';
+
+const API_BASE = (import.meta.env.VITE_API_URL || '') + '/api/v1';
+
+const FACE_VIDEO_STATUS: Record<string, { color: string; label: string }> = {
+  PENDING: { color: 'orange', label: 'Face video: pending review' },
+  APPROVED: { color: 'green', label: 'Face video approved' },
+  REJECTED: { color: 'red', label: 'Face video rejected' },
+};
 
 const { TextArea } = Input;
 const { Text } = Typography;
@@ -30,6 +39,9 @@ interface KycRecord {
   selfieUrl?: string;
   faceVideoUrl?: string;
   faceVideoCode?: string;
+  faceVideoStatus?: string;
+  faceVideoReviewedAt?: string;
+  faceVideoRejectReason?: string;
   addressLine1: string;
   city: string;
   state: string;
@@ -79,14 +91,17 @@ export default function KycPage() {
   const [rejectReason, setRejectReason] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
   const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
+  const [fvRejectOpen, setFvRejectOpen] = useState(false);
+  const [fvReason, setFvReason] = useState('');
+  const [fvLoading, setFvLoading] = useState(false);
 
   const token = localStorage.getItem('admin_token') || '';
 
   const fetchKycs = async (status?: string) => {
     setLoading(true);
     try {
-      // FACE_VIDEO is a client-side filter over all records
-      const { data } = await adminApi.getAllKycs(token, status === 'ALL' || status === 'FACE_VIDEO' ? undefined : status);
+      // FACE_VIDEO = every host who recorded a video, whatever their KYC status
+      const { data } = await adminApi.getAllKycs(token, status === 'ALL' ? undefined : status);
       setKycs(Array.isArray(data) ? data : []);
     } catch {
       setKycs([]);
@@ -123,6 +138,28 @@ export default function KycPage() {
       message.error(e?.response?.data?.message || e.message || 'Rejection failed');
     }
     setActionLoading(false);
+  };
+
+  const reviewFaceVideo = async (approved: boolean) => {
+    if (!selectedKyc) return;
+    if (!approved && !fvReason.trim()) return;
+    setFvLoading(true);
+    try {
+      const { data } = await axios.post(
+        `${API_BASE}/admin/kyc/${selectedKyc.id}/face-video/review`,
+        { approved, reason: approved ? null : fvReason.trim() },
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      // Keep the detail-only fields (trust score, fraud flags) already on screen
+      setSelectedKyc(prev => (prev ? { ...prev, ...data } : prev));
+      setKycs(prev => prev.map(k => (k.id === data.id ? { ...k, ...data } : k)));
+      message.success(approved ? 'Face video approved' : 'Face video rejected');
+      setFvRejectOpen(false);
+      setFvReason('');
+    } catch (e: any) {
+      message.error(e?.response?.data?.detail || e?.response?.data?.message || e.message || 'Review failed');
+    }
+    setFvLoading(false);
   };
 
   const handleBulkApprove = async () => {
@@ -170,7 +207,9 @@ export default function KycPage() {
           <span>{record.panVerified ? '\u2713' : '\u25CB'} PAN {record.panNumber}</span>
           <span>{record.bankVerified ? '\u2713' : '\u25CB'} Bank {record.bankAccountNumber}</span>
           {record.faceVideoUrl
-            ? <Tag color="blue" style={{ marginTop: 4 }}>\uD83C\uDFA5 Face video</Tag>
+            ? <Tag color={FACE_VIDEO_STATUS[record.faceVideoStatus || '']?.color || 'blue'} style={{ marginTop: 4 }}>
+                {'\uD83C\uDFA5'} Face video{record.faceVideoStatus === 'APPROVED' ? ' \u2713' : record.faceVideoStatus === 'REJECTED' ? ' \u2717' : ''}
+              </Tag>
             : record.selfieUrl ? <Tag style={{ marginTop: 4 }}>Selfie</Tag> : null}
         </Space>
       ),
@@ -288,7 +327,7 @@ export default function KycPage() {
       />
 
       <Table
-        dataSource={activeTab === 'FACE_VIDEO' ? kycs.filter(k => k.faceVideoUrl) : kycs}
+        dataSource={kycs}
         columns={columns}
         rowKey="id"
         loading={loading}
@@ -359,6 +398,32 @@ export default function KycPage() {
                   <div style={{ fontSize: 11, color: '#6b7280', marginTop: 4 }}>
                     Check: same face as the Aadhaar/PAN photo, code spoken correctly, head turns left and right.
                   </div>
+                  <div style={{ marginTop: 12, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <Tag color={FACE_VIDEO_STATUS[selectedKyc.faceVideoStatus || 'PENDING']?.color}>
+                      {FACE_VIDEO_STATUS[selectedKyc.faceVideoStatus || 'PENDING']?.label}
+                    </Tag>
+                    {selectedKyc.faceVideoReviewedAt && (
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        {new Date(selectedKyc.faceVideoReviewedAt).toLocaleString('en-IN')}
+                      </Text>
+                    )}
+                    <span style={{ flex: 1 }} />
+                    <Button danger size="small" icon={<CloseCircleOutlined />}
+                      disabled={selectedKyc.faceVideoStatus === 'REJECTED'}
+                      onClick={() => { setFvReason(''); setFvRejectOpen(true); }}>
+                      Reject video
+                    </Button>
+                    <Button type="primary" size="small" icon={<CheckCircleOutlined />} loading={fvLoading}
+                      disabled={selectedKyc.faceVideoStatus === 'APPROVED'}
+                      onClick={() => reviewFaceVideo(true)}>
+                      Approve video
+                    </Button>
+                  </div>
+                  {selectedKyc.faceVideoStatus === 'REJECTED' && selectedKyc.faceVideoRejectReason && (
+                    <div style={{ marginTop: 6, color: '#ff4d4f', fontSize: 12 }}>
+                      Reason: {selectedKyc.faceVideoRejectReason}
+                    </div>
+                  )}
                 </>
               ) : (
                 <Text type="secondary">
@@ -477,6 +542,25 @@ export default function KycPage() {
           value={rejectReason}
           onChange={(e) => setRejectReason(e.target.value)}
         />
+      </Modal>
+
+      {/* Face video reject modal */}
+      <Modal
+        open={fvRejectOpen}
+        onCancel={() => { setFvRejectOpen(false); setFvReason(''); }}
+        title="Reject face video"
+        okText="Reject video"
+        okButtonProps={{ danger: true, disabled: !fvReason.trim(), loading: fvLoading }}
+        onOk={() => reviewFaceVideo(false)}
+      >
+        <p style={{ marginBottom: 8 }}>Why is the video not acceptable? The host can record a new one.</p>
+        <Space wrap style={{ marginBottom: 8 }}>
+          {['Face does not match ID photo', 'Code not spoken / wrong code', 'Face not clearly visible', 'Looks pre-recorded'].map(r => (
+            <Tag key={r} style={{ cursor: 'pointer' }} onClick={() => setFvReason(r)}>{r}</Tag>
+          ))}
+        </Space>
+        <TextArea rows={3} value={fvReason} placeholder="Reason"
+          onChange={(e) => setFvReason(e.target.value)} />
       </Modal>
     </div>
   );

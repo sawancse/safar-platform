@@ -127,6 +127,11 @@ public class HostKycService {
         if (faceVideoUrl != null) {
             kyc.setFaceVideoUrl(faceVideoUrl);
             kyc.setFaceVideoCode(faceVideoCode);
+            // A new recording needs a fresh admin review
+            kyc.setFaceVideoStatus("PENDING");
+            kyc.setFaceVideoReviewedAt(null);
+            kyc.setFaceVideoReviewedBy(null);
+            kyc.setFaceVideoRejectReason(null);
         }
         log.info("Host KYC documents updated for user {}", userId);
         return toDto(kycRepository.save(kyc));
@@ -221,18 +226,42 @@ public class HostKycService {
         return toDto(kycRepository.save(kyc));
     }
 
+    /** Admin decision on the face video only; the overall KYC status is untouched. */
+    @Transactional
+    public HostKycDto reviewFaceVideo(UUID kycId, UUID adminId, boolean approved, String reason) {
+        HostKyc kyc = kycRepository.findById(kycId)
+                .orElseThrow(() -> new java.util.NoSuchElementException("KYC not found"));
+        if (kyc.getFaceVideoUrl() == null) {
+            throw new IllegalStateException("This host has not recorded a face video");
+        }
+        if (!approved && (reason == null || reason.isBlank())) {
+            throw new IllegalStateException("A reason is required to reject the face video");
+        }
+        kyc.setFaceVideoStatus(approved ? "APPROVED" : "REJECTED");
+        kyc.setFaceVideoReviewedAt(OffsetDateTime.now());
+        kyc.setFaceVideoReviewedBy(adminId);
+        kyc.setFaceVideoRejectReason(approved ? null : reason.trim());
+        log.info("Host KYC {} face video {} by admin {}", kycId, kyc.getFaceVideoStatus(), adminId);
+        return toDto(kycRepository.save(kyc));
+    }
+
     public List<HostKycDto> getPendingKycs() {
         return kycRepository.findByStatus(KycStatus.SUBMITTED).stream()
                 .map(this::toDto).toList();
     }
 
     public List<HostKycDto> getAllKycs(String status) {
+        if ("FACE_VIDEO".equals(status)) {
+            return kycRepository.findByFaceVideoUrlIsNotNull().stream()
+                    .map(this::toDto).toList();
+        }
         if (status != null && !status.isBlank()) {
             KycStatus kycStatus = KycStatus.valueOf(status);
             return kycRepository.findByStatus(kycStatus).stream()
                     .map(this::toDto).toList();
         }
-        return kycRepository.findByStatusNot(KycStatus.NOT_STARTED).stream()
+        // Include hosts who recorded a face video even if they haven't started the rest
+        return kycRepository.findByStatusNotOrFaceVideoUrlIsNotNull(KycStatus.NOT_STARTED).stream()
                 .map(this::toDto).toList();
     }
 
@@ -325,6 +354,7 @@ public class HostKycService {
                 k.getAadhaarFrontUrl(), k.getAadhaarBackUrl(),
                 k.getPanUrl(), k.getSelfieUrl(),
                 k.getFaceVideoUrl(), k.getFaceVideoCode(),
+                k.getFaceVideoStatus(), k.getFaceVideoReviewedAt(), k.getFaceVideoRejectReason(),
                 k.getAddressLine1(), k.getAddressLine2(),
                 k.getCity(), k.getState(), k.getPincode(),
                 k.getBankAccountName(), maskedAccount,

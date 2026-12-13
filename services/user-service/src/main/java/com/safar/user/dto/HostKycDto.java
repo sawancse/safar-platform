@@ -26,6 +26,9 @@ public record HostKycDto(
         String selfieUrl,
         String faceVideoUrl,
         String faceVideoCode,
+        String faceVideoStatus,
+        OffsetDateTime faceVideoReviewedAt,
+        String faceVideoRejectReason,
         // Address
         String addressLine1,
         String addressLine2,

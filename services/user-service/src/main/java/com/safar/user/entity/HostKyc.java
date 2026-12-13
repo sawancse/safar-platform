@@ -71,6 +71,19 @@ public class HostKyc {
     @Column(name = "face_video_code", length = 12)
     private String faceVideoCode;
 
+    // Admin review of the face video: PENDING | APPROVED | REJECTED
+    @Column(name = "face_video_status", length = 20)
+    private String faceVideoStatus;
+
+    @Column(name = "face_video_reviewed_at")
+    private java.time.OffsetDateTime faceVideoReviewedAt;
+
+    @Column(name = "face_video_reviewed_by")
+    private UUID faceVideoReviewedBy;
+
+    @Column(name = "face_video_reject_reason", length = 500)
+    private String faceVideoRejectReason;
+
     // Step 2: Address
     @Column(name = "address_line1")
     private String addressLine1;
