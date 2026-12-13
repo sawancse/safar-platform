@@ -109,13 +109,44 @@ public class VendorInviteService {
 
     @Transactional
     public void markCompleted(UUID serviceListingId) {
-        repo.findAll().stream()
-                .filter(i -> serviceListingId.equals(i.getServiceListingId()) && i.getCompletedAt() == null)
-                .findFirst()
+        repo.findFirstByServiceListingId(serviceListingId)
+                .filter(i -> i.getCompletedAt() == null)
                 .ifPresent(invite -> {
                     invite.setCompletedAt(OffsetDateTime.now());
                     repo.save(invite);
                 });
+    }
+
+    /**
+     * The vendor created their listing from an invite link: remember which listing it is,
+     * so submit and approval can be tracked against the invite. No-op for unknown, expired
+     * or already-linked invites.
+     */
+    @Transactional
+    public void linkListing(String token, UUID serviceListingId) {
+        if (token == null || token.isBlank() || serviceListingId == null) return;
+        repo.findByInviteToken(token.trim()).ifPresent(invite -> {
+            if (!isActive(invite) || invite.getServiceListingId() != null) return;
+            invite.setServiceListingId(serviceListingId);
+            if (invite.getOnboardingStartedAt() == null) invite.setOnboardingStartedAt(OffsetDateTime.now());
+            repo.save(invite);
+            log.info("Vendor invite {}… now linked to listing {}", invite.getInviteToken().substring(0, 8), serviceListingId);
+        });
+    }
+
+    @Transactional
+    public void markSubmittedByListing(UUID serviceListingId) {
+        repo.findFirstByServiceListingId(serviceListingId)
+                .filter(i -> i.getSubmittedAt() == null)
+                .ifPresent(invite -> {
+                    invite.setSubmittedAt(OffsetDateTime.now());
+                    repo.save(invite);
+                });
+    }
+
+    /** An invite can be sent again while it's live and the vendor hasn't finished onboarding. */
+    public boolean isReusable(VendorInvite invite) {
+        return isActive(invite) && invite.getCompletedAt() == null;
     }
 
     @Transactional
@@ -151,7 +182,8 @@ public class VendorInviteService {
                 ? "there" : invite.getBusinessName();
         return "Hi " + name + " — start selling on BhramanKaro in 10 minutes: "
                 + buildDeepLink(invite)
-                + "\n\nYour phone is pre-filled. You'll need ID + (for food) FSSAI to publish.";
+                + "\n\nYour phone is pre-filled. You'll need ID + (for food) FSSAI to publish."
+                + "\n\nNot interested? Reply STOP and we won't message you again.";
     }
 
     private boolean isActive(VendorInvite invite) {

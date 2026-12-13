@@ -18,4 +18,6 @@ public interface VendorInviteRepository extends JpaRepository<VendorInvite, UUID
     List<VendorInvite> findByPhoneOrderBySentAtDesc(String phone);
 
     List<VendorInvite> findAllByOrderBySentAtDesc();
+
+    Optional<VendorInvite> findFirstByServiceListingId(UUID serviceListingId);
 }

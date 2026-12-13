@@ -25,9 +25,11 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/services/listings")
 @RequiredArgsConstructor
+@lombok.extern.slf4j.Slf4j
 public class ServiceListingController {
 
     private final ServiceListingService listingService;
+    private final com.safar.services.service.VendorInviteService inviteService;
     private final KycDocumentService kycService;
     private final com.safar.services.service.ServiceAvailabilityService availabilityService;
     private final com.safar.services.service.VenueBookingService venueBookingService;
@@ -119,9 +121,15 @@ public class ServiceListingController {
 
     @PostMapping
     public ResponseEntity<ServiceListingResponse> create(@RequestBody CreateServiceListingRequest req,
+                                                         @RequestParam(name = "invite", required = false) String inviteToken,
                                                          Authentication auth) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(ServiceListingResponse.from(
-                listingService.create(req, userId(auth))));
+        var created = listingService.create(req, userId(auth));
+        try {
+            inviteService.linkListing(inviteToken, created.getId());
+        } catch (RuntimeException e) {
+            log.warn("Couldn't link invite to listing {}: {}", created.getId(), e.getMessage());
+        }
+        return ResponseEntity.status(HttpStatus.CREATED).body(ServiceListingResponse.from(created));
     }
 
     @PatchMapping("/{id}")
@@ -134,8 +142,13 @@ public class ServiceListingController {
 
     @PostMapping("/{id}/submit")
     public ResponseEntity<ServiceListingResponse> submit(@PathVariable UUID id, Authentication auth) {
-        return ResponseEntity.ok(ServiceListingResponse.from(
-                listingService.submit(id, userId(auth))));
+        var submitted = listingService.submit(id, userId(auth));
+        try {
+            inviteService.markSubmittedByListing(id);
+        } catch (RuntimeException e) {
+            log.warn("Couldn't mark invite submitted for listing {}: {}", id, e.getMessage());
+        }
+        return ResponseEntity.ok(ServiceListingResponse.from(submitted));
     }
 
     // ── KYC documents ───────────────────────────────────────

@@ -20,14 +20,27 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/services/admin/listings")
 @RequiredArgsConstructor
+@lombok.extern.slf4j.Slf4j
 public class AdminServiceListingController {
 
     private final ServiceListingService listingService;
+    private final com.safar.services.service.VendorInviteService inviteService;
 
     private void requireAdmin(Authentication auth) {
         boolean isAdmin = auth.getAuthorities().stream()
                 .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
         if (!isAdmin) throw new AccessDeniedException("Admin access required");
+    }
+
+    /** Approve, then stamp the vendor's invite (if they came from one) as completed. */
+    private com.safar.services.entity.ServiceListing approveAndTrack(UUID id, UUID adminId) {
+        var approved = listingService.approve(id, adminId);
+        try {
+            inviteService.markCompleted(id);
+        } catch (RuntimeException e) {
+            log.warn("Couldn't mark invite completed for listing {}: {}", id, e.getMessage());
+        }
+        return approved;
     }
 
     private UUID userId(Authentication auth) {
@@ -53,7 +66,7 @@ public class AdminServiceListingController {
     public ResponseEntity<ServiceListingResponse> approve(@PathVariable UUID id, Authentication auth) {
         requireAdmin(auth);
         return ResponseEntity.ok(ServiceListingResponse.from(
-                listingService.approve(id, userId(auth))));
+                approveAndTrack(id, userId(auth))));
     }
 
     @PostMapping("/{id}/reject")

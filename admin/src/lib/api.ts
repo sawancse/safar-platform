@@ -330,6 +330,11 @@ export const adminApi = {
     return axios.get(`${BASE}/admin/payouts/eligible`, { headers: authHeaders(token) }).then(r => r.data).catch(() => []);
   },
 
+  /** Hosts with settled lines still inside the checkout + dispute window (payable only by force). */
+  getUpcomingPayouts(token: string) {
+    return axios.get(`${BASE}/admin/payouts/upcoming`, { headers: authHeaders(token) }).then(r => r.data).catch(() => []);
+  },
+
   /** Pay all eligible lines of one host as a single RazorpayX payout. */
   batchPayHost(hostId: string, token: string, force = false) {
     return axios.post(`${BASE}/admin/payouts/batch/${hostId}${force ? '?force=true' : ''}`, {}, { headers: authHeaders(token) })
@@ -747,6 +752,26 @@ export const adminApi = {
   },
   cancelVendorInvite(id: string, token: string) {
     return axios.post(`${BASE}/services/admin/invites/${id}/cancel`, {}, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  // ── Vendor leads (import / Google Places → WhatsApp invite queue) ──
+  listVendorLeads(token: string) {
+    return axios.get(`${BASE}/services/admin/leads`, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  importVendorLeads(body: { text: string; source: string; serviceType?: string; city?: string }, token: string) {
+    return axios.post(`${BASE}/services/admin/leads/import`, body, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  inviteVendorLead(id: string, token: string) {
+    return axios.post(`${BASE}/services/admin/leads/${id}/invite`, {}, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  setVendorLeadStatus(id: string, body: { status: string; note?: string }, token: string) {
+    return axios.post(`${BASE}/services/admin/leads/${id}/status`, body, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  searchVendorPlaces(q: string, token: string, pageToken?: string) {
+    const qs = `?q=${encodeURIComponent(q)}${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`;
+    return axios.get(`${BASE}/services/admin/leads/places${qs}`, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  invitePlaceVendor(body: { phone: string; businessName?: string; serviceType: string; city?: string }, token: string) {
+    return axios.post(`${BASE}/services/admin/leads/places/invite`, body, { headers: authHeaders(token) }).then(r => r.data);
   },
   // ── Insurance advisor leads (PolicyBazaar tele-advisor queue) ──
   listInsuranceLeads(token: string, status?: string) {
