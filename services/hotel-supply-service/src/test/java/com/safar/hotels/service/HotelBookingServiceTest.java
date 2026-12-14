@@ -204,6 +204,16 @@ class HotelBookingServiceTest {
     }
 
     @Test
+    void paymentOrder_retryReusesOpenOrder() throws Exception {
+        HotelBooking b = pending();                    // PAYMENT_PENDING with order_1
+        when(razorpay.isConfigured()).thenReturn(true);
+        PaymentOrderResponse r = svc.createPaymentOrder(user, b.getId(),
+                new PaymentOrderRequest(new GuestInput("A", "B", "a@b.in", "9999999999"), null));
+        assertEquals("order_1", r.razorpayOrderId());
+        verify(razorpay, never()).createOrder(anyLong(), any());
+    }
+
+    @Test
     void paymentOrder_usesServerAmount() throws Exception {
         HotelBooking b = pending();
         b.setStatus(HotelBookingStatus.PRICE_CHECKED);

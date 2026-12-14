@@ -141,7 +141,13 @@ public class HotelBookingService {
 
         boolean sandbox;
         String orderId;
-        if (razorpay.isConfigured()) {
+        if (b.getStatus() == PAYMENT_PENDING && b.getRazorpayOrderId() != null
+                && !b.getRazorpayOrderId().startsWith("sandbox_") && razorpay.isConfigured()) {
+            // Reuse the open order: Razorpay won't take a second payment on an order that is
+            // already paid, so a retry after a lost confirm-payment call can't charge twice.
+            orderId = b.getRazorpayOrderId();
+            sandbox = false;
+        } else if (razorpay.isConfigured()) {
             orderId = razorpay.createOrder(b.getSellAmountPaise(), b.getBookingRef());
             sandbox = false;
         } else if (props.getPayment().isSandboxConfirm()) {
