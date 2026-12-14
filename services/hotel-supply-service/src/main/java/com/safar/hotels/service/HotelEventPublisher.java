@@ -53,6 +53,18 @@ public class HotelEventPublisher {
             e.put("refundAmountPaise", b.getRefundAmountPaise());
             e.put("hotelConfirmationCode", b.getHotelConfirmationCode());
             e.put("status", b.getStatus());
+            // Guest contact for the voucher/cancellation email (holder entered at checkout).
+            if (b.getHolderJson() != null) {
+                try {
+                    var h = mapper.readTree(b.getHolderJson());
+                    String name = (h.path("firstName").asText("") + " " + h.path("lastName").asText("")).trim();
+                    e.put("guestName", name.isEmpty() ? null : name);
+                    e.put("guestEmail", h.path("email").asText(null));
+                    e.put("guestPhone", h.path("phone").asText(null));
+                } catch (Exception ex) {
+                    log.warn("Holder details unreadable for {}: {}", b.getBookingRef(), ex.getMessage());
+                }
+            }
             kafka.send(topic, b.getId().toString(), mapper.writeValueAsString(e))
                     .whenComplete((r, ex) -> {
                         if (ex != null) log.warn("Kafka {} for {} failed: {}", topic, b.getBookingRef(), ex.getMessage());

@@ -11,6 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * TBO Holidays hotel API — placeholder so TBO plugs in without touching anything else.
@@ -68,4 +69,6 @@ public class TboHotelAdapter implements HotelSupplyAdapter {
     @Override public PrebookResult prebook(String supplierOfferId) { throw notReady(); }
     @Override public SupplierBookingResult book(SupplierBookRequest request) { throw notReady(); }
     @Override public SupplierCancelResult cancel(String supplierBookingId) { throw notReady(); }
+    @Override public Optional<SupplierBookingResult> findBooking(String clientReference) { throw notReady(); }
+    @Override public Optional<SupplierBookingResult> getBooking(String supplierBookingId) { throw notReady(); }
 }

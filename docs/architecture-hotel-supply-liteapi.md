@@ -118,7 +118,20 @@ PRICE_CHECKED ──payment-order──► PAYMENT_PENDING ──confirm-payment
 
 - `@Version` optimistic lock on `HotelBooking`. Two confirm-payment calls at once can't both book.
 - The Razorpay order amount is set by the server from `sellAmountPaise`. The client never sends an amount.
-- Cancel refund = sell price − supplier cancellation fee (and 0 when `refundableTag` is NRFN and the supplier charges the full amount). Our markup is kept only when the supplier charged a fee.
+- Cancel refund:
+  - free cancellation → the full sell price;
+  - partial supplier fee → sell price − fee, so the guest loses exactly the fee shown in the policy and we give up our markup;
+  - supplier keeps everything (non-refundable) → 0.
+
+  `refund_due_paise` is saved before Razorpay is called, so a failed refund can be retried by an admin.
+- **Unknown supplier outcome (timeout, 5xx, lost reply) never triggers an automatic refund.**
+  - On booking: look the booking up by our booking id (`clientReference`). If it's still unclear, the booking stays PAID with a reason, for an admin retry. The retry is idempotent.
+  - On cancel: re-read the supplier booking. If it shows cancelled but the fee is unknown, the booking becomes CANCELLED with no automatic refund and a note for the admin.
+- **Lost confirm-payment** (tab closed after paying):
+  - "Pay" again reuses the open Razorpay order and first checks it for a captured payment.
+  - A 5-minute job checks open orders from the last 24 h and finishes or refunds any paid ones.
+  - Admins have a "Check payment" action.
+- The gateway route `/api/v1/hotels/**` has a 60 s response timeout (the global one is 15 s).
 - Kafka (best effort, never blocks the booking): `hotel.booking.confirmed` and `hotel.booking.cancelled` with the booking JSON. Consumers come in a later story: booking-service STAY trip leg, notification-service voucher email.
 
 ## 7. API

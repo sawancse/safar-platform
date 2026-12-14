@@ -444,6 +444,11 @@ spring:
           uri: ${HOTEL_SERVICE_URL:http://localhost:8098}
           predicates:
             - Path=/api/v1/hotels,/api/v1/hotels/**
+          # Supplier calls (city search, prebook, book after payment) can take 20-40 s;
+          # the global 15 s timeout would 504 a payment confirmation mid-booking.
+          metadata:
+            response-timeout: 60000
+            connect-timeout: 5000
 
         # ── Supply Chain (supply-service) ─────────────────────────────────
         - id: suppliers

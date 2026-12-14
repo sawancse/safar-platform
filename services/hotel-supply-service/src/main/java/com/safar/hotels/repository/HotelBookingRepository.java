@@ -21,5 +21,8 @@ public interface HotelBookingRepository extends JpaRepository<HotelBooking, UUID
 
     List<HotelBooking> findByStatusInAndPriceExpiresAtBefore(Collection<HotelBookingStatus> statuses, Instant before);
 
+    List<HotelBooking> findByStatusInAndRazorpayOrderIdIsNotNullAndRazorpayPaymentIdIsNullAndPriceExpiresAtBetween(
+            Collection<HotelBookingStatus> statuses, Instant from, Instant to);
+
     boolean existsByBookingRef(String bookingRef);
 }

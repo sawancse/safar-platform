@@ -19,6 +19,7 @@ import EventPricingPage from './pages/EventPricingPage';
 import PartnerVendorsPage from './pages/PartnerVendorsPage';
 import ServiceListingsPage from './pages/ServiceListingsPage';
 import CommissionRatesPage from './pages/CommissionRatesPage';
+import HotelSupplyPage from './pages/HotelSupplyPage';
 import VendorInvitesPage from './pages/VendorInvitesPage';
 import VendorLeadsPage from './pages/VendorLeadsPage';
 import InsuranceLeadsPage from './pages/InsuranceLeadsPage';
@@ -75,6 +76,7 @@ export default function App() {
         <Route path="vendors" element={<PartnerVendorsPage />} />
         <Route path="service-listings" element={<ServiceListingsPage />} />
         <Route path="commission-rates" element={<CommissionRatesPage />} />
+        <Route path="hotel-supply" element={<HotelSupplyPage />} />
         <Route path="vendor-invites" element={<VendorInvitesPage />} />
         <Route path="vendor-leads" element={<VendorLeadsPage />} />
         <Route path="insurance-leads" element={<InsuranceLeadsPage />} />

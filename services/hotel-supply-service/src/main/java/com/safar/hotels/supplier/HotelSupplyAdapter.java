@@ -3,6 +3,7 @@ package com.safar.hotels.supplier;
 import com.safar.hotels.supplier.model.SupplierModels.*;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * One wholesale hotel supplier (LiteAPI, TBO, ...). Implementations are Spring beans; the
@@ -35,4 +36,10 @@ public interface HotelSupplyAdapter {
     SupplierBookingResult book(SupplierBookRequest request);
 
     SupplierCancelResult cancel(String supplierBookingId);
+
+    /** Look up a booking by our booking id (the clientReference we sent). Empty if the supplier has none. */
+    Optional<SupplierBookingResult> findBooking(String clientReference);
+
+    /** Current state of a supplier booking (e.g. to check whether a cancel went through). */
+    Optional<SupplierBookingResult> getBooking(String supplierBookingId);
 }

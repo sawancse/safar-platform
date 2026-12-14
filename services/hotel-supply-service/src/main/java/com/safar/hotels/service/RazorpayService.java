@@ -107,6 +107,30 @@ public class RazorpayService {
         }
     }
 
+    /**
+     * The captured payment on an order, if any. Used to recover a payment whose
+     * confirm-payment call never reached us (tab closed, network drop).
+     */
+    public java.util.Optional<String> capturedPaymentId(String orderId) {
+        try {
+            String basic = Base64.getEncoder()
+                    .encodeToString((keyId + ":" + keySecret).getBytes(StandardCharsets.UTF_8));
+            String raw = razorpayWebClient.get()
+                    .uri("/v1/orders/{id}/payments", orderId)
+                    .header(HttpHeaders.AUTHORIZATION, "Basic " + basic)
+                    .retrieve()
+                    .bodyToMono(String.class)
+                    .timeout(Duration.ofSeconds(10))
+                    .block();
+            for (JsonNode p : objectMapper.readTree(raw == null ? "{}" : raw).path("items")) {
+                if ("captured".equals(p.path("status").asText())) return java.util.Optional.of(p.path("id").asText());
+            }
+            return java.util.Optional.empty();
+        } catch (Exception e) {
+            throw new IllegalStateException("Razorpay order lookup failed: " + e.getMessage(), e);
+        }
+    }
+
     /** Checkout signature: HMAC_SHA256(orderId|paymentId, keySecret) == signature (constant-time). */
     public boolean verifyPaymentSignature(String orderId, String paymentId, String signature) {
         if (!isConfigured() || orderId == null || paymentId == null || signature == null) return false;

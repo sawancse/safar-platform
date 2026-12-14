@@ -7,6 +7,7 @@ import com.safar.hotels.dto.HotelDtos.*;
 import com.safar.hotels.entity.HotelBooking;
 import com.safar.hotels.entity.HotelBookingStatus;
 import com.safar.hotels.repository.HotelBookingRepository;
+import com.safar.hotels.supplier.HotelSupplierException;
 import com.safar.hotels.supplier.HotelSupplierRegistry;
 import com.safar.hotels.supplier.HotelSupplyAdapter;
 import com.safar.hotels.supplier.model.SupplierModels.*;
@@ -120,6 +121,15 @@ public class HotelBookingService {
         if (b.getStatus() != PRICE_CHECKED && b.getStatus() != PAYMENT_PENDING) {
             throw new IllegalStateException("Booking is " + b.getStatus() + "; it can't be paid now");
         }
+        // A payment may already have gone through on the open order with its confirm call lost.
+        // Never hand out a new order (or expire the booking) before checking.
+        if (hasRealOrder(b)) {
+            Optional<String> paid = razorpay.capturedPaymentId(b.getRazorpayOrderId());
+            if (paid.isPresent()) {
+                recoverPaid(b, paid.get());
+                throw new IllegalStateException("This booking is already paid. Please refresh the page.");
+            }
+        }
         if (b.getPriceExpiresAt() != null && b.getPriceExpiresAt().isBefore(Instant.now())) {
             b.setStatus(EXPIRED);
             repository.saveAndFlush(b);
@@ -196,33 +206,89 @@ public class HotelBookingService {
         return view(bookAtSupplier(b));
     }
 
+    private static boolean hasRealOrder(HotelBooking b) {
+        return b.getRazorpayOrderId() != null && !b.getRazorpayOrderId().startsWith("sandbox_")
+                && b.getRazorpayPaymentId() == null;
+    }
+
+    /** A captured payment we hadn't recorded: mark PAID and finish the booking. */
+    HotelBooking recoverPaid(HotelBooking b, String paymentId) {
+        log.warn("Hotel {}: recovered captured payment {} whose confirm call never arrived", b.getBookingRef(), paymentId);
+        b.setRazorpayPaymentId(paymentId);
+        b.setStatus(PAID);
+        b = repository.saveAndFlush(b);
+        return bookAtSupplier(b);
+    }
+
+    /**
+     * Book a PAID booking at the supplier. Money rule: refund ONLY when we know nothing was
+     * booked. If the supplier's answer is unknown (timeout, 5xx) we look the booking up by our
+     * booking id; if that is also unclear, the booking stays PAID for an admin retry (which is
+     * idempotent on the same clientReference).
+     */
     HotelBooking bookAtSupplier(HotelBooking b) {
+        HotelSupplyAdapter adapter;
+        Guest holder;
+        List<RoomGuest> guests;
         try {
-            HotelSupplyAdapter adapter = registry.requireActive(b.getSupplier());
-            Guest holder = mapper.readValue(b.getHolderJson(), Guest.class);
-            List<RoomGuest> guests = mapper.readValue(b.getGuestsJson(), new TypeReference<>() {});
-            SupplierBookingResult r = adapter.book(new SupplierBookRequest(
-                    b.getSupplierPrebookId(), b.getId().toString(), holder, guests));
-            b.setSupplierBookingId(r.supplierBookingId());
-            b.setHotelConfirmationCode(r.hotelConfirmationCode());
-            if (r.chargedPaise() > 0 && r.chargedPaise() != b.getNetAmountPaise()) {
-                log.warn("Hotel {} supplier charged {} but net was {}", b.getBookingRef(), r.chargedPaise(), b.getNetAmountPaise());
-                b.setNetAmountPaise(r.chargedPaise());
-                b.setMarkupPaise(b.getSellAmountPaise() - r.chargedPaise());
-            }
-            b.setStatus(CONFIRMED);
-            b.setConfirmedAt(Instant.now());
-            b = repository.saveAndFlush(b);
-            log.info("Hotel booking {} CONFIRMED at {} ({})", b.getBookingRef(), b.getSupplier(), r.supplierBookingId());
-            events.confirmed(b);
-            return b;
+            adapter = registry.requireActive(b.getSupplier());
+            holder = mapper.readValue(b.getHolderJson(), Guest.class);
+            guests = mapper.readValue(b.getGuestsJson(), new TypeReference<>() {});
         } catch (Exception e) {
-            log.error("Hotel booking {} failed at supplier after payment: {}", b.getBookingRef(), e.getMessage());
-            b.setStatus(FAILED);
-            b.setFailureReason(truncate(e.getMessage()));
-            b = repository.saveAndFlush(b);
-            return refundFailed(b);
+            // Nothing was sent to the supplier, so nothing can have been booked.
+            return failAndRefund(b, "Could not start supplier booking: " + e.getMessage());
         }
+
+        SupplierBookingResult r;
+        try {
+            r = adapter.book(new SupplierBookRequest(b.getSupplierPrebookId(), b.getId().toString(), holder, guests));
+        } catch (HotelSupplierException e) {
+            if (e.isDefinite()) return failAndRefund(b, e.getMessage());
+            Optional<SupplierBookingResult> found = Optional.empty();
+            try {
+                found = adapter.findBooking(b.getId().toString());
+            } catch (RuntimeException lookup) {
+                log.warn("Hotel {}: lookup after unclear booking failed: {}", b.getBookingRef(), lookup.getMessage());
+            }
+            if (found.isPresent() && "CONFIRMED".equalsIgnoreCase(found.get().status())) {
+                r = found.get();
+            } else {
+                return leavePaidForAdmin(b, "Supplier result unclear: " + e.getMessage());
+            }
+        } catch (RuntimeException e) {
+            return leavePaidForAdmin(b, "Supplier result unclear: " + e.getMessage());
+        }
+
+        // The supplier has booked (and charged). From here on, never refund automatically:
+        // if saving fails the booking stays PAID and an admin retry re-fetches it.
+        b.setSupplierBookingId(r.supplierBookingId());
+        b.setHotelConfirmationCode(r.hotelConfirmationCode());
+        if (r.chargedPaise() > 0 && r.chargedPaise() != b.getNetAmountPaise()) {
+            log.warn("Hotel {} supplier charged {} but net was {}", b.getBookingRef(), r.chargedPaise(), b.getNetAmountPaise());
+            b.setNetAmountPaise(r.chargedPaise());
+            b.setMarkupPaise(b.getSellAmountPaise() - r.chargedPaise());
+        }
+        b.setStatus(CONFIRMED);
+        b.setConfirmedAt(Instant.now());
+        b.setFailureReason(null);
+        b = repository.saveAndFlush(b);
+        log.info("Hotel booking {} CONFIRMED at {} ({})", b.getBookingRef(), b.getSupplier(), r.supplierBookingId());
+        events.confirmed(b);
+        return b;
+    }
+
+    private HotelBooking failAndRefund(HotelBooking b, String reason) {
+        log.error("Hotel booking {} declined by supplier after payment: {}", b.getBookingRef(), reason);
+        b.setStatus(FAILED);
+        b.setFailureReason(truncate(reason));
+        b = repository.saveAndFlush(b);
+        return refundFailed(b);
+    }
+
+    private HotelBooking leavePaidForAdmin(HotelBooking b, String reason) {
+        log.error("Hotel booking {} NEEDS ADMIN: paid, supplier outcome unknown: {}", b.getBookingRef(), reason);
+        b.setFailureReason(truncate(reason));
+        return repository.saveAndFlush(b);
     }
 
     /** Full refund of a booking the supplier never confirmed. Leaves FAILED if the refund call fails. */
@@ -253,33 +319,75 @@ public class HotelBookingService {
             throw new IllegalStateException("The stay has already started");
         }
 
-        SupplierCancelResult r = registry.get(b.getSupplier()).cancel(b.getSupplierBookingId());
+        HotelSupplyAdapter adapter = registry.get(b.getSupplier());
+        SupplierCancelResult r;
+        try {
+            r = adapter.cancel(b.getSupplierBookingId());
+        } catch (HotelSupplierException e) {
+            if (e.getHttpStatus() != null && e.isDefinite()) {
+                throw new IllegalStateException("The hotel did not accept the cancellation. Please try again later.");
+            }
+            // No clear answer: the cancel may have gone through. Re-read the booking.
+            Optional<SupplierBookingResult> now = Optional.empty();
+            try {
+                now = adapter.getBooking(b.getSupplierBookingId());
+            } catch (RuntimeException lookup) {
+                log.warn("Hotel {}: status check after unclear cancel failed: {}", b.getBookingRef(), lookup.getMessage());
+            }
+            boolean cancelledThere = now.map(x -> x.status() != null && x.status().toUpperCase(Locale.ROOT).startsWith("CANCEL")).orElse(false);
+            if (!cancelledThere) {
+                throw new IllegalStateException("We couldn't confirm the cancellation with the hotel. Please try again in a few minutes.");
+            }
+            // Cancelled at the supplier but the fee is unknown: record it, no automatic refund.
+            b.setStatus(CANCELLED);
+            b.setCancelledAt(Instant.now());
+            b.setFailureReason("Cancelled at supplier; fee unknown (reply lost). Admin to check the supplier fee and refund.");
+            b = repository.saveAndFlush(b);
+            events.cancelled(b);
+            return view(b);
+        }
         if (!r.cancelled()) {
             throw new IllegalStateException("The hotel did not accept the cancellation (" + r.status() + ")");
         }
         long fee = Math.max(0, r.cancellationFeePaise());
-        // Free cancellation → full refund. With a supplier fee we keep our markup and pass the fee on.
-        long refund = fee == 0 ? b.getSellAmountPaise() : Math.max(0, b.getNetAmountPaise() - fee);
         b.setSupplierCancelFeePaise(fee);
+        b.setRefundDuePaise(cancelRefund(b, fee));
         b.setStatus(CANCELLED);
         b.setCancelledAt(Instant.now());
-        b = repository.saveAndFlush(b);           // record the supplier cancel before moving money
-
-        if (refund > 0) {
-            try {
-                b.setRefundId(issueRefund(b, refund));
-                b.setRefundAmountPaise(refund);
-            } catch (Exception e) {
-                log.error("Refund for cancelled hotel booking {} failed; needs admin retry: {}", b.getBookingRef(), e.getMessage());
-                b.setFailureReason(truncate("refund of " + refund + " paise failed: " + e.getMessage()));
-            }
-            b = repository.saveAndFlush(b);
-        } else {
-            b.setRefundAmountPaise(0L);
-            b = repository.saveAndFlush(b);
-        }
+        b = repository.saveAndFlush(b);           // record the supplier cancel (and what we owe) before moving money
+        b = payRefundDue(b);
         events.cancelled(b);
         return view(b);
+    }
+
+    /**
+     * What the guest gets back. Free cancellation → everything. A partial supplier fee → the guest
+     * loses exactly that fee (the amount shown in the policy), so we give up our markup. Supplier
+     * kept everything (non-refundable) → nothing.
+     */
+    static long cancelRefund(HotelBooking b, long feePaise) {
+        if (feePaise <= 0) return b.getSellAmountPaise();
+        if (feePaise >= b.getNetAmountPaise()) return 0;
+        return Math.max(0, b.getSellAmountPaise() - feePaise);
+    }
+
+    /** Pay {@code refundDuePaise} if not yet paid. On failure the booking keeps it for an admin retry. */
+    private HotelBooking payRefundDue(HotelBooking b) {
+        long due = b.getRefundDuePaise() == null ? 0 : b.getRefundDuePaise();
+        if (b.getRefundId() != null) return b;
+        if (due <= 0) {
+            b.setRefundAmountPaise(0L);
+            return repository.saveAndFlush(b);
+        }
+        try {
+            b.setRefundId(issueRefund(b, due));
+            b.setRefundAmountPaise(due);
+            b.setFailureReason(null);
+        } catch (Exception e) {
+            log.error("Refund for cancelled hotel booking {} failed; needs admin retry: {}", b.getBookingRef(), e.getMessage());
+            b.setFailureReason(truncate("refund of " + due + " paise failed: " + e.getMessage()));
+        }
+        return repository.saveAndFlush(b);
     }
 
     private String issueRefund(HotelBooking b, long amountPaise) {
@@ -302,6 +410,18 @@ public class HotelBookingService {
         return switch (b.getStatus()) {
             case PAID -> bookAtSupplier(b);
             case FAILED -> refundFailed(b);
+            case CANCELLED -> {
+                if (b.getRefundId() == null && b.getRefundDuePaise() != null && b.getRefundDuePaise() > 0) yield payRefundDue(b);
+                throw new IllegalStateException(b.getRefundDuePaise() == null
+                        ? "Refund amount unknown: check the supplier's cancellation fee and refund from Razorpay"
+                        : "Refund already done");
+            }
+            case PAYMENT_PENDING, EXPIRED -> {
+                if (!hasRealOrder(b) || !razorpay.isConfigured()) throw new IllegalStateException("No payment to recover");
+                String pid = razorpay.capturedPaymentId(b.getRazorpayOrderId())
+                        .orElseThrow(() -> new IllegalStateException("The Razorpay order has no captured payment"));
+                yield recoverPaid(b, pid);
+            }
             default -> throw new IllegalStateException("Nothing to retry for a " + b.getStatus() + " booking");
         };
     }
@@ -326,9 +446,23 @@ public class HotelBookingService {
             b.setStatus(EXPIRED);
             safeSave(b);
         }
-        for (HotelBooking b : repository.findByStatusInAndPriceExpiresAtBefore(List.of(PAYMENT_PENDING), now.minus(PAYMENT_WINDOW))) {
-            b.setStatus(EXPIRED);
-            safeSave(b);
+        // Bookings where the guest opened Razorpay checkout: before giving up on them, ask
+        // Razorpay whether the money was taken. A paid one is booked (or refunded) now.
+        Instant since = now.minus(Duration.ofHours(24));
+        for (HotelBooking b : repository.findByStatusInAndRazorpayOrderIdIsNotNullAndRazorpayPaymentIdIsNullAndPriceExpiresAtBetween(
+                List.of(PAYMENT_PENDING, EXPIRED), since, now.minus(Duration.ofMinutes(5)))) {
+            if (!hasRealOrder(b) || !razorpay.isConfigured()) continue;
+            try {
+                Optional<String> paid = razorpay.capturedPaymentId(b.getRazorpayOrderId());
+                if (paid.isPresent()) {
+                    recoverPaid(b, paid.get());
+                } else if (b.getStatus() == PAYMENT_PENDING && b.getPriceExpiresAt().isBefore(now.minus(PAYMENT_WINDOW))) {
+                    b.setStatus(EXPIRED);
+                    safeSave(b);
+                }
+            } catch (Exception e) {
+                log.warn("Payment recovery check for {} failed: {}", b.getBookingRef(), e.getMessage());
+            }
         }
     }
 

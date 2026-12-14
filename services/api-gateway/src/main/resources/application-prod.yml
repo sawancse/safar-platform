@@ -308,6 +308,9 @@ spring:
           uri: http://${HOTEL_SERVICE_HOST:localhost}:8098
           predicates:
             - Path=/api/v1/hotels,/api/v1/hotels/**
+          metadata:
+            response-timeout: 60000
+            connect-timeout: 5000
 
         - id: admin-booking-service
           uri: http://${BOOKING_SERVICE_HOST}:8095

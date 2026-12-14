@@ -169,10 +169,11 @@ class HotelBookingServiceTest {
     void cancel_withSupplierFee_refundsNetMinusFee() throws Exception {
         HotelBooking b = confirmed();
         when(adapter.cancel("BK1")).thenReturn(new SupplierCancelResult(true, "CANCELLED_WITH_CHARGES", 200000, 300000));
-        when(razorpay.refund("pay_1", 300000L, "HBTEST0001")).thenReturn("rfnd_3");
+        when(razorpay.refund("pay_1", 350000L, "HBTEST0001")).thenReturn("rfnd_3");
 
         svc.cancel(user, b.getId());
-        assertEquals(300000L, b.getRefundAmountPaise());
+        // guest loses exactly the supplier fee shown in the policy: 5500 - 2000
+        assertEquals(350000L, b.getRefundAmountPaise());
         assertEquals(200000L, b.getSupplierCancelFeePaise());
     }
 
@@ -224,5 +225,93 @@ class HotelBookingServiceTest {
         assertEquals("order_9", r.razorpayOrderId());
         assertEquals(550000L, r.amountPaise());
         assertEquals(HotelBookingStatus.PAYMENT_PENDING, b.getStatus());
+    }
+
+    // ── review fixes: unknown supplier outcome, lost confirm, refund retry ──
+
+    @Test
+    void confirm_unclearSupplierResult_lookupFindsBooking_confirms() throws Exception {
+        HotelBooking b = pending();
+        when(razorpay.verifyPaymentSignature(any(), any(), any())).thenReturn(true);
+        when(adapter.book(any())).thenThrow(new HotelSupplierException("timeout", null, null, null, false));
+        when(adapter.findBooking(b.getId().toString()))
+                .thenReturn(Optional.of(new SupplierBookingResult("BK7", "CONFIRMED", null, 500000)));
+
+        assertEquals("CONFIRMED", svc.confirmPayment(user, b.getId(), new ConfirmPaymentRequest("order_1", "pay_1", "sig")).status());
+        assertEquals("BK7", b.getSupplierBookingId());
+        verify(razorpay, never()).refund(any(), anyLong(), any());
+    }
+
+    @Test
+    void confirm_unclearSupplierResult_noLookup_staysPaid_noRefund() throws Exception {
+        HotelBooking b = pending();
+        when(razorpay.verifyPaymentSignature(any(), any(), any())).thenReturn(true);
+        when(adapter.book(any())).thenThrow(new HotelSupplierException("502", null, 502, null, false));
+        when(adapter.findBooking(any())).thenThrow(new HotelSupplierException("down", null, null, null, false));
+
+        assertEquals("PAID", svc.confirmPayment(user, b.getId(), new ConfirmPaymentRequest("order_1", "pay_1", "sig")).status());
+        assertTrue(b.getFailureReason().contains("unclear"));
+        verify(razorpay, never()).refund(any(), anyLong(), any());
+    }
+
+    @Test
+    void adminRetry_paid_rebooksIdempotently() throws Exception {
+        HotelBooking b = pending();
+        b.setStatus(HotelBookingStatus.PAID);
+        b.setRazorpayPaymentId("pay_1");
+        when(adapter.book(any())).thenReturn(new SupplierBookingResult("BK8", "CONFIRMED", null, 0));
+        assertEquals(HotelBookingStatus.CONFIRMED, svc.adminRetry(b.getId()).getStatus());
+        verify(adapter).book(argThat(r -> r.clientReference().equals(b.getId().toString())));
+    }
+
+    @Test
+    void paymentOrder_whenOrderAlreadyPaid_recoversInsteadOfNewOrder() throws Exception {
+        HotelBooking b = pending();
+        b.setPriceExpiresAt(Instant.now().minusSeconds(60));          // lock lapsed while paying
+        when(razorpay.isConfigured()).thenReturn(true);
+        when(razorpay.capturedPaymentId("order_1")).thenReturn(Optional.of("pay_lost"));
+        when(adapter.book(any())).thenReturn(new SupplierBookingResult("BK9", "CONFIRMED", null, 0));
+
+        assertThrows(IllegalStateException.class, () -> svc.createPaymentOrder(user, b.getId(),
+                new PaymentOrderRequest(new GuestInput("A", "B", "a@b.in", "9999999999"), null)));
+        assertEquals(HotelBookingStatus.CONFIRMED, b.getStatus());
+        assertEquals("pay_lost", b.getRazorpayPaymentId());
+        verify(razorpay, never()).createOrder(anyLong(), any());
+    }
+
+    @Test
+    void cancel_refundFails_thenAdminRetryPaysRefundDue() throws Exception {
+        HotelBooking b = confirmed();
+        when(adapter.cancel("BK1")).thenReturn(new SupplierCancelResult(true, "CANCELLED", 0, 500000));
+        when(razorpay.refund("pay_1", 550000L, "HBTEST0001"))
+                .thenThrow(new IllegalStateException("razorpay down"))
+                .thenReturn("rfnd_ok");
+
+        svc.cancel(user, b.getId());
+        assertEquals(550000L, b.getRefundDuePaise());
+        assertNull(b.getRefundId());
+
+        svc.adminRetry(b.getId());
+        assertEquals("rfnd_ok", b.getRefundId());
+        assertEquals(550000L, b.getRefundAmountPaise());
+    }
+
+    @Test
+    void cancel_unclearReply_butCancelledAtSupplier_recordsWithoutAutoRefund() throws Exception {
+        HotelBooking b = confirmed();
+        when(adapter.cancel("BK1")).thenThrow(new HotelSupplierException("timeout", null, null, null, false));
+        when(adapter.getBooking("BK1")).thenReturn(Optional.of(new SupplierBookingResult("BK1", "CANCELLED", null, 0)));
+
+        assertEquals("CANCELLED", svc.cancel(user, b.getId()).status());
+        assertNull(b.getRefundDuePaise());
+        verify(razorpay, never()).refund(any(), anyLong(), any());
+    }
+
+    @Test
+    void cancel_supplierRefuses409_staysConfirmed() throws Exception {
+        HotelBooking b = confirmed();
+        when(adapter.cancel("BK1")).thenThrow(new HotelSupplierException("40901", "40901", 409, null, true));
+        assertThrows(IllegalStateException.class, () -> svc.cancel(user, b.getId()));
+        assertEquals(HotelBookingStatus.CONFIRMED, b.getStatus());
     }
 }

@@ -249,6 +249,20 @@ public class EmailContext {
     public boolean getIsInternational() { return isInternational; }
     public void setIsInternational(boolean isInternational) { this.isInternational = isInternational; }
 
+    // Partner-hotel fields (hotel-supply-service). Hotel name/city/dates/guests/amounts reuse
+    // listingTitle, listingCity, checkIn, checkOut, nights, rooms, adults, children,
+    // totalAmount, refundAmount and bookingUrl.
+    private String hotelRoomName;
+    private String hotelConfirmationCode;
+    private boolean hotelRefunded;
+
+    public String getHotelRoomName() { return hotelRoomName; }
+    public void setHotelRoomName(String hotelRoomName) { this.hotelRoomName = hotelRoomName; }
+    public String getHotelConfirmationCode() { return hotelConfirmationCode; }
+    public void setHotelConfirmationCode(String hotelConfirmationCode) { this.hotelConfirmationCode = hotelConfirmationCode; }
+    public boolean getHotelRefunded() { return hotelRefunded; }
+    public void setHotelRefunded(boolean hotelRefunded) { this.hotelRefunded = hotelRefunded; }
+
     // Getters and setters
     public String getGuestName() { return guestName; }
     public void setGuestName(String guestName) { this.guestName = guestName; }

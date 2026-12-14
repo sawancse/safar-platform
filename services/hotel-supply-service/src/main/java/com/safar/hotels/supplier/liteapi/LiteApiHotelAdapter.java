@@ -205,9 +205,9 @@ public class LiteApiHotelAdapter implements HotelSupplyAdapter {
             if ("4005".equals(e.getSupplierCode())) {
                 // Duplicate clientReference: an earlier attempt already booked. Fetch it instead.
                 log.warn("LiteAPI says booking {} already exists; fetching it", r.clientReference());
-                JsonNode root = call(HttpMethod.GET,
-                        cfg().getBookUrl() + "/bookings?clientReference=" + urlSafe(r.clientReference()), null);
-                return requireConfirmed(LiteApiMapper.parseBooking(root));
+                return requireConfirmed(findBooking(r.clientReference())
+                        .orElseThrow(() -> new HotelSupplierException("LiteAPI reported a duplicate booking but none was found",
+                                "4005", 200, null, false)));
             }
             throw e;
         }
@@ -215,10 +215,34 @@ public class LiteApiHotelAdapter implements HotelSupplyAdapter {
 
     private SupplierBookingResult requireConfirmed(SupplierBookingResult b) {
         if (!"CONFIRMED".equalsIgnoreCase(b.status())) {
+            String s = b.status() == null ? "" : b.status().toUpperCase(java.util.Locale.ROOT);
+            boolean definite = s.startsWith("FAIL") || s.startsWith("CANCEL") || s.startsWith("REJECT");
             throw new HotelSupplierException("LiteAPI booking " + b.supplierBookingId()
-                    + " is " + b.status() + ", not CONFIRMED");
+                    + " is " + b.status() + ", not CONFIRMED", null, 200, null, definite);
         }
         return b;
+    }
+
+    @Override
+    public Optional<SupplierBookingResult> findBooking(String clientReference) {
+        try {
+            JsonNode root = call(HttpMethod.GET,
+                    cfg().getBookUrl() + "/bookings?clientReference=" + urlSafe(clientReference), null);
+            JsonNode d = root.path("data");
+            if (d.isMissingNode() || d.isNull() || (d.isArray() && d.isEmpty())) return Optional.empty();
+            return Optional.of(LiteApiMapper.parseBooking(root));
+        } catch (HotelSupplierException e) {
+            log.warn("LiteAPI booking lookup by clientReference {} failed: {}", clientReference, e.getMessage());
+            throw e;
+        }
+    }
+
+    @Override
+    public Optional<SupplierBookingResult> getBooking(String supplierBookingId) {
+        JsonNode root = call(HttpMethod.GET, cfg().getBookUrl() + "/bookings/" + urlSafe(supplierBookingId), null);
+        JsonNode d = root.path("data");
+        if (d.isMissingNode() || d.isNull()) return Optional.empty();
+        return Optional.of(LiteApiMapper.parseBooking(root));
     }
 
     @Override
@@ -245,8 +269,9 @@ public class LiteApiHotelAdapter implements HotelSupplyAdapter {
             JsonNode root = mapper.readTree(raw == null || raw.isBlank() ? "{}" : raw);
             String code = LiteApiMapper.errorCode(root);
             if (code != null) {
+                // The supplier answered and refused: a definite "no".
                 throw new HotelSupplierException("LiteAPI error " + code + ": "
-                        + LiteApiMapper.errorMessage(root), code, null);
+                        + LiteApiMapper.errorMessage(root), code, 200, null, true);
             }
             return root;
         } catch (WebClientResponseException e) {
@@ -256,12 +281,13 @@ public class LiteApiHotelAdapter implements HotelSupplyAdapter {
             String msg = LiteApiMapper.errorMessage(err);
             throw new HotelSupplierException("LiteAPI " + e.getStatusCode().value() + " on "
                     + method + " " + path(url) + (code == null ? "" : " (code " + code + ")")
-                    + (msg == null ? "" : ": " + msg), code, e);
+                    + (msg == null ? "" : ": " + msg), code, e.getStatusCode().value(), e,
+                    HotelSupplierException.isDefiniteHttp(e.getStatusCode().value()));
         } catch (HotelSupplierException e) {
             throw e;
         } catch (Exception e) {
             throw new HotelSupplierException("LiteAPI call failed on " + method + " " + path(url)
-                    + ": " + e.getMessage(), null, e);
+                    + ": " + e.getMessage(), null, null, e, false);   // no reply: outcome unknown
         }
     }
 

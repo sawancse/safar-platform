@@ -43,6 +43,7 @@ const menuItems = [
   { key: '/vendors',         icon: <ShopOutlined />,       label: 'Vendors' },
   { key: '/service-listings',icon: <SafetyOutlined />,    label: 'Service Listings' },
   { key: '/commission-rates', icon: <FundOutlined />,     label: 'Commission Rates' },
+  { key: '/hotel-supply',    icon: <span>🏨</span>,         label: 'Hotel Supply' },
   { key: '/vendor-leads',    icon: <ShopOutlined />,       label: 'Vendor Leads' },
   { key: '/vendor-invites',  icon: <ApiOutlined />,        label: 'Vendor Invites' },
   { key: '/insurance-leads', icon: <SafetyOutlined />,     label: 'Insurance Leads' },

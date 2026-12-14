@@ -940,4 +940,29 @@ export const adminApi = {
     });
     return presign.publicUrl;
   },
+
+  // ── Hotel supply (hotel-supply-service: LiteAPI / TBO) ──
+  hotelSuppliers(token: string) {
+    return axios.get(`${BASE}/hotels/admin/suppliers`, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  hotelBookings(token: string, status?: string, page = 0, size = 50) {
+    const qs = new URLSearchParams({ page: String(page), size: String(size) });
+    if (status) qs.set('status', status);
+    return axios.get(`${BASE}/hotels/admin/bookings?${qs.toString()}`, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  retryHotelBooking(id: string, token: string) {
+    return axios.post(`${BASE}/hotels/admin/bookings/${id}/retry`, null, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  hotelMarkupRules(token: string) {
+    return axios.get(`${BASE}/hotels/admin/markup-rules`, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  createHotelMarkupRule(body: {
+    supplier?: string | null; city?: string | null; minStars?: number | null;
+    percent: number; fixedPaise?: number; priority?: number; active?: boolean; note?: string;
+  }, token: string) {
+    return axios.post(`${BASE}/hotels/admin/markup-rules`, body, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  deleteHotelMarkupRule(id: string, token: string) {
+    return axios.delete(`${BASE}/hotels/admin/markup-rules/${id}`, { headers: authHeaders(token) });
+  },
 };

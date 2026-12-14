@@ -103,6 +103,8 @@ public class HotelBooking {
     private String razorpayPaymentId;
     private String refundId;
     private Long refundAmountPaise;
+    /** Owed to the guest after a cancellation; set before the refund call so a failure can be retried. */
+    private Long refundDuePaise;
     private Long supplierCancelFeePaise;
 
     @Column(columnDefinition = "TEXT")
