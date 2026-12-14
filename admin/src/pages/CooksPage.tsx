@@ -137,7 +137,7 @@ export default function CooksPage() {
 
   // ── Event category quick-filter (chip strip above Events table) ──
   type EventCategory = 'ALL' | 'COOK' | 'PANDIT_PUJA' | 'DESIGNER_CAKE'
-    | 'EVENT_DECOR' | 'LIVE_MUSIC' | 'STAFF_HIRE' | 'APPLIANCE_RENTAL' | 'DRIVER_HIRE' | 'VENUE' | 'TENT_HOUSE';
+    | 'EVENT_DECOR' | 'LIVE_MUSIC' | 'STAFF_HIRE' | 'APPLIANCE_RENTAL' | 'DRIVER_HIRE' | 'VENUE' | 'TENT_HOUSE' | 'MEHENDI';
   const [eventCategory, setEventCategory] = useState<EventCategory>('ALL');
 
   const loadData = () => {
@@ -199,7 +199,7 @@ export default function CooksPage() {
       if (typeof t !== 'string') return null;
       const aliases: Record<string, string> = { DESIGNER_CAKE: 'CAKE_DESIGNER' };
       const normalized = aliases[t] ?? t;
-      const allowed = ['CAKE_DESIGNER', 'EVENT_DECOR', 'PANDIT_PUJA', 'LIVE_MUSIC', 'APPLIANCE_RENTAL', 'STAFF_HIRE', 'DRIVER_HIRE', 'VENUE', 'TENT_HOUSE'];
+      const allowed = ['CAKE_DESIGNER', 'EVENT_DECOR', 'PANDIT_PUJA', 'LIVE_MUSIC', 'APPLIANCE_RENTAL', 'STAFF_HIRE', 'DRIVER_HIRE', 'VENUE', 'TENT_HOUSE', 'MEHENDI'];
       return allowed.includes(normalized) ? normalized : null;
     } catch { /* legacy menu_description, no type */ }
     return null;
@@ -224,6 +224,7 @@ export default function CooksPage() {
       DRIVER_HIRE:      'purple',
       VENUE:            'gold',
       TENT_HOUSE:       'volcano',
+      MEHENDI:          'green',
     };
     switch (md.type) {
       case 'LIVE_MUSIC':       return { label: md.genreLabel ? `Live Singer · ${md.genreLabel}` : 'Live Singer',         color: palette.LIVE_MUSIC };
@@ -237,7 +238,11 @@ export default function CooksPage() {
         return { label: `${n} × ${role}${n > 1 ? 's' : ''}`, color: palette.STAFF_HIRE };
       }
       case 'APPLIANCE_RENTAL': return { label: 'Appliance Rental', color: palette.APPLIANCE_RENTAL };
-      case 'TENT_HOUSE':       return { label: 'Tent House', color: palette.TENT_HOUSE };
+      case 'TENT_HOUSE': {
+        const fns: string[] = md.tent?.functions || [];
+        return { label: fns.length ? `Tent House · ${fns.map(f => f.charAt(0) + f.slice(1).toLowerCase()).join(', ')}` : 'Tent House', color: palette.TENT_HOUSE };
+      }
+      case 'MEHENDI':          return { label: 'Mehndi Artist', color: palette.MEHENDI };
       case 'VENUE': {
         const v = md.venue || {};
         const menu = v.packageName ? `${v.packageName} (${v.packageType === 'NON_VEG' ? 'non-veg' : 'veg'})` : 'venue only';
@@ -656,6 +661,7 @@ export default function CooksPage() {
         { text: 'Driver Hire',      value: 'DRIVER_HIRE' },
         { text: 'Venue',            value: 'VENUE' },
         { text: 'Tent House',       value: 'TENT_HOUSE' },
+        { text: 'Mehndi Artist',    value: 'MEHENDI' },
       ],
       onFilter: (val: any, r: any) => {
         const t = bespokeServiceType(r.menuDescription);
@@ -1017,11 +1023,11 @@ export default function CooksPage() {
             const counts: Record<EventCategory, number> = {
               ALL: events.length,
               COOK: 0, PANDIT_PUJA: 0, DESIGNER_CAKE: 0, EVENT_DECOR: 0,
-              LIVE_MUSIC: 0, STAFF_HIRE: 0, APPLIANCE_RENTAL: 0, DRIVER_HIRE: 0, VENUE: 0, TENT_HOUSE: 0,
+              LIVE_MUSIC: 0, STAFF_HIRE: 0, APPLIANCE_RENTAL: 0, DRIVER_HIRE: 0, VENUE: 0, TENT_HOUSE: 0, MEHENDI: 0,
             };
             const pending: Record<EventCategory, number> = {
               ALL: 0, COOK: 0, PANDIT_PUJA: 0, DESIGNER_CAKE: 0, EVENT_DECOR: 0,
-              LIVE_MUSIC: 0, STAFF_HIRE: 0, APPLIANCE_RENTAL: 0, DRIVER_HIRE: 0, VENUE: 0, TENT_HOUSE: 0,
+              LIVE_MUSIC: 0, STAFF_HIRE: 0, APPLIANCE_RENTAL: 0, DRIVER_HIRE: 0, VENUE: 0, TENT_HOUSE: 0, MEHENDI: 0,
             };
             events.forEach(e => {
               const c = categoryOf(e);
@@ -1042,6 +1048,7 @@ export default function CooksPage() {
               { key: 'DRIVER_HIRE',      label: 'Driver',      emoji: '🚗', color: '#4f46e5' },
               { key: 'VENUE',            label: 'Venue',       emoji: '🏛️', color: '#b45309' },
               { key: 'TENT_HOUSE',       label: 'Tent House',  emoji: '⛺', color: '#c2410c' },
+              { key: 'MEHENDI',          label: 'Mehndi',      emoji: '🌿', color: '#15803d' },
             ];
 
             return (

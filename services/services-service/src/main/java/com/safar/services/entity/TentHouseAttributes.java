@@ -39,4 +39,12 @@ public class TentHouseAttributes extends ServiceListing {
 
     @Column(name = "crew_size_default")
     private Integer crewSizeDefault;
+
+    /** Days (setup to removal) the package price covers (V42). Null = 1. */
+    @Column(name = "included_days")
+    private Integer includedDays;
+
+    /** Charge per day beyond includedDays, in rupees (V42). Null = not charged up front. */
+    @Column(name = "extra_day_rupees")
+    private Integer extraDayRupees;
 }

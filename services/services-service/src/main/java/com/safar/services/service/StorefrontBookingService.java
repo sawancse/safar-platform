@@ -9,6 +9,7 @@ import com.safar.services.entity.PartnerVendor;
 import com.safar.services.entity.ServiceItem;
 import com.safar.services.entity.ServiceListing;
 import com.safar.services.entity.ServiceListingAvailability;
+import com.safar.services.entity.TentHouseAttributes;
 import com.safar.services.entity.enums.EventBookingStatus;
 import com.safar.services.entity.enums.ServiceListingStatus;
 import com.safar.services.entity.enums.VendorAssignmentStatus;
@@ -109,12 +110,26 @@ public class StorefrontBookingService {
             if (ln != null && ln.itemId() != null && ln.choices() != null) choices.putIfAbsent(ln.itemId(), ln.choices());
         }
 
+        // Occasion (any type) + tent house details
+        String occasion = EventDetails.occasion(req.occasion());
+        TentHouseAttributes tent = listing instanceof TentHouseAttributes t ? t : null;
+        List<String> functions = tent != null ? EventDetails.tentFunctions(req.functions()) : null;
+        Map<String, Object> site = tent != null ? EventDetails.tentSite(req.site()) : null;
+
         // Dates + lead time
         boolean rental = "APPLIANCE_RENTAL".equals(listing.getServiceType());
+        boolean multiDay = rental || tent != null;
         LocalDate start = req.startDate();
-        if (start == null) throw new IllegalArgumentException(rental ? "Delivery date is required" : "Date is required");
-        LocalDate end = rental ? (req.endDate() != null ? req.endDate() : start) : start;
-        if (end.isBefore(start)) throw new IllegalArgumentException("Pickup date can't be before the delivery date");
+        if (start == null) {
+            throw new IllegalArgumentException(rental ? "Delivery date is required" : tent != null ? "Setup date is required" : "Date is required");
+        }
+        LocalDate end = multiDay ? (req.endDate() != null ? req.endDate() : start) : start;
+        if (end.isBefore(start)) {
+            throw new IllegalArgumentException(tent != null ? "Removal date can't be before the setup date"
+                    : "Pickup date can't be before the delivery date");
+        }
+        EventDetails.TentDays tentDays = tent != null
+                ? EventDetails.tentDays(start, end, tent.getIncludedDays(), tent.getExtraDayRupees()) : null;
 
         LocalDate today = LocalDate.now(IST);
         int leadHours = leadTimeHours(listing, requested.keySet(), items);
@@ -152,8 +167,17 @@ public class StorefrontBookingService {
                 .or(() -> partnerVendorRepo.findAllByUserId(listing.getVendorUserId()).stream().findFirst())
                 .orElseThrow(() -> new IllegalStateException("This vendor isn't set up to take bookings yet"));
 
+        java.math.BigDecimal commissionRate = commissionRateService.effectiveRate(listing);
         StorefrontPricing.Quote q = StorefrontPricing.quote(requested, items, units,
-                commissionRateService.effectiveRate(listing), listing.getServiceType(), choices);
+                commissionRate, listing.getServiceType(), choices);
+        // Tent houses: package price covers includedDays; each extra day is added on top.
+        StorefrontPricing.Split amounts = tentDays != null && tentDays.extraPaise() > 0
+                ? StorefrontPricing.split(q.totalPaise() + tentDays.extraPaise(), commissionRate)
+                : new StorefrontPricing.Split(q.totalPaise(), q.advancePaise(), q.balancePaise(),
+                        q.platformFeePaise(), q.vendorPayoutPaise());
+        Map<String, Object> extras = new LinkedHashMap<>();
+        if (occasion != null) extras.put("occasion", occasion);
+        if (tent != null) extras.put("tent", tentDetails(functions, site, start, end, tentDays));
         // Appliance rentals: refundable deposit per item, charged with the advance and held by the platform.
         DepositService.Deposit deposit = listing instanceof ApplianceRentalAttributes
                 ? DepositService.compute(requested, items) : DepositService.Deposit.NONE;
@@ -171,23 +195,23 @@ public class StorefrontBookingService {
                 .eventType(listing.getServiceType())
                 .eventDate(start)
                 .eventTime(isBlank(req.eventTime()) ? "09:00" : req.eventTime().trim())
-                .durationHours(rental ? units * 24 : 4)
-                .guestCount(1)
+                .durationHours(rental ? units * 24 : tentDays != null ? tentDays.days() * 24 : 4)
                 .venueAddress(req.venueAddress().trim())
                 .city(trimOrNull(req.city()) != null ? req.city().trim() : listing.getHomeCity())
                 .pincode(trimOrNull(req.pincode()))
                 .serviceListingId(listingId)
-                .menuDescription(menuDescription(menuType, listing, q, start, end, cov, request, deposit))
+                .guestCount(site != null && site.get("guests") instanceof Integer g ? g : 1)
+                .menuDescription(menuDescription(menuType, listing, q, amounts, start, end, cov, request, deposit, extras))
                 .pricePerPlatePaise(0L)
                 .totalFoodPaise(0L)
-                .otherAddonsPaise(q.totalPaise())
-                .totalAmountPaise(q.totalPaise())
-                .advanceAmountPaise(q.advancePaise() + deposit.totalPaise())   // deposit rides with the advance
-                .balanceAmountPaise(q.balancePaise())
+                .otherAddonsPaise(amounts.totalPaise())
+                .totalAmountPaise(amounts.totalPaise())
+                .advanceAmountPaise(amounts.advancePaise() + deposit.totalPaise())   // deposit rides with the advance
+                .balanceAmountPaise(amounts.balancePaise())
                 .depositPaise(deposit.totalPaise() > 0 ? deposit.totalPaise() : null)
                 .depositStatus(deposit.totalPaise() > 0 ? DepositService.UNPAID : null)
-                .platformFeePaise(q.platformFeePaise())
-                .chefEarningsPaise(q.vendorPayoutPaise())
+                .platformFeePaise(amounts.platformFeePaise())
+                .chefEarningsPaise(amounts.vendorPayoutPaise())
                 .specialRequests(trimOrNull(req.notes()))
                 // PAY_ADVANCE: fixed vendor price → no quote step; customer pays the advance next.
                 // REQUEST_FIRST: INQUIRY until the vendor accepts (CONFIRMED = payment link live).
@@ -205,13 +229,13 @@ public class StorefrontBookingService {
                 .assignedAt(OffsetDateTime.now())
                 // A request pages the vendor right away; a pay-first booking only once paid.
                 .respondBy(request ? OffsetDateTime.now().plusHours(respondHours) : null)
-                .payoutPaise(q.vendorPayoutPaise())
+                .payoutPaise(amounts.vendorPayoutPaise())
                 .adminNotes((request ? "Booking request" : "Booked directly") + " from storefront /" + listing.getVendorSlug())
                 .build());
 
         log.info("Storefront {} {} ref={} listing={} vendor={} customer={} total={} units={}",
                 request ? "request" : "booking", saved.getId(), saved.getBookingRef(), listingId,
-                vendor.getId(), customerId, q.totalPaise(), units);
+                vendor.getId(), customerId, amounts.totalPaise(), units);
         eventBookingService.publish("event.booking.created", saved);
         return saved;
     }
@@ -424,9 +448,29 @@ public class StorefrontBookingService {
         return Math.max(0, h);
     }
 
+    /** md.tent: what the tent is for, the site, and the day count / extra-day charge. */
+    static Map<String, Object> tentDetails(List<String> functions, Map<String, Object> site,
+                                           LocalDate setup, LocalDate removal, EventDetails.TentDays d) {
+        Map<String, Object> t = new LinkedHashMap<>();
+        t.put("functions", functions);
+        t.put("site", site);
+        t.put("setupDate", setup.toString());
+        t.put("removalDate", removal.toString());
+        t.put("days", d.days());
+        t.put("includedDays", d.includedDays());
+        if (d.extraDays() > 0) {
+            t.put("extraDays", d.extraDays());
+            t.put("extraDayPaise", d.extraDayPaise());
+            t.put("extraPaise", d.extraPaise());
+        }
+        return t;
+    }
+
     private static String menuDescription(String type, ServiceListing l, StorefrontPricing.Quote q,
+                                          StorefrontPricing.Split amounts,
                                           LocalDate start, LocalDate end, ServiceCoverage.Result cov,
-                                          boolean request, DepositService.Deposit deposit) {
+                                          boolean request, DepositService.Deposit deposit,
+                                          Map<String, Object> extras) {
         Map<String, Object> md = new LinkedHashMap<>();
         md.put("type", type != null ? type : l.getServiceType());
         md.put("source", "STOREFRONT");
@@ -452,7 +496,8 @@ public class StorefrontBookingService {
             lines.add(m);
         }
         md.put("items", lines);
-        md.put("breakdown", Map.of("total", q.totalPaise(), "advance", q.advancePaise(), "balance", q.balancePaise()));
+        md.put("breakdown", Map.of("total", amounts.totalPaise(), "advance", amounts.advancePaise(), "balance", amounts.balancePaise()));
+        if (extras != null) md.putAll(extras);
         if (deposit != null && deposit.totalPaise() > 0) {
             List<Map<String, Object>> dl = new ArrayList<>();
             for (DepositService.Line d : deposit.lines()) {

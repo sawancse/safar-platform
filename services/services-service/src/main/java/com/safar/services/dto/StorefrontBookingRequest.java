@@ -9,8 +9,8 @@ import java.util.UUID;
  * Customer books a specific vendor's storefront items. Prices are NOT accepted
  * from the client — the server prices each line from the vendor's ServiceItem.
  *
- * endDate is the pickup / last day for rentals (inclusive); ignored for
- * single-day services.
+ * endDate is the pickup / last day for rentals and the tent removal day for
+ * tent houses (inclusive); ignored for single-day services.
  */
 public record StorefrontBookingRequest(
         List<Line> items,
@@ -23,8 +23,18 @@ public record StorefrontBookingRequest(
         String customerName,
         String customerPhone,
         String customerEmail,
-        String notes
+        String notes,
+        String occasion,                    // optional: HALDI, MEHENDI, WEDDING, … (EventDetails.OCCASIONS)
+        List<String> functions,             // TENT_HOUSE: functions the tent is for
+        Map<String, Object> site            // TENT_HOUSE: siteType, groundType, areaSqft, guests, power
 ) {
+    public StorefrontBookingRequest(List<Line> items, LocalDate startDate, LocalDate endDate, String eventTime,
+                                    String venueAddress, String city, String pincode, String customerName,
+                                    String customerPhone, String customerEmail, String notes) {
+        this(items, startDate, endDate, eventTime, venueAddress, city, pincode, customerName,
+                customerPhone, customerEmail, notes, null, null, null);
+    }
+
     /**
      * @param choices customer's per-item choices, e.g. for a singer:
      *                genre, sound (WITH | WITHOUT), arrivalTime (HH:mm), songRequests.

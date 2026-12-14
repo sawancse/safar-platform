@@ -89,6 +89,9 @@ public class ServiceListingService {
         combined.remove("rateCard");   // set via updateDriverRates only
 
         ServiceListing entity = objectMapper.convertValue(combined, entityClassFor(type));
+        // Tent houses quote each job (site, size, days), so they start as request-first;
+        // the vendor can switch to pay-at-checkout later.
+        if (entity instanceof TentHouseAttributes && entity.getBookingMode() == null) entity.setBookingMode("REQUEST_FIRST");
         ServiceListing saved = repo.save(entity);
         // service_type is the JOINED-inheritance @DiscriminatorColumn (insertable=false),
         // so Hibernate writes the column from @DiscriminatorValue but does NOT populate the
@@ -298,6 +301,7 @@ public class ServiceListingService {
             case DRIVER_HIRE -> DriverAttributes.class;
             case VENUE -> VenueAttributes.class;
             case TENT_HOUSE -> TentHouseAttributes.class;
+            case MEHENDI -> MehendiAttributes.class;
             // V2 types fall back to parent until child tables are added
             default -> throw new IllegalArgumentException(
                     "service_type " + type + " not yet supported in MVP");
@@ -547,6 +551,7 @@ public class ServiceListingService {
             case "DRIVER_HIRE"   -> VendorServiceType.DRIVER_HIRE;
             case "VENUE"         -> VendorServiceType.VENUE;
             case "TENT_HOUSE"    -> VendorServiceType.TENT_HOUSE;
+            case "MEHENDI"       -> VendorServiceType.MEHENDI;
             default             -> null;
         };
     }

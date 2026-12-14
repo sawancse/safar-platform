@@ -660,6 +660,7 @@ public class EmailContext {
             case "DRIVER_HIRE"      -> "driver";
             case "VENUE"            -> "venue";
             case "TENT_HOUSE"       -> "tent house";
+            case "MEHENDI"          -> "mehndi";
             case "APPLIANCE_RENTAL" -> "appliance rental";
             case "COOK", "CHEF"     -> "catering";
             default                  -> "event";
@@ -680,6 +681,7 @@ public class EmailContext {
             case "DRIVER_HIRE"      -> "driver partner";
             case "VENUE"            -> "venue";
             case "TENT_HOUSE"       -> "tent house";
+            case "MEHENDI"          -> "mehndi artist";
             case "APPLIANCE_RENTAL" -> "rental partner";
             case "COOK", "CHEF"     -> "chef";
             default                  -> "service partner";
@@ -698,6 +700,7 @@ public class EmailContext {
             case "DRIVER_HIRE"      -> "Drivers • Trips";
             case "VENUE"            -> "Venues • Weddings";
             case "TENT_HOUSE"       -> "Tents • Weddings";
+            case "MEHENDI"          -> "Mehndi • Weddings";
             case "APPLIANCE_RENTAL" -> "Rentals • Events";
             case "COOK", "CHEF"     -> "Cooks • Events";
             default                  -> "Events";
@@ -724,6 +727,7 @@ public class EmailContext {
             case "DRIVER_HIRE"      -> "BhramanKaro — Verified drivers for your car";
             case "VENUE"            -> "BhramanKaro — Venues for every celebration";
             case "TENT_HOUSE"       -> "BhramanKaro — Tents and pandals for every function";
+            case "MEHENDI"          -> "BhramanKaro — Mehndi artists for every celebration";
             case "APPLIANCE_RENTAL" -> "BhramanKaro — Event rentals, on time";
             case "COOK", "CHEF"     -> "BhramanKaro Cooks — Home-cooked, Happiness Delivered";
             default                  -> "BhramanKaro — Events made simple";
@@ -743,6 +747,7 @@ public class EmailContext {
             case "DRIVER_HIRE"      -> "BhramanKaro Drivers Team";
             case "VENUE"            -> "BhramanKaro Venues Team";
             case "TENT_HOUSE"       -> "BhramanKaro Tent House Team";
+            case "MEHENDI"          -> "BhramanKaro Mehndi Team";
             case "APPLIANCE_RENTAL" -> "BhramanKaro Rentals Team";
             case "COOK", "CHEF"     -> "BhramanKaro Cooks Team";
             default                  -> "BhramanKaro Team";

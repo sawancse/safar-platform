@@ -48,7 +48,7 @@ const SERVICE_TYPES = [
   { value: 'TENT_HOUSE',     label: '⛺ Tent House' },
   { value: 'PHOTOGRAPHER',   label: '📷 Photographer' },
   { value: 'DJ',             label: '🎧 DJ' },
-  { value: 'MEHENDI',        label: '🌿 Mehendi' },
+  { value: 'MEHENDI',        label: '🌿 Mehndi artist' },
   { value: 'MAKEUP_ARTIST',  label: '💄 Makeup Artist' },
 ];
 

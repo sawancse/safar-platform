@@ -42,6 +42,8 @@ public record ServiceListingResponse(
         String bookingMode,
         java.util.Map<String, Object> driverRates,   // DRIVER_HIRE only: the partner's rate card
         java.util.Map<String, Object> venue,         // VENUE only: venue details + rate card (see venueOf)
+        java.util.Map<String, Object> tentHouse,     // TENT_HOUSE only: tents, supplies, included days, extra-day rate
+        java.util.Map<String, Object> mehendi,       // MEHENDI only: styles, henna, team
         BigDecimal avgRating,
         Integer ratingCount,
         Integer completedBookingsCount,
@@ -86,6 +88,8 @@ public record ServiceListingResponse(
                 l.getBookingMode() == null ? "PAY_ADVANCE" : l.getBookingMode(),
                 l instanceof com.safar.services.entity.DriverAttributes d ? d.getRateCard() : null,
                 l instanceof com.safar.services.entity.VenueAttributes v ? venueOf(v) : null,
+                l instanceof com.safar.services.entity.TentHouseAttributes t ? tentOf(t) : null,
+                l instanceof com.safar.services.entity.MehendiAttributes mh ? mehendiOf(mh) : null,
                 l.getAvgRating(),
                 l.getRatingCount(),
                 l.getCompletedBookingsCount(),
@@ -100,6 +104,30 @@ public record ServiceListingResponse(
                 l.getCreatedAt(),
                 l.getUpdatedAt()
         );
+    }
+
+    static java.util.Map<String, Object> tentOf(com.safar.services.entity.TentHouseAttributes t) {
+        java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("tentTypes", t.getTentTypes());
+        m.put("supplies", t.getSupplies());
+        m.put("maxCoveredAreaSqft", t.getMaxCoveredAreaSqft());
+        m.put("largestEventHandledPax", t.getLargestEventHandledPax());
+        m.put("setupIncluded", t.getSetupIncluded());
+        m.put("crewSizeDefault", t.getCrewSizeDefault());
+        m.put("includedDays", t.getIncludedDays());
+        m.put("extraDayRupees", t.getExtraDayRupees());
+        return m;
+    }
+
+    static java.util.Map<String, Object> mehendiOf(com.safar.services.entity.MehendiAttributes x) {
+        java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("mehendiStyles", x.getMehendiStyles());
+        m.put("organicHenna", x.getOrganicHenna());
+        m.put("teamSize", x.getTeamSize());
+        m.put("guestHandsPerHour", x.getGuestHandsPerHour());
+        m.put("experienceYears", x.getExperienceYears());
+        m.put("travelsToVenue", x.getTravelsToVenue());
+        return m;
     }
 
     static java.util.Map<String, Object> venueOf(com.safar.services.entity.VenueAttributes v) {

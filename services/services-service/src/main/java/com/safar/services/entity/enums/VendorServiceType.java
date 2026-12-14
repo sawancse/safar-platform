@@ -9,5 +9,6 @@ public enum VendorServiceType {
     STAFF_HIRE,
     DRIVER_HIRE,
     VENUE,
-    TENT_HOUSE
+    TENT_HOUSE,
+    MEHENDI
 }

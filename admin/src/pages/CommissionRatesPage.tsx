@@ -33,7 +33,7 @@ const SERVICE_TYPES = [
   { key: 'TENT_HOUSE',       label: 'Tent House',     emoji: '⛺' },
   { key: 'PHOTOGRAPHER',     label: 'Photographer',   emoji: '📷' },
   { key: 'DJ',               label: 'DJ',             emoji: '🎧' },
-  { key: 'MEHENDI',          label: 'Mehendi',        emoji: '🌿' },
+  { key: 'MEHENDI',          label: 'Mehndi',         emoji: '🌿' },
   { key: 'MAKEUP_ARTIST',    label: 'Makeup Artist',  emoji: '💄' },
 ];
 
