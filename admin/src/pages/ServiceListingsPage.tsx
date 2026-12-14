@@ -87,6 +87,7 @@ const SERVICE_TYPE_ICON: Record<string, string> = {
   APPLIANCE_RENTAL: '🍳',
   DRIVER_HIRE: '🚗',
   VENUE: '🏛️',
+  TENT_HOUSE: '⛺',
   PHOTOGRAPHER: '📷',
   DJ: '🎧',
   MEHENDI: '🌿',

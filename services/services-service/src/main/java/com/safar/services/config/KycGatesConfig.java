@@ -75,6 +75,11 @@ public class KycGatesConfig {
                 KycDocumentType.AADHAAR, KycDocumentType.PAN));
         OPTIONAL.put(ServiceListingType.VENUE, Set.of(KycDocumentType.GST, KycDocumentType.FSSAI));
 
+        // TENT_HOUSE — no statutory gate; insurance recommended (structures, wiring, generators)
+        REQUIRED.put(ServiceListingType.TENT_HOUSE, Set.of(
+                KycDocumentType.AADHAAR, KycDocumentType.PAN));
+        OPTIONAL.put(ServiceListingType.TENT_HOUSE, Set.of(KycDocumentType.GST, KycDocumentType.INSURANCE));
+
         // V2 types — minimal gates until each launches
         for (ServiceListingType v2 : new ServiceListingType[]{
                 ServiceListingType.PHOTOGRAPHER, ServiceListingType.DJ,

@@ -1104,6 +1104,7 @@ public class EventBookingService {
             case "APPLIANCE_RENTAL" -> "APPLIANCE_RENTAL";
             case "DRIVER_HIRE"   -> "DRIVER_HIRE";
             case "VENUE"         -> "VENUE";
+            case "TENT_HOUSE"    -> "TENT_HOUSE";
             default              -> null;
         };
     }

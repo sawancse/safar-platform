@@ -21,6 +21,7 @@ public enum ServiceListingType {
     APPLIANCE_RENTAL,
     DRIVER_HIRE,
     VENUE,
+    TENT_HOUSE,
     PHOTOGRAPHER,
     DJ,
     MEHENDI,
