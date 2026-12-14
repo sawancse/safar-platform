@@ -120,6 +120,8 @@ public class HostKycService {
                                        String panUrl, String selfieUrl,
                                        String faceVideoUrl, String faceVideoCode) {
         HostKyc kyc = getOrCreate(userId);
+        checkDocumentsEditable(kyc, aadhaarFrontUrl != null || aadhaarBackUrl != null
+                || panUrl != null || selfieUrl != null, faceVideoUrl != null);
         if (aadhaarFrontUrl != null) kyc.setAadhaarFrontUrl(aadhaarFrontUrl);
         if (aadhaarBackUrl != null) kyc.setAadhaarBackUrl(aadhaarBackUrl);
         if (panUrl != null) kyc.setPanUrl(panUrl);
@@ -135,6 +137,31 @@ public class HostKycService {
         }
         log.info("Host KYC documents updated for user {}", userId);
         return toDto(kycRepository.save(kyc));
+    }
+
+    /**
+     * Once KYC is submitted (under review) or verified, the documents the team
+     * reviewed can't be swapped silently. Hosts whose KYC was rejected, or who
+     * haven't submitted yet, can change anything.
+     *
+     * The face video is the exception that lets verified hosts add one later: it
+     * can be recorded if there is none yet, or if the team rejected the last one.
+     * Either way it goes in as PENDING and shows in the admin face-video queue.
+     */
+    static void checkDocumentsEditable(HostKyc kyc, boolean changesIdDocs, boolean changesFaceVideo) {
+        KycStatus s = kyc.getStatus();
+        boolean locked = s == KycStatus.SUBMITTED || s == KycStatus.VERIFIED;
+        if (!locked) return;
+        String why = s == KycStatus.VERIFIED ? "already verified" : "being reviewed by our team";
+        if (changesIdDocs) {
+            throw new IllegalStateException("Your KYC documents are " + why
+                    + " and can't be replaced. Contact support if something needs to change.");
+        }
+        if (changesFaceVideo && kyc.getFaceVideoUrl() != null && !"REJECTED".equals(kyc.getFaceVideoStatus())) {
+            throw new IllegalStateException("APPROVED".equals(kyc.getFaceVideoStatus())
+                    ? "Your face video is already approved and can't be replaced. Contact support if it needs to change."
+                    : "Your face video is being reviewed by our team. You can record a new one if they ask for it.");
+        }
     }
 
     @Transactional

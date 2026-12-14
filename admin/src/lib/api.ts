@@ -725,6 +725,16 @@ export const adminApi = {
   rejectVendorBankAccount(vendorUserId: string, reason: string, token: string) {
     return axios.post(`${BASE}/services/admin/bank-accounts/${vendorUserId}/reject`, { reason }, { headers: authHeaders(token) }).then(r => r.data);
   },
+  /** Vendor KYC documents waiting for review on submitted / live listings (status PENDING by default). */
+  listKycReviewQueue(token: string, status = 'PENDING') {
+    return axios.get(`${BASE}/services/admin/kyc-documents?status=${status}`, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  verifyKycDocument(docId: string, token: string) {
+    return axios.post(`${BASE}/services/admin/kyc-documents/${docId}/verify`, {}, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  rejectKycDocument(docId: string, reason: string, token: string) {
+    return axios.post(`${BASE}/services/admin/kyc-documents/${docId}/reject`, { reason }, { headers: authHeaders(token) }).then(r => r.data);
+  },
   listServiceListingKyc(id: string, token: string) {
     return axios.get(`${BASE}/services/listings/${id}/kyc-documents`, { headers: authHeaders(token) }).then(r => r.data);
   },

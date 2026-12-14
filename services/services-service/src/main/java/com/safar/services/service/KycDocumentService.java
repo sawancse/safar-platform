@@ -4,6 +4,7 @@ import com.safar.services.dto.UploadKycDocumentRequest;
 import com.safar.services.entity.ServiceListing;
 import com.safar.services.entity.VendorKycDocument;
 import com.safar.services.entity.enums.KycVerificationStatus;
+import com.safar.services.entity.enums.ServiceListingStatus;
 import com.safar.services.repository.ServiceListingRepository;
 import com.safar.services.repository.VendorKycDocumentRepository;
 import lombok.RequiredArgsConstructor;
@@ -51,13 +52,15 @@ public class KycDocumentService {
 
         // Replace any existing doc of the same type — vendor reuploads override.
         // FACE_VIDEO is per vendor, not per listing: drop it from ALL of the vendor's listings.
-        if (req.documentType() == KycDocumentType.FACE_VIDEO) {
-            kycRepo.findByServiceListingIdInAndDocumentType(vendorListingIds(vendorUserId), KycDocumentType.FACE_VIDEO)
-                    .forEach(existing -> kycRepo.deleteById(existing.getId()));
-        } else {
-            kycRepo.findByServiceListingIdAndDocumentType(listingId, req.documentType())
-                    .forEach(existing -> kycRepo.deleteById(existing.getId()));
-        }
+        List<VendorKycDocument> existing = req.documentType() == KycDocumentType.FACE_VIDEO
+                ? kycRepo.findByServiceListingIdInAndDocumentType(vendorListingIds(vendorUserId), KycDocumentType.FACE_VIDEO)
+                : kycRepo.findByServiceListingIdAndDocumentType(listingId, req.documentType());
+        boolean inDraft = req.documentType() == KycDocumentType.FACE_VIDEO
+                ? listingRepo.findByVendorUserId(vendorUserId).stream()
+                        .allMatch(l -> l.getStatus() == ServiceListingStatus.DRAFT)
+                : listing.getStatus() == ServiceListingStatus.DRAFT;
+        existing.forEach(d -> checkReplaceable(d, inDraft));
+        existing.forEach(d -> kycRepo.deleteById(d.getId()));
 
         VendorKycDocument doc = VendorKycDocument.builder()
                 .serviceListingId(listingId)
@@ -72,6 +75,97 @@ public class KycDocumentService {
         log.info("KYC doc uploaded: listing={} type={} status=PENDING", listingId, req.documentType());
         return saved;
     }
+
+    /**
+     * Once our team has a document, the vendor can't silently swap it:
+     * - REJECTED: always replaceable (that's how the vendor fixes it).
+     * - VERIFIED: locked; a change has to go through support.
+     * - PENDING: replaceable only while the listing is still a DRAFT, i.e. before it
+     *   was submitted. After submission it is in the review queue and stays as sent.
+     * A document type the vendor never uploaded can always be added; it lands PENDING
+     * in the admin KYC review queue.
+     */
+    static void checkReplaceable(VendorKycDocument doc, boolean listingInDraft) {
+        KycVerificationStatus s = doc.getVerificationStatus();
+        if (s == KycVerificationStatus.REJECTED) return;
+        String what = doc.getDocumentType() == KycDocumentType.FACE_VIDEO ? "face video"
+                : com.safar.services.config.GlobalExceptionHandler.kycLabel(doc.getDocumentType());
+        if (s == KycVerificationStatus.VERIFIED) {
+            throw new IllegalStateException("Your " + what
+                    + " is already verified and can't be replaced. Contact support if it needs to change.");
+        }
+        if (!listingInDraft) {
+            throw new IllegalStateException("Your " + what
+                    + " is being reviewed by our team. You can upload a new one if they ask for it.");
+        }
+    }
+
+    // ── Admin review of individual documents ──────────────────
+
+    /** Listing statuses that mean "admin approved it at least once". */
+    private static boolean approvedOnce(ServiceListingStatus s) {
+        return s == ServiceListingStatus.VERIFIED || s == ServiceListingStatus.PAUSED
+                || s == ServiceListingStatus.SUSPENDED;
+    }
+
+    /**
+     * Approving a listing accepts the documents the admin reviewed with it: its
+     * PENDING documents, plus the vendor's face video, become VERIFIED. Documents
+     * the admin already rejected stay rejected.
+     */
+    @Transactional
+    public void verifyPendingOnApproval(ServiceListing listing, UUID adminUserId) {
+        List<VendorKycDocument> docs = new ArrayList<>(kycRepo.findByServiceListingIdAndVerificationStatus(
+                listing.getId(), KycVerificationStatus.PENDING));
+        findVendorFaceVideo(listing.getVendorUserId())
+                .filter(d -> d.getVerificationStatus() == KycVerificationStatus.PENDING
+                        && !d.getServiceListingId().equals(listing.getId()))
+                .ifPresent(docs::add);
+        for (VendorKycDocument d : docs) {
+            d.setVerificationStatus(KycVerificationStatus.VERIFIED);
+            d.setVerifiedAt(OffsetDateTime.now());
+            d.setVerifiedBy(adminUserId);
+            d.setRejectionReason(null);
+        }
+        kycRepo.saveAll(docs);
+        if (!docs.isEmpty()) log.info("Listing {} approved: {} KYC docs verified", listing.getId(), docs.size());
+    }
+
+    /**
+     * Documents waiting for (or past) review on listings the admin already approved
+     * once (live, paused, suspended): e.g. a face video recorded later, or a new copy
+     * after a rejection. Drafts and listings in PENDING_REVIEW are left out; those are
+     * reviewed together with the listing.
+     */
+    @Transactional(readOnly = true)
+    public List<AdminKycDocRow> adminQueue(KycVerificationStatus status) {
+        List<VendorKycDocument> docs = kycRepo.findByVerificationStatusOrderByUploadedAtDesc(status);
+        if (docs.isEmpty()) return List.of();
+        java.util.Map<UUID, ServiceListing> listings = new java.util.HashMap<>();
+        listingRepo.findAllById(docs.stream().map(VendorKycDocument::getServiceListingId).distinct().toList())
+                .forEach(l -> listings.put(l.getId(), l));
+        List<AdminKycDocRow> rows = new ArrayList<>();
+        for (VendorKycDocument d : docs) {
+            ServiceListing l = listings.get(d.getServiceListingId());
+            if (l == null) continue;
+            boolean approved = d.getDocumentType() == KycDocumentType.FACE_VIDEO
+                    ? listingRepo.findByVendorUserId(l.getVendorUserId()).stream()
+                            .anyMatch(x -> approvedOnce(x.getStatus()))
+                    : approvedOnce(l.getStatus());
+            if (!approved) continue;
+            rows.add(new AdminKycDocRow(d.getId(), l.getId(), l.getVendorUserId(), l.getBusinessName(),
+                    l.getVendorSlug(), l.getServiceType(), l.getStatus().name(),
+                    d.getDocumentType().name(), d.getDocumentUrl(), d.getDocumentNumber(),
+                    d.getVerificationStatus().name(), d.getRejectionReason(), d.getUploadedAt()));
+        }
+        return rows;
+    }
+
+    public record AdminKycDocRow(UUID id, UUID listingId, UUID vendorUserId, String businessName,
+                                 String vendorSlug, String serviceType, String listingStatus,
+                                 String documentType, String documentUrl, String documentNumber,
+                                 String verificationStatus, String rejectionReason,
+                                 OffsetDateTime uploadedAt) {}
 
     @Transactional(readOnly = true)
     public List<VendorKycDocument> listForListing(UUID listingId, UUID requesterUserId, boolean isAdmin) {

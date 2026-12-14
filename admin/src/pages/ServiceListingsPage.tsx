@@ -33,6 +33,23 @@ type ListingRow = {
   createdAt?: string;
 };
 
+/** A row of the admin KYC review queue (GET /services/admin/kyc-documents). */
+type QueueDocRow = {
+  id: string;
+  listingId: string;
+  vendorUserId: string;
+  businessName: string;
+  vendorSlug: string;
+  serviceType: string;
+  listingStatus: string;
+  documentType: string;
+  documentUrl: string;
+  documentNumber?: string;
+  verificationStatus: string;
+  rejectionReason?: string;
+  uploadedAt?: string;
+};
+
 type KycDocRow = {
   id: string;
   documentType: string;
@@ -71,6 +88,7 @@ type ItemRow = {
 const STATUS_TABS = [
   { key: 'PENDING_REVIEW',  label: 'Pending Review',  color: 'orange' },
   { key: 'PENDING_CHANGES', label: 'Pending Changes', color: 'magenta' },
+  { key: 'KYC_DOCS',        label: 'Documents to review', color: 'purple' },
   { key: 'VERIFIED',        label: 'Verified',        color: 'green' },
   { key: 'PAUSED',          label: 'Paused',          color: 'gold' },
   { key: 'SUSPENDED',       label: 'Suspended',       color: 'red' },
@@ -120,8 +138,61 @@ export default function ServiceListingsPage() {
   const [rejectReason, setRejectReason] = useState('');
   const [rejectMode, setRejectMode] = useState<'reject' | 'suspend'>('reject');
 
+  // Individual KYC documents: the review queue + verify / reject
+  const [queueDocs, setQueueDocs] = useState<QueueDocRow[]>([]);
+  const [docReject, setDocReject] = useState<{ id: string; label: string } | null>(null);
+  const [docRejectReason, setDocRejectReason] = useState('');
+  const [docBusy, setDocBusy] = useState(false);
+
+  async function verifyDoc(id: string) {
+    setDocBusy(true);
+    try {
+      await adminApi.verifyKycDocument(id, token);
+      message.success('Document verified');
+      afterDocChange();
+    } catch (err: any) {
+      message.error(err?.response?.data?.detail || 'Verify failed');
+    } finally {
+      setDocBusy(false);
+    }
+  }
+
+  async function submitDocReject() {
+    if (!docReject) return;
+    if (!docRejectReason.trim()) { message.warning('Reason required'); return; }
+    setDocBusy(true);
+    try {
+      await adminApi.rejectKycDocument(docReject.id, docRejectReason.trim(), token);
+      message.success('Document rejected — the vendor will be asked to upload a new one');
+      setDocReject(null);
+      setDocRejectReason('');
+      afterDocChange();
+    } catch (err: any) {
+      message.error(err?.response?.data?.detail || 'Reject failed');
+    } finally {
+      setDocBusy(false);
+    }
+  }
+
+  function afterDocChange() {
+    if (tab === 'KYC_DOCS') load();
+    if (drawerOpen && active) {
+      adminApi.listServiceListingKyc(active.id, token).then(d => setActiveKyc(d || [])).catch(() => {});
+    }
+  }
+
   async function load() {
     setLoading(true);
+    if (tab === 'KYC_DOCS') {
+      try {
+        setQueueDocs((await adminApi.listKycReviewQueue(token)) || []);
+      } catch (err: any) {
+        message.error(err?.response?.data?.detail || 'Failed to load documents');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
     try {
       const data = tab === 'PENDING_CHANGES'
         ? await adminApi.listPendingChanges(token)
@@ -322,6 +393,65 @@ export default function ServiceListingsPage() {
         }))}
       />
 
+      {tab === 'KYC_DOCS' ? (
+        <>
+          <Paragraph type="secondary">
+            Documents uploaded on listings that were already submitted or are live — e.g. a face video
+            recorded later, or a new copy after you rejected one. Drafts aren't shown until the vendor submits.
+          </Paragraph>
+          <Table
+            rowKey="id"
+            loading={loading}
+            dataSource={queueDocs}
+            size="middle"
+            locale={{ emptyText: <Empty description="No documents waiting for review" /> }}
+            columns={[
+              {
+                title: 'Vendor', key: 'vendor',
+                render: (_, d: QueueDocRow) => (
+                  <Space>
+                    <span style={{ fontSize: 18 }}>{SERVICE_TYPE_ICON[d.serviceType] ?? '•'}</span>
+                    <div>
+                      <div style={{ fontWeight: 600 }}>{d.businessName}</div>
+                      <Text type="secondary" style={{ fontSize: 11 }}>/{d.vendorSlug} · <Tag style={{ fontSize: 10 }}>{d.listingStatus}</Tag></Text>
+                    </div>
+                  </Space>
+                ),
+              },
+              { title: 'Document', dataIndex: 'documentType', key: 'documentType', render: (t: string) => <Tag>{t}</Tag> },
+              { title: 'Number / code', dataIndex: 'documentNumber', key: 'documentNumber', render: (n?: string) => n || '—' },
+              {
+                title: 'Uploaded', dataIndex: 'uploadedAt', key: 'uploadedAt',
+                render: (iso?: string) => iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—',
+              },
+              {
+                title: 'View', key: 'view',
+                render: (_, d: QueueDocRow) => d.documentType === 'FACE_VIDEO' ? (
+                  <div>
+                    <video src={d.documentUrl} controls playsInline
+                      style={{ width: 200, maxHeight: 140, borderRadius: 6, background: '#000' }} />
+                    <div style={{ fontSize: 11, color: '#6b7280' }}>Must say code {d.documentNumber || '—'}, match ID photo</div>
+                  </div>
+                ) : (
+                  <a href={d.documentUrl} target="_blank" rel="noreferrer">Open</a>
+                ),
+              },
+              {
+                title: 'Actions', key: 'actions',
+                render: (_, d: QueueDocRow) => (
+                  <Space>
+                    <Popconfirm title="Document is genuine and matches the vendor?" okText="Verify" onConfirm={() => verifyDoc(d.id)}>
+                      <Button type="primary" size="small" icon={<CheckOutlined />} loading={docBusy}>Verify</Button>
+                    </Popconfirm>
+                    <Button size="small" danger icon={<CloseOutlined />} disabled={docBusy}
+                      onClick={() => setDocReject({ id: d.id, label: `${d.documentType} — ${d.businessName}` })}>Reject</Button>
+                  </Space>
+                ),
+              },
+            ]}
+          />
+        </>
+      ) : (
       <Table
         rowKey="id"
         loading={loading}
@@ -330,6 +460,7 @@ export default function ServiceListingsPage() {
         size="middle"
         locale={{ emptyText: <Empty description={`No ${tab.replace('_',' ').toLowerCase()} listings`} /> }}
       />
+      )}
 
       <Drawer
         title={active?.businessName}
@@ -490,6 +621,25 @@ export default function ServiceListingsPage() {
                       <a href={d.documentUrl} target="_blank" rel="noreferrer">Open</a>
                     ),
                   },
+                  {
+                    title: '', key: 'review',
+                    render: (_, d: KycDocRow) => (
+                      <Space direction="vertical" size={4}>
+                        {d.verificationStatus !== 'VERIFIED' && (
+                          <Popconfirm title="Document is genuine and matches the vendor?" okText="Verify" onConfirm={() => verifyDoc(d.id)}>
+                            <Button type="link" size="small" icon={<CheckOutlined />} disabled={docBusy}>Verify</Button>
+                          </Popconfirm>
+                        )}
+                        {d.verificationStatus !== 'REJECTED' && (
+                          <Button type="link" size="small" danger icon={<CloseOutlined />} disabled={docBusy}
+                            onClick={() => setDocReject({ id: d.id, label: d.documentType })}>Reject</Button>
+                        )}
+                        {d.verificationStatus === 'REJECTED' && d.rejectionReason && (
+                          <Text type="secondary" style={{ fontSize: 11 }}>{d.rejectionReason}</Text>
+                        )}
+                      </Space>
+                    ),
+                  },
                 ]}
               />
             )}
@@ -559,6 +709,21 @@ export default function ServiceListingsPage() {
         <Paragraph type="secondary">The vendor sees this reason and must correct their bank details.</Paragraph>
         <Input.TextArea rows={3} value={bankRejectReason} onChange={e => setBankRejectReason(e.target.value)}
           placeholder="e.g. Name on cheque doesn't match the account holder name" maxLength={500} />
+      </Modal>
+
+      <Modal
+        title={`Reject document${docReject ? ` — ${docReject.label}` : ''}`}
+        open={!!docReject}
+        onOk={submitDocReject}
+        onCancel={() => setDocReject(null)}
+        okText="Reject document"
+        okButtonProps={{ danger: true, loading: docBusy }}
+      >
+        <Paragraph type="secondary">
+          The vendor sees this reason and can upload a new copy. A live listing stays live.
+        </Paragraph>
+        <Input.TextArea rows={3} value={docRejectReason} onChange={e => setDocRejectReason(e.target.value)}
+          placeholder="e.g. Photo is blurry — the Aadhaar number isn't readable" maxLength={500} />
       </Modal>
 
       <Modal

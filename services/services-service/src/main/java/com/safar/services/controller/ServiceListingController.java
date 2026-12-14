@@ -119,6 +119,16 @@ public class ServiceListingController {
         return ResponseEntity.ok(ServiceListingResponse.from(listing));
     }
 
+    /**
+     * Owner only: every saved field of the listing, keyed the way the onboarding
+     * wizard sends them (shared fields + type attributes), so a vendor can reopen
+     * a draft — e.g. after the team rejected it — fix it and submit again.
+     */
+    @GetMapping("/{id}/edit-data")
+    public ResponseEntity<java.util.Map<String, Object>> editData(@PathVariable UUID id, Authentication auth) {
+        return ResponseEntity.ok(listingService.editData(id, userId(auth)));
+    }
+
     @PostMapping
     public ResponseEntity<ServiceListingResponse> create(@RequestBody CreateServiceListingRequest req,
                                                          @RequestParam(name = "invite", required = false) String inviteToken,

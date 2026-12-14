@@ -48,6 +48,7 @@ public class ServiceListingService {
     private final PartnerVendorRepository partnerVendorRepo;
     private final UserClient userClient;
     private final EventBookingRepository eventBookingRepo;
+    private final KycDocumentService kycDocumentService;
 
     // ── Public storefront reviews ───────────────────────────
     @Transactional(readOnly = true)
@@ -454,6 +455,16 @@ public class ServiceListingService {
         return ids.isEmpty() ? List.of() : repo.findAllById(ids);
     }
 
+    /** The listing as a plain map (entity property names = wizard field keys). Owner only. */
+    @Transactional(readOnly = true)
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> editData(UUID listingId, UUID vendorUserId) {
+        ServiceListing listing = mustOwn(listingId, vendorUserId);
+        Map<String, Object> data = objectMapper.convertValue(listing, Map.class);
+        data.put("status", listing.getStatus().name());
+        return data;
+    }
+
     // ── Lifecycle transitions ───────────────────────────────
 
     @Transactional
@@ -477,6 +488,7 @@ public class ServiceListingService {
         }
         vendorBankService.requireVerified(listing.getVendorUserId());
         ServiceListing approved = transitionTo(listing, ServiceListingStatus.VERIFIED, adminUserId, null);
+        kycDocumentService.verifyPendingOnApproval(approved, adminUserId);
         ensurePartnerVendorStub(approved);
         return approved;
     }
