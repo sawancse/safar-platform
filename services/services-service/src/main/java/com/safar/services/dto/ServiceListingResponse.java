@@ -44,6 +44,7 @@ public record ServiceListingResponse(
         java.util.Map<String, Object> venue,         // VENUE only: venue details + rate card (see venueOf)
         java.util.Map<String, Object> tentHouse,     // TENT_HOUSE only: tents, supplies, included days, extra-day rate
         java.util.Map<String, Object> mehendi,       // MEHENDI only: styles, henna, team
+        java.util.Map<String, Object> makeupArtist,  // MAKEUP_ARTIST only: styles, services, brands, team
         BigDecimal avgRating,
         Integer ratingCount,
         Integer completedBookingsCount,
@@ -90,6 +91,7 @@ public record ServiceListingResponse(
                 l instanceof com.safar.services.entity.VenueAttributes v ? venueOf(v) : null,
                 l instanceof com.safar.services.entity.TentHouseAttributes t ? tentOf(t) : null,
                 l instanceof com.safar.services.entity.MehendiAttributes mh ? mehendiOf(mh) : null,
+                l instanceof com.safar.services.entity.MakeupArtistAttributes mu ? makeupOf(mu) : null,
                 l.getAvgRating(),
                 l.getRatingCount(),
                 l.getCompletedBookingsCount(),
@@ -127,6 +129,18 @@ public record ServiceListingResponse(
         m.put("guestHandsPerHour", x.getGuestHandsPerHour());
         m.put("experienceYears", x.getExperienceYears());
         m.put("travelsToVenue", x.getTravelsToVenue());
+        return m;
+    }
+
+    static java.util.Map<String, Object> makeupOf(com.safar.services.entity.MakeupArtistAttributes x) {
+        java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("makeupStyles", x.getMakeupStyles());
+        m.put("servicesOffered", x.getServicesOffered());
+        m.put("brandsUsed", x.getBrandsUsed());
+        m.put("teamSize", x.getTeamSize());
+        m.put("experienceYears", x.getExperienceYears());
+        m.put("travelsToVenue", x.getTravelsToVenue());
+        m.put("hasStudio", x.getHasStudio());
         return m;
     }
 

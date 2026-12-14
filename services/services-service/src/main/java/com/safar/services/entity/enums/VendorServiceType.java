@@ -10,5 +10,6 @@ public enum VendorServiceType {
     DRIVER_HIRE,
     VENUE,
     TENT_HOUSE,
-    MEHENDI
+    MEHENDI,
+    MAKEUP_ARTIST
 }

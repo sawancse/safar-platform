@@ -137,7 +137,7 @@ export default function CooksPage() {
 
   // ── Event category quick-filter (chip strip above Events table) ──
   type EventCategory = 'ALL' | 'COOK' | 'PANDIT_PUJA' | 'DESIGNER_CAKE'
-    | 'EVENT_DECOR' | 'LIVE_MUSIC' | 'STAFF_HIRE' | 'APPLIANCE_RENTAL' | 'DRIVER_HIRE' | 'VENUE' | 'TENT_HOUSE' | 'MEHENDI';
+    | 'EVENT_DECOR' | 'LIVE_MUSIC' | 'STAFF_HIRE' | 'APPLIANCE_RENTAL' | 'DRIVER_HIRE' | 'VENUE' | 'TENT_HOUSE' | 'MEHENDI' | 'MAKEUP_ARTIST';
   const [eventCategory, setEventCategory] = useState<EventCategory>('ALL');
 
   const loadData = () => {
@@ -199,7 +199,7 @@ export default function CooksPage() {
       if (typeof t !== 'string') return null;
       const aliases: Record<string, string> = { DESIGNER_CAKE: 'CAKE_DESIGNER' };
       const normalized = aliases[t] ?? t;
-      const allowed = ['CAKE_DESIGNER', 'EVENT_DECOR', 'PANDIT_PUJA', 'LIVE_MUSIC', 'APPLIANCE_RENTAL', 'STAFF_HIRE', 'DRIVER_HIRE', 'VENUE', 'TENT_HOUSE', 'MEHENDI'];
+      const allowed = ['CAKE_DESIGNER', 'EVENT_DECOR', 'PANDIT_PUJA', 'LIVE_MUSIC', 'APPLIANCE_RENTAL', 'STAFF_HIRE', 'DRIVER_HIRE', 'VENUE', 'TENT_HOUSE', 'MEHENDI', 'MAKEUP_ARTIST'];
       return allowed.includes(normalized) ? normalized : null;
     } catch { /* legacy menu_description, no type */ }
     return null;
@@ -225,6 +225,7 @@ export default function CooksPage() {
       VENUE:            'gold',
       TENT_HOUSE:       'volcano',
       MEHENDI:          'green',
+      MAKEUP_ARTIST:    'magenta',
     };
     switch (md.type) {
       case 'LIVE_MUSIC':       return { label: md.genreLabel ? `Live Singer · ${md.genreLabel}` : 'Live Singer',         color: palette.LIVE_MUSIC };
@@ -243,6 +244,7 @@ export default function CooksPage() {
         return { label: fns.length ? `Tent House · ${fns.map(f => f.charAt(0) + f.slice(1).toLowerCase()).join(', ')}` : 'Tent House', color: palette.TENT_HOUSE };
       }
       case 'MEHENDI':          return { label: 'Mehndi Artist', color: palette.MEHENDI };
+      case 'MAKEUP_ARTIST':    return { label: 'Makeup Artist', color: palette.MAKEUP_ARTIST };
       case 'VENUE': {
         const v = md.venue || {};
         const menu = v.packageName ? `${v.packageName} (${v.packageType === 'NON_VEG' ? 'non-veg' : 'veg'})` : 'venue only';
@@ -662,6 +664,7 @@ export default function CooksPage() {
         { text: 'Venue',            value: 'VENUE' },
         { text: 'Tent House',       value: 'TENT_HOUSE' },
         { text: 'Mehndi Artist',    value: 'MEHENDI' },
+        { text: 'Makeup Artist',    value: 'MAKEUP_ARTIST' },
       ],
       onFilter: (val: any, r: any) => {
         const t = bespokeServiceType(r.menuDescription);
@@ -1023,11 +1026,11 @@ export default function CooksPage() {
             const counts: Record<EventCategory, number> = {
               ALL: events.length,
               COOK: 0, PANDIT_PUJA: 0, DESIGNER_CAKE: 0, EVENT_DECOR: 0,
-              LIVE_MUSIC: 0, STAFF_HIRE: 0, APPLIANCE_RENTAL: 0, DRIVER_HIRE: 0, VENUE: 0, TENT_HOUSE: 0, MEHENDI: 0,
+              LIVE_MUSIC: 0, STAFF_HIRE: 0, APPLIANCE_RENTAL: 0, DRIVER_HIRE: 0, VENUE: 0, TENT_HOUSE: 0, MEHENDI: 0, MAKEUP_ARTIST: 0,
             };
             const pending: Record<EventCategory, number> = {
               ALL: 0, COOK: 0, PANDIT_PUJA: 0, DESIGNER_CAKE: 0, EVENT_DECOR: 0,
-              LIVE_MUSIC: 0, STAFF_HIRE: 0, APPLIANCE_RENTAL: 0, DRIVER_HIRE: 0, VENUE: 0, TENT_HOUSE: 0, MEHENDI: 0,
+              LIVE_MUSIC: 0, STAFF_HIRE: 0, APPLIANCE_RENTAL: 0, DRIVER_HIRE: 0, VENUE: 0, TENT_HOUSE: 0, MEHENDI: 0, MAKEUP_ARTIST: 0,
             };
             events.forEach(e => {
               const c = categoryOf(e);
@@ -1049,6 +1052,7 @@ export default function CooksPage() {
               { key: 'VENUE',            label: 'Venue',       emoji: '🏛️', color: '#b45309' },
               { key: 'TENT_HOUSE',       label: 'Tent House',  emoji: '⛺', color: '#c2410c' },
               { key: 'MEHENDI',          label: 'Mehndi',      emoji: '🌿', color: '#15803d' },
+              { key: 'MAKEUP_ARTIST',    label: 'Makeup',      emoji: '💄', color: '#be185d' },
             ];
 
             return (

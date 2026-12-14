@@ -1106,6 +1106,7 @@ public class EventBookingService {
             case "VENUE"         -> "VENUE";
             case "TENT_HOUSE"    -> "TENT_HOUSE";
             case "MEHENDI"       -> "MEHENDI";
+            case "MAKEUP_ARTIST" -> "MAKEUP_ARTIST";
             default              -> null;
         };
     }

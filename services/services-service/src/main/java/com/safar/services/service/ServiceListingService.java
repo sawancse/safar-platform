@@ -303,6 +303,7 @@ public class ServiceListingService {
             case VENUE -> VenueAttributes.class;
             case TENT_HOUSE -> TentHouseAttributes.class;
             case MEHENDI -> MehendiAttributes.class;
+            case MAKEUP_ARTIST -> MakeupArtistAttributes.class;
             // V2 types fall back to parent until child tables are added
             default -> throw new IllegalArgumentException(
                     "service_type " + type + " not yet supported in MVP");
@@ -564,6 +565,7 @@ public class ServiceListingService {
             case "VENUE"         -> VendorServiceType.VENUE;
             case "TENT_HOUSE"    -> VendorServiceType.TENT_HOUSE;
             case "MEHENDI"       -> VendorServiceType.MEHENDI;
+            case "MAKEUP_ARTIST" -> VendorServiceType.MAKEUP_ARTIST;
             default             -> null;
         };
     }

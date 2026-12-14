@@ -199,6 +199,7 @@ public class VendorInviteService {
         String pitch = switch (serviceType == null ? "" : serviceType) {
             case "TENT_HOUSE"       -> "list your tent house on BhramanKaro and get wedding and function bookings in your city.";
             case "MEHENDI"          -> "list your mehndi work on BhramanKaro and get bridal and guest mehndi bookings.";
+            case "MAKEUP_ARTIST"    -> "list your makeup work on BhramanKaro and get bridal and party makeup bookings.";
             case "DECORATOR"        -> "list your decoration work on BhramanKaro and get wedding and party bookings.";
             case "VENUE"            -> "list your venue on BhramanKaro and get wedding and event bookings by date.";
             case "APPLIANCE_RENTAL" -> "list your rental items on BhramanKaro and get event rental bookings.";
