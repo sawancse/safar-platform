@@ -1,0 +1,93 @@
+server:
+  port: 8098
+  tomcat:
+    threads:
+      max: 50
+      min-spare: 5
+
+spring:
+  application:
+    name: hotel-supply-service
+
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/safar?currentSchema=hotels}
+    username: ${DB_USERNAME:safar}
+    password: ${DB_PASSWORD:safar}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 1
+      connection-timeout: 10000
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+      naming:
+        physical-strategy: org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy
+    show-sql: false
+    properties:
+      hibernate:
+        default_schema: hotels
+
+  flyway:
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    default-schema: hotels
+    schemas: hotels
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        max.block.ms: 3000
+        request.timeout.ms: 3000
+        delivery.timeout.ms: 5000
+
+jwt:
+  secret: ${JWT_SECRET:l0UNaBuoYCf7Y/G8G1bihPxkUI7NZuPaZdzTbbEYqzM=}
+
+# ── Hotel supply switches ── see docs/architecture-hotel-supply-liteapi.md §2
+hotels:
+  enabled: ${HOTELS_ENABLED:false}                  # master switch; false → /api/v1/hotels/** (non-admin) returns 503
+  primary: ${HOTEL_PRIMARY_SUPPLIER:LITEAPI}
+  guest-nationality: ${HOTEL_GUEST_NATIONALITY:IN}
+  currency: INR
+  price-lock-minutes: ${HOTEL_PRICE_LOCK_MINUTES:20}
+  max-hotels-per-search: ${HOTEL_MAX_RESULTS:60}
+  markup:
+    default-percent: ${HOTEL_MARKUP_PERCENT:10}
+    min-paise: ${HOTEL_MARKUP_MIN_PAISE:15000}       # ₹150 floor per booking
+  payment:
+    # DEV ONLY. true = confirm-payment skips Razorpay when keys are unset. Keep false in prod.
+    sandbox-confirm: ${HOTEL_PAYMENT_SANDBOX_CONFIRM:false}
+  liteapi:
+    enabled: ${LITEAPI_ENABLED:true}
+    api-key: ${LITEAPI_API_KEY:}                    # blank → adapter inactive
+    base-url: ${LITEAPI_BASE_URL:https://api.liteapi.travel/v3.0}
+    book-url: ${LITEAPI_BOOK_URL:https://book.liteapi.travel/v3.0}
+    payment-method: ${LITEAPI_PAYMENT_METHOD:ACC_CREDIT_CARD}   # ACC_CREDIT_CARD | WALLET | CREDIT
+    timeout-seconds: ${LITEAPI_TIMEOUT_SECONDS:20}
+    max-rates-per-hotel: 5
+  tbo:
+    enabled: ${TBO_HOTEL_ENABLED:false}
+    username: ${TBO_HOTEL_USERNAME:}
+    password: ${TBO_HOTEL_PASSWORD:}
+    base-url: ${TBO_HOTEL_BASE_URL:}
+
+razorpay:
+  key-id: ${RAZORPAY_KEY_ID:}
+  key-secret: ${RAZORPAY_KEY_SECRET:}
+  base-url: ${RAZORPAY_BASE_URL:https://api.razorpay.com}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+springdoc:
+  api-docs.path: /api-docs
+  swagger-ui.path: /swagger-ui.html

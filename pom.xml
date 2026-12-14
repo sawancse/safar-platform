@@ -28,6 +28,7 @@
         <module>services/flight-service</module>
         <module>services/supply-service</module>
         <module>services/insurance-service</module>
+        <module>services/hotel-supply-service</module>
     </modules>
 
     <parent>

@@ -304,6 +304,11 @@ spring:
           predicates:
             - Path=/api/v1/stock,/api/v1/stock/**
 
+        - id: hotels
+          uri: http://${HOTEL_SERVICE_HOST:localhost}:8098
+          predicates:
+            - Path=/api/v1/hotels,/api/v1/hotels/**
+
         - id: admin-booking-service
           uri: http://${BOOKING_SERVICE_HOST}:8095
           predicates:

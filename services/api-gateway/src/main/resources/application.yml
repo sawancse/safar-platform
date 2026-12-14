@@ -439,6 +439,12 @@ spring:
           predicates:
             - Path=/api/v1/flights,/api/v1/flights/**
 
+        # ── Hotels (hotel-supply-service: LiteAPI / TBO) ──────────────────
+        - id: hotels
+          uri: ${HOTEL_SERVICE_URL:http://localhost:8098}
+          predicates:
+            - Path=/api/v1/hotels,/api/v1/hotels/**
+
         # ── Supply Chain (supply-service) ─────────────────────────────────
         - id: suppliers
           uri: ${SUPPLY_SERVICE_URL:http://localhost:8096}

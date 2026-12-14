@@ -1,0 +1,38 @@
+package com.safar.hotels.supplier;
+
+import com.safar.hotels.supplier.model.SupplierModels.*;
+
+import java.util.List;
+
+/**
+ * One wholesale hotel supplier (LiteAPI, TBO, ...). Implementations are Spring beans; the
+ * {@link HotelSupplierRegistry} picks them up automatically. Turning a supplier on or off is
+ * config only — see docs/architecture-hotel-supply-liteapi.md §2.
+ *
+ * All amounts returned are NET (what we pay the supplier), in paise. Markup is added by
+ * {@code MarkupService}, never by the adapter.
+ */
+public interface HotelSupplyAdapter {
+
+    HotelSupplier supplier();
+
+    /** Enabled flag on, credentials present, and the adapter is implemented. */
+    boolean isActive();
+
+    /** Human-readable reason when {@link #isActive()} is false (shown in admin). */
+    default String inactiveReason() {
+        return isActive() ? null : "disabled";
+    }
+
+    List<SupplierHotelRates> search(HotelSearchQuery query);
+
+    SupplierHotelContent content(String supplierHotelId);
+
+    /** Lock the rate for an offer. Must be called before taking payment. */
+    PrebookResult prebook(String supplierOfferId);
+
+    /** Book a prebooked rate. Must be idempotent on {@code clientReference}. */
+    SupplierBookingResult book(SupplierBookRequest request);
+
+    SupplierCancelResult cancel(String supplierBookingId);
+}

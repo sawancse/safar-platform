@@ -271,6 +271,9 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
         if (HttpMethod.POST.equals(method) && path.equals("/api/v1/dishes/match-chefs")) return true;
         // Flights — search is public (no login needed to search flights)
         if (HttpMethod.GET.equals(method) && path.equals("/api/v1/flights/search")) return true;
+        // Hotels (hotel-supply-service) — search + hotel content are public; prebook/pay/cancel need login
+        if (HttpMethod.GET.equals(method) && path.equals("/api/v1/hotels/search")) return true;
+        if (HttpMethod.GET.equals(method) && path.startsWith("/api/v1/hotels/content/")) return true;
         return false;
     }
 
