@@ -37,6 +37,7 @@ import java.util.UUID;
 public class VendorInviteService {
 
     private final VendorInviteRepository repo;
+    private final com.safar.services.config.KycGatesConfig kycGates;
     private static final SecureRandom RNG = new SecureRandom();
 
     @Value("${safar.web-url:https://bhramankaro.com}")
@@ -178,12 +179,48 @@ public class VendorInviteService {
 
     /** Pre-canned WhatsApp message body — admin can copy-paste into their personal WhatsApp. */
     public String buildWhatsAppMessage(VendorInvite invite) {
-        String name = (invite.getBusinessName() == null || invite.getBusinessName().isBlank())
-                ? "there" : invite.getBusinessName();
-        return "Hi " + name + " — start selling on BhramanKaro in 10 minutes: "
-                + buildDeepLink(invite)
-                + "\n\nYour phone is pre-filled. You'll need ID + (for food) FSSAI to publish."
+        java.util.List<String> docs = new java.util.ArrayList<>();
+        try {
+            kycGates.requiredFor(com.safar.services.entity.enums.ServiceListingType.valueOf(invite.getServiceType()))
+                    .stream().sorted()
+                    .forEach(d -> docs.add(com.safar.services.config.GlobalExceptionHandler.kycLabel(d)));
+        } catch (IllegalArgumentException | NullPointerException e) {
+            // unknown / legacy type: no document line
+        }
+        return whatsAppMessage(invite.getServiceType(), invite.getBusinessName(), buildDeepLink(invite), docs);
+    }
+
+    /**
+     * Invite text for one vendor type: a pitch that fits the business, the link, and the KYC
+     * documents that type actually needs (from KycGatesConfig), so a tent house isn't told about FSSAI.
+     */
+    static String whatsAppMessage(String serviceType, String businessName, String link, java.util.List<String> requiredDocs) {
+        String name = businessName == null || businessName.isBlank() ? "there" : businessName.trim();
+        String pitch = switch (serviceType == null ? "" : serviceType) {
+            case "TENT_HOUSE"       -> "list your tent house on BhramanKaro and get wedding and function bookings in your city.";
+            case "MEHENDI"          -> "list your mehndi work on BhramanKaro and get bridal and guest mehndi bookings.";
+            case "DECORATOR"        -> "list your decoration work on BhramanKaro and get wedding and party bookings.";
+            case "VENUE"            -> "list your venue on BhramanKaro and get wedding and event bookings by date.";
+            case "APPLIANCE_RENTAL" -> "list your rental items on BhramanKaro and get event rental bookings.";
+            case "CAKE_DESIGNER"    -> "sell your cakes on BhramanKaro and get celebration orders.";
+            case "SINGER"           -> "get booked for weddings, sangeet and parties on BhramanKaro.";
+            case "PANDIT"           -> "get puja bookings from families near you on BhramanKaro.";
+            case "STAFF_HIRE"       -> "get event staffing bookings on BhramanKaro.";
+            case "DRIVER_HIRE"      -> "get driver bookings on BhramanKaro.";
+            case "COOK"             -> "get cooking and catering bookings on BhramanKaro.";
+            default                 -> "start getting bookings on BhramanKaro.";
+        };
+        String docsLine = requiredDocs == null || requiredDocs.isEmpty() ? ""
+                : " You'll need " + joinWithAnd(requiredDocs) + " to publish.";
+        return "Hi " + name + " — " + pitch
+                + "\n\nSet up your page in 10 minutes: " + link
+                + "\n\nYour phone number is pre-filled." + docsLine
                 + "\n\nNot interested? Reply STOP and we won't message you again.";
+    }
+
+    private static String joinWithAnd(java.util.List<String> items) {
+        if (items.size() == 1) return items.get(0);
+        return String.join(", ", items.subList(0, items.size() - 1)) + " and " + items.get(items.size() - 1);
     }
 
     private boolean isActive(VendorInvite invite) {

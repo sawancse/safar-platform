@@ -42,7 +42,7 @@ public class GlobalExceptionHandler {
         return pd;
     }
 
-    static String kycLabel(KycDocumentType t) {
+    public static String kycLabel(KycDocumentType t) {
         return switch (t) {
             case AADHAAR -> "Aadhaar";
             case PAN -> "PAN";
