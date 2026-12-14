@@ -206,6 +206,20 @@ public class HotelBookingService {
         return view(bookAtSupplier(b));
     }
 
+    /**
+     * Guest-triggered recovery: if the open Razorpay order was paid but confirm-payment never
+     * arrived, record the payment and book at the supplier. No-op (returns the current state)
+     * when there is nothing to recover.
+     */
+    public HotelBookingView checkPayment(UUID userId, UUID bookingId) {
+        HotelBooking b = owned(userId, bookingId);
+        if ((b.getStatus() == PAYMENT_PENDING || b.getStatus() == EXPIRED) && hasRealOrder(b) && razorpay.isConfigured()) {
+            Optional<String> paid = razorpay.capturedPaymentId(b.getRazorpayOrderId());
+            if (paid.isPresent()) b = recoverPaid(b, paid.get());
+        }
+        return view(b);
+    }
+
     private static boolean hasRealOrder(HotelBooking b) {
         return b.getRazorpayOrderId() != null && !b.getRazorpayOrderId().startsWith("sandbox_")
                 && b.getRazorpayPaymentId() == null;

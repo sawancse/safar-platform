@@ -314,4 +314,32 @@ class HotelBookingServiceTest {
         assertThrows(IllegalStateException.class, () -> svc.cancel(user, b.getId()));
         assertEquals(HotelBookingStatus.CONFIRMED, b.getStatus());
     }
+
+    @Test
+    void checkPayment_upiCallbackLost_recoversAndConfirms() throws Exception {
+        HotelBooking b = pending();
+        when(razorpay.isConfigured()).thenReturn(true);
+        when(razorpay.capturedPaymentId("order_1")).thenReturn(Optional.of("pay_upi"));
+        when(adapter.book(any())).thenReturn(new SupplierBookingResult("BK10", "CONFIRMED", null, 0));
+
+        assertEquals("CONFIRMED", svc.checkPayment(user, b.getId()).status());
+        assertEquals("pay_upi", b.getRazorpayPaymentId());
+    }
+
+    @Test
+    void checkPayment_notPaidYet_noChange() throws Exception {
+        HotelBooking b = pending();
+        when(razorpay.isConfigured()).thenReturn(true);
+        when(razorpay.capturedPaymentId("order_1")).thenReturn(Optional.empty());
+
+        assertEquals("PAYMENT_PENDING", svc.checkPayment(user, b.getId()).status());
+        verify(adapter, never()).book(any());
+    }
+
+    @Test
+    void checkPayment_otherUser_forbidden() throws Exception {
+        HotelBooking b = pending();
+        assertThrows(RuntimeException.class, () -> svc.checkPayment(UUID.randomUUID(), b.getId()));
+        verify(razorpay, never()).capturedPaymentId(any());
+    }
 }

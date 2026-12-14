@@ -74,6 +74,16 @@ public class HotelController {
         return bookingService.confirmPayment(userId(auth), id, req);
     }
 
+    /**
+     * Ask Razorpay whether this booking's open order was paid. The checkout page calls it on
+     * load and when the tab becomes visible again: on phones, paying by UPI switches to the
+     * UPI app and the page's payment callback is often lost.
+     */
+    @PostMapping("/bookings/{id}/check-payment")
+    public HotelBookingView checkPayment(Authentication auth, @PathVariable UUID id) {
+        return bookingService.checkPayment(userId(auth), id);
+    }
+
     @PostMapping("/bookings/{id}/cancel")
     public HotelBookingView cancel(Authentication auth, @PathVariable UUID id) {
         return bookingService.cancel(userId(auth), id);
