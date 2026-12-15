@@ -83,6 +83,15 @@ class ServiceSearchServiceTest {
     }
 
     @Test
+    void outstationPartnersFartherThan300km_areLeftOut() {
+        add("Mysore pandit", "PANDIT", "Mysore", null, true, 12.2958, 76.6394, 25);    // ~140 km
+        add("Patna pandit", "PANDIT", "Patna", null, true, 25.5941, 85.1376, 25);      // ~1,600 km
+        when(geo.forward("Bangalore")).thenReturn(Optional.of(new GeoLocator.Place(
+                "Bangalore", null, "Bangalore", "Karnataka", null, new GeoLocator.Point(12.9716, 77.5946))));
+        assertThat(names(svc.search(q(null, null, "Bangalore", null, null, true)))).containsExactly("Mysore pandit");
+    }
+
+    @Test
     void typeFilterKeepsFacetsForAllTypes() {
         add("Cake A", "CAKE_DESIGNER", "Bangalore", null, false, null, null, null);
         add("Decor B", "DECORATOR", "Bangalore", null, false, null, null, null);

@@ -46,6 +46,8 @@ public class ServiceSearchService {
     public record Result(List<Card> results, int total, Map<String, Integer> facets, Location location) {}
 
     static final int DEFAULT_RADIUS_KM = 25;
+    /** Outstation ("travels on request") partners farther than this are left out: a cake from 500 km away isn't useful. */
+    static final int MAX_TRAVEL_KM = 300;
     private static final int MAX_RESULTS = 200;
 
     private final ServiceListingRepository repo;
@@ -123,7 +125,8 @@ public class ServiceSearchService {
                     }
                     case NOT_SERVED, ON_REQUEST -> {
                         if (inRadius) m = Match.SERVED;
-                        else if (cov.status() == ServiceCoverage.Status.ON_REQUEST && in.includeOnRequest()) {
+                        else if (cov.status() == ServiceCoverage.Status.ON_REQUEST && in.includeOnRequest()
+                                && (dist == null || dist <= MAX_TRAVEL_KM)) {
                             m = Match.ON_REQUEST; note = "Travels to you on request";
                         }
                     }
