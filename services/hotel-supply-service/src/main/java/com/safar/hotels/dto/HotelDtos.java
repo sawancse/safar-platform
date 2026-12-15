@@ -51,7 +51,9 @@ public final class HotelDtos {
             /** The city the search was limited to, or null when it ran across the whole country. */
             String city,
             /** Area or landmark searched around ("Gachibowli, Hyderabad"), or null. */
-            String area) {}
+            String area,
+            /** State or district searched as a whole ("Goa", "Kerala"), or null. */
+            String region) {}
 
     // ── prebook / pay ───────────────────────────────────────────────────────
 

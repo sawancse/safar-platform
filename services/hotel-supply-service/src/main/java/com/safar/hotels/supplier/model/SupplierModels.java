@@ -28,6 +28,10 @@ public final class SupplierModels {
             Double latitude,
             Double longitude,
             Integer radiusMeters,
+            /** Supplier place id: search everywhere inside it (a whole state). */
+            String placeId,
+            /** Keep only hotels whose PIN code starts with one of these (empty = no filter). */
+            List<String> pinPrefixes,
             List<String> hotelIds,
             LocalDate checkin,
             LocalDate checkout,
@@ -40,14 +44,18 @@ public final class SupplierModels {
     /**
      * AREA = a locality, neighbourhood, airport or station ("Gachibowli"). LANDMARK = a street,
      * building or point of interest, which can also be a hotel's name ("Novotel Hotel Road").
+     * STATE = a state or district ("Goa", "Kerala", "North Goa"): too big for a city search.
      */
-    public enum PlaceKind { AREA, LANDMARK, CITY, HOTEL, OTHER }
+    public enum PlaceKind { AREA, LANDMARK, CITY, STATE, HOTEL, OTHER }
 
     /**
      * A place the search text resolved to. {@code name} is its own name ("Gachibowli"),
-     * {@code city} the city it lies in ("Hyderabad"; for a CITY, the city itself).
+     * {@code city} the city it lies in ("Hyderabad"; for a CITY, the city itself; null for a STATE).
+     * {@code placeId} is the supplier's id for it, used to search a whole state; {@code state} the
+     * state it lies in ("Kerala"; for a state, itself).
      */
-    public record PlaceMatch(PlaceKind kind, String name, String city, double latitude, double longitude) {}
+    public record PlaceMatch(PlaceKind kind, String name, String city, double latitude, double longitude,
+                             String placeId, String state) {}
 
     public record HotelSummary(
             String id, String name, String address, String city,

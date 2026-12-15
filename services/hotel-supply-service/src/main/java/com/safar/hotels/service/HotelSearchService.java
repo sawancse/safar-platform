@@ -58,9 +58,17 @@ public class HotelSearchService {
     static final int AREA_RADIUS_METERS = 4000;
 
     /** Where one supplier call looks: a hotel name, a city, or a point + radius (area label for display). */
-    record Where(String hotelName, String city, Double lat, Double lng, Integer radius, String area) {
-        static Where city(String city) { return new Where(null, city, null, null, null, null); }
-        static Where name(String name, String city) { return new Where(name, city, null, null, null, null); }
+    record Where(String hotelName, String city, Double lat, Double lng, Integer radius, String area,
+                 String placeId, String region, List<String> pinPrefixes) {
+        static Where city(String city) { return new Where(null, city, null, null, null, null, null, null, List.of()); }
+        static Where name(String name, String city) { return new Where(name, city, null, null, null, null, null, null, List.of()); }
+        static Where around(String city, double lat, double lng, String area) {
+            return new Where(null, city, lat, lng, AREA_RADIUS_METERS, area, null, null, List.of());
+        }
+        /** A whole state, trimmed to the state's own PIN codes when we know them. */
+        static Where region(String placeId, String region, String state) {
+            return new Where(null, null, null, null, null, null, placeId, region, IndianPinCodes.prefixesFor(state));
+        }
     }
 
     /**
@@ -81,7 +89,7 @@ public class HotelSearchService {
 
         boolean freeText = name == null && city != null && p.hotelId() == null && !hasPoint;
         if (!freeText) {
-            return run(p, new Where(name, city, p.latitude(), p.longitude(), p.radiusMeters(), null));
+            return run(p, new Where(name, city, p.latitude(), p.longitude(), p.radiusMeters(), null, null, null, List.of()));
         }
 
         List<Where> tries = searchOrder(city, resolvePlace(city, p.countryCode()).orElse(null));
@@ -99,20 +107,28 @@ public class HotelSearchService {
      * The readings of city-box text to try, best first:
      * AREA → around it, then as a city, then as a hotel name;
      * HOTEL / LANDMARK → as a hotel name first ("Novotel, Hyderabad" also names "Novotel Hotel Road"),
-     * then around the landmark, then as a city; CITY / unknown → as a city, then as a hotel name.
+     * then around the landmark, then as a city; STATE → the whole state, then as a city;
+     * CITY → as a city, then around it, then as a hotel name; unknown → as a city, then as a hotel name.
      */
     static List<Where> searchOrder(String text, PlaceMatch place) {
         PlaceKind kind = place == null ? PlaceKind.OTHER : place.kind();
         List<Where> names = nameGuesses(text).stream().map(g -> Where.name(g[0], g[1])).toList();
-        Where around = place == null || (kind != PlaceKind.AREA && kind != PlaceKind.LANDMARK) ? null
-                : new Where(null, place.city(), place.latitude(), place.longitude(), AREA_RADIUS_METERS,
+        Where around = place == null || (kind != PlaceKind.AREA && kind != PlaceKind.LANDMARK && kind != PlaceKind.CITY) ? null
+                : Where.around(place.city(), place.latitude(), place.longitude(),
                         place.city() == null || place.city().equalsIgnoreCase(place.name())
                                 ? place.name() : place.name() + ", " + place.city());
         List<Where> tries = new ArrayList<>();
         switch (kind) {
             case AREA -> { tries.add(around); tries.add(Where.city(text)); tries.addAll(names); }
+            case STATE -> {
+                if (place.placeId() != null) tries.add(Where.region(place.placeId(), place.name(), place.state()));
+                tries.add(Where.city(text));
+                tries.addAll(names);
+            }
             case HOTEL -> { tries.addAll(names); tries.add(Where.city(text)); }
             case LANDMARK -> { tries.addAll(names); tries.add(around); tries.add(Where.city(text)); }
+            // A small town ("Calangute") the supplier has no city entry for: around it, then by name
+            case CITY -> { tries.add(Where.city(text)); tries.add(around); tries.addAll(names); }
             default -> { tries.add(Where.city(text)); tries.addAll(names); }
         }
         return tries;
@@ -167,7 +183,7 @@ public class HotelSearchService {
 
         HotelSearchQuery q = new HotelSearchQuery(
                 name, city, p.countryCode() == null ? "IN" : p.countryCode(),
-                w.lat(), w.lng(), w.radius(),
+                w.lat(), w.lng(), w.radius(), w.placeId(), w.pinPrefixes(),
                 p.hotelId() == null ? null : List.of(p.hotelId()),
                 p.checkin(), p.checkout(), occupancies, p.stars(),
                 props.getMaxHotelsPerSearch(), props.getCurrency(), props.getGuestNationality());
@@ -204,7 +220,7 @@ public class HotelSearchService {
         }
         int nights = (int) ChronoUnit.DAYS.between(p.checkin(), p.checkout());
         return new HotelSearchResponse(results, results.size(), nights,
-                targets.stream().map(a -> a.supplier().name()).toList(), errors, name, city, w.area());
+                targets.stream().map(a -> a.supplier().name()).toList(), errors, name, city, w.area(), w.region());
     }
 
     private HotelResult toResult(HotelSupplier s, SupplierHotelRates r, String searchedCity) {

@@ -51,6 +51,10 @@ public class LiteApiHotelAdapter implements HotelSupplyAdapter {
     private static final Duration PLACE_TTL = Duration.ofDays(7);
     private static final int PLACE_CACHE_MAX = 5000;
 
+    /** hotelId → PIN code digits and city. For whole-state searches. */
+    private final Map<String, HotelPin> pinCache = new ConcurrentHashMap<>();
+    private static final int PIN_CACHE_MAX = 50000;
+
     public LiteApiHotelAdapter(@Qualifier("supplierWebClient") WebClient http,
                                ObjectMapper mapper,
                                HotelsProperties props) {
@@ -110,6 +114,8 @@ public class LiteApiHotelAdapter implements HotelSupplyAdapter {
             if (found.isEmpty()) return List.of();
             ArrayNode ids = body.putArray("hotelIds");
             found.forEach(ids::add);
+        } else if (q.placeId() != null && !q.placeId().isBlank()) {
+            body.put("placeId", q.placeId());
         } else if (q.latitude() != null && q.longitude() != null) {
             body.put("latitude", q.latitude());
             body.put("longitude", q.longitude());
@@ -126,14 +132,70 @@ public class LiteApiHotelAdapter implements HotelSupplyAdapter {
         }
         body.put("margin", 0);                       // net rates; markup is ours
         body.put("maxRatesPerHotel", cfg().getMaxRatesPerHotel());
-        body.put("limit", Math.max(1, q.limit()));
+        boolean pinFilter = q.pinPrefixes() != null && !q.pinPrefixes().isEmpty();
+        // A state's bounding box spills into its neighbours; ask for more so the filter leaves enough.
+        body.put("limit", Math.max(1, pinFilter ? q.limit() * 2 : q.limit()));
         body.put("includeHotelData", true);
         body.put("timeout", Math.min(cfg().getTimeoutSeconds(), 30));
 
         JsonNode root = call(HttpMethod.POST, cfg().getBaseUrl() + "/hotels/rates", body);
         List<SupplierHotelRates> rates = LiteApiMapper.parseRates(root);
+        if (pinFilter) rates = keepPinPrefixes(rates, q.pinPrefixes());
         return fillSummaries(rates);
     }
+
+    /**
+     * Drop hotels whose PIN code starts with none of {@code prefixes}. A hotel with no PIN on file
+     * is dropped only when its city is one we just saw outside the prefixes (e.g. Mysore in a Kerala
+     * search); otherwise it is kept. If the lookup fails, nothing is dropped.
+     */
+    private List<SupplierHotelRates> keepPinPrefixes(List<SupplierHotelRates> rates, List<String> prefixes) {
+        List<String> missing = rates.stream().map(SupplierHotelRates::supplierHotelId)
+                .filter(id -> !pinCache.containsKey(id)).toList();
+        try {
+            for (int i = 0; i < missing.size(); i += DATA_BATCH) {
+                List<String> batch = missing.subList(i, Math.min(missing.size(), i + DATA_BATCH));
+                JsonNode root = call(HttpMethod.GET, cfg().getBaseUrl() + "/data/hotels?limit=" + batch.size()
+                        + "&hotelIds=" + String.join(",", batch), null);
+                if (pinCache.size() > PIN_CACHE_MAX) pinCache.clear();
+                batch.forEach(id -> pinCache.put(id, new HotelPin("", "")));
+                for (JsonNode h : root.path("data")) {
+                    String id = h.path("id").asText(null);
+                    if (id != null) {
+                        pinCache.put(id, new HotelPin(h.path("zip").asText("").replaceAll("\\D", ""),
+                                h.path("city").asText("").trim().toLowerCase(Locale.ROOT)));
+                    }
+                }
+            }
+        } catch (HotelSupplierException e) {
+            log.warn("LiteAPI PIN lookup failed, showing the whole area unfiltered: {}", e.getMessage());
+            return rates;
+        }
+        return filterByPin(rates, prefixes, id -> pinCache.getOrDefault(id, new HotelPin("", "")));
+    }
+
+    /** Pure filter, see {@link #keepPinPrefixes}. */
+    static List<SupplierHotelRates> filterByPin(List<SupplierHotelRates> rates, List<String> prefixes,
+                                                java.util.function.Function<String, HotelPin> pinOf) {
+        Set<String> outsideCities = new HashSet<>();
+        Set<String> insideCities = new HashSet<>();
+        for (SupplierHotelRates r : rates) {
+            HotelPin p = pinOf.apply(r.supplierHotelId());
+            if (p.pin().isEmpty() || p.city().isEmpty()) continue;
+            (prefixes.stream().anyMatch(p.pin()::startsWith) ? insideCities : outsideCities).add(p.city());
+        }
+        outsideCities.removeAll(insideCities);       // a city seen on both sides is a border town: keep
+        return rates.stream()
+                .filter(r -> {
+                    HotelPin p = pinOf.apply(r.supplierHotelId());
+                    if (!p.pin().isEmpty()) return prefixes.stream().anyMatch(p.pin()::startsWith);
+                    return !outsideCities.contains(p.city());
+                })
+                .toList();
+    }
+
+    /** A hotel's PIN code digits and lower-case city; "" when not on file. */
+    record HotelPin(String pin, String city) {}
 
     // ── place lookup (area / landmark / city / hotel) ──────────────────────
 
@@ -155,7 +217,7 @@ public class LiteApiHotelAdapter implements HotelSupplyAdapter {
             PlaceKind kind = LiteApiMapper.classifyPlace(first.path("types"));
             if (kind != PlaceKind.OTHER) {
                 JsonNode detail = call(HttpMethod.GET, cfg().getBaseUrl() + "/data/places/" + urlSafe(placeId), null);
-                match = LiteApiMapper.parsePlaceDetail(detail, kind, cc);
+                match = LiteApiMapper.parsePlaceDetail(detail, kind, cc, placeId);
             }
         }
         if (placeCache.size() > PLACE_CACHE_MAX) placeCache.clear();

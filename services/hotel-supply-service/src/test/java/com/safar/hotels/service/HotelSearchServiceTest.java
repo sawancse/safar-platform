@@ -36,7 +36,7 @@ class HotelSearchServiceTest {
     @Test
     void searchOrder_dependsOnWhatTheTextNames() {
         // Area: around it first, labelled with its city
-        var area = new PlaceMatch(PlaceKind.AREA, "Gachibowli", "Hyderabad", 17.44, 78.35);
+        var area = new PlaceMatch(PlaceKind.AREA, "Gachibowli", "Hyderabad", 17.44, 78.35, "p1", "Telangana");
         List<HotelSearchService.Where> a = HotelSearchService.searchOrder("Gachibowli", area);
         assertEquals(17.44, a.get(0).lat());
         assertEquals(HotelSearchService.AREA_RADIUS_METERS, a.get(0).radius());
@@ -44,15 +44,42 @@ class HotelSearchServiceTest {
         assertEquals("Hyderabad", a.get(0).city());
 
         // Landmark that is also a hotel's name: hotel name first, the street only after
-        var road = new PlaceMatch(PlaceKind.LANDMARK, "Novotel Hotel Road", "Hyderabad", 17.47, 78.37);
+        var road = new PlaceMatch(PlaceKind.LANDMARK, "Novotel Hotel Road", "Hyderabad", 17.47, 78.37, "p2", "Telangana");
         List<HotelSearchService.Where> n = HotelSearchService.searchOrder("Novotel, Hyderabad", road);
         assertEquals("Novotel", n.get(0).hotelName());
         assertEquals("Hyderabad", n.get(0).city());
         assertNotNull(n.get(2).lat());
 
+        // State: the whole state by place id, labelled as a region
+        var goa = new PlaceMatch(PlaceKind.STATE, "Goa", null, 15.3, 74.12, "goa-place", "Goa");
+        HotelSearchService.Where g = HotelSearchService.searchOrder("Goa", goa).get(0);
+        assertEquals("goa-place", g.placeId());
+        assertEquals("Goa", g.region());
+        assertEquals(List.of("403"), g.pinPrefixes());
+        assertNull(g.city());
+        assertNull(g.lat());
+
+        // Small town: city search, then around it
+        var town = new PlaceMatch(PlaceKind.CITY, "Calangute", "Calangute", 15.54, 73.76, "p3", "Goa");
+        List<HotelSearchService.Where> t = HotelSearchService.searchOrder("Calangute", town);
+        assertEquals("Calangute", t.get(0).city());
+        assertNull(t.get(0).lat());
+        assertEquals(15.54, t.get(1).lat());
+        assertEquals("Calangute", t.get(1).area());
+
         // City or unknown: plain city search first
         assertEquals("Goa", HotelSearchService.searchOrder("Goa", null).get(0).city());
         assertNull(HotelSearchService.searchOrder("Goa", null).get(0).hotelName());
+    }
+
+    @Test
+    void pinPrefixes_matchStateNamesLoosely() {
+        assertEquals(List.of("67", "68", "69"), IndianPinCodes.prefixesFor("Keralam"));   // Google's current name
+        assertEquals(List.of("67", "68", "69"), IndianPinCodes.prefixesFor("kerala"));
+        assertEquals(List.of("17"), IndianPinCodes.prefixesFor("Himachal Pradesh"));
+        assertEquals(List.of("18", "19"), IndianPinCodes.prefixesFor("Jammu & Kashmir"));
+        assertTrue(IndianPinCodes.prefixesFor("Atlantis").isEmpty());
+        assertTrue(IndianPinCodes.prefixesFor(null).isEmpty());
     }
 
     @Test

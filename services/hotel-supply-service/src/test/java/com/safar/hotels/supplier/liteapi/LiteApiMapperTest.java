@@ -25,10 +25,17 @@ class LiteApiMapperTest {
         assertEquals(PlaceKind.HOTEL, LiteApiMapper.classifyPlace(json("['point_of_interest','lodging','resort_hotel','establishment']")));
         assertEquals(PlaceKind.CITY, LiteApiMapper.classifyPlace(json("['locality','geocode','political']")));
         assertEquals(PlaceKind.AREA, LiteApiMapper.classifyPlace(json("['geocode','political','sublocality','sublocality_level_1']")));
-        assertEquals(PlaceKind.LANDMARK, LiteApiMapper.classifyPlace(json("['stadium','point_of_interest','establishment']")));
+        assertEquals(PlaceKind.AREA, LiteApiMapper.classifyPlace(json("['stadium','point_of_interest','establishment']")));
+        assertEquals(PlaceKind.AREA, LiteApiMapper.classifyPlace(json("['beach','natural_feature','establishment']")));   // "Calangute Beach"
+        assertEquals(PlaceKind.LANDMARK, LiteApiMapper.classifyPlace(json("['point_of_interest','establishment']")));
         assertEquals(PlaceKind.LANDMARK, LiteApiMapper.classifyPlace(json("['route','geocode']")));   // "Novotel Hotel Road"
         assertEquals(PlaceKind.AREA, LiteApiMapper.classifyPlace(json("['airport','point_of_interest']")));
         assertEquals(PlaceKind.OTHER, LiteApiMapper.classifyPlace(json("['geocode','political']")));
+        // Real types for "Goa" and "Kerala": states, not cities
+        assertEquals(PlaceKind.STATE, LiteApiMapper.classifyPlace(json("['geocode','political','administrative_area_level_1']")));
+        assertEquals(PlaceKind.STATE, LiteApiMapper.classifyPlace(json("['administrative_area_level_1','geocode','political']")));
+        // A city that is also an admin area stays a city
+        assertEquals(PlaceKind.CITY, LiteApiMapper.classifyPlace(json("['locality','administrative_area_level_2','political']")));
     }
 
     @Test
@@ -36,14 +43,24 @@ class LiteApiMapperTest {
         JsonNode d = json("{'data':{'displayName':'Gachibowli','countryCode':'IN',"
                 + "'location':{'latitude':17.44,'longitude':78.35},"
                 + "'addressComponents':[{'longText':'Gachibowli','types':['sublocality_level_1']},"
-                + "{'longText':'Hyderabad','types':['locality','political']}]}}");
-        PlaceMatch m = LiteApiMapper.parsePlaceDetail(d, PlaceKind.AREA, "IN").orElseThrow();
+                + "{'longText':'Hyderabad','types':['locality','political']},"
+                + "{'longText':'Telangana','types':['administrative_area_level_1','political']}]}}");
+        PlaceMatch m = LiteApiMapper.parsePlaceDetail(d, PlaceKind.AREA, "IN", "p1").orElseThrow();
         assertEquals("Gachibowli", m.name());
         assertEquals("Hyderabad", m.city());
+        assertEquals("Telangana", m.state());
         assertEquals(17.44, m.latitude(), 1e-9);
 
-        assertTrue(LiteApiMapper.parsePlaceDetail(d, PlaceKind.AREA, "AE").isEmpty());   // other country
-        assertTrue(LiteApiMapper.parsePlaceDetail(json("{'data':{'displayName':'X'}}"), PlaceKind.AREA, "IN").isEmpty());
+        // A state: no city, and it is its own state
+        JsonNode kerala = json("{'data':{'displayName':'Keralam','countryCode':'IN',"
+                + "'location':{'latitude':10.16,'longitude':76.64},'addressComponents':[]}}");
+        PlaceMatch k = LiteApiMapper.parsePlaceDetail(kerala, PlaceKind.STATE, "IN", "pk").orElseThrow();
+        assertNull(k.city());
+        assertEquals("Keralam", k.state());
+        assertEquals("pk", k.placeId());
+
+        assertTrue(LiteApiMapper.parsePlaceDetail(d, PlaceKind.AREA, "AE", "p1").isEmpty());   // other country
+        assertTrue(LiteApiMapper.parsePlaceDetail(json("{'data':{'displayName':'X'}}"), PlaceKind.AREA, "IN", "p1").isEmpty());
     }
 
     @Test

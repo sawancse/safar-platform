@@ -164,15 +164,19 @@ final class LiteApiMapper {
     private static final Set<String> HOTEL_TYPES = Set.of(
             "lodging", "hotel", "resort_hotel", "extended_stay_hotel", "motel", "hostel",
             "bed_and_breakfast", "guest_house", "inn", "budget_japanese_inn", "cottage", "farmstay");
-    private static final Set<String> CITY_TYPES = Set.of(
-            "locality", "administrative_area_level_1", "administrative_area_level_2",
-            "administrative_area_level_3", "country", "postal_town", "colloquial_area");
+    private static final Set<String> CITY_TYPES = Set.of("locality", "postal_town", "colloquial_area");
+    private static final Set<String> STATE_TYPES = Set.of(
+            "administrative_area_level_1", "administrative_area_level_2", "administrative_area_level_3");
+    /** Places people want to stay near: search around them first. */
     private static final Set<String> AREA_TYPES = Set.of(
             "sublocality", "sublocality_level_1", "sublocality_level_2", "sublocality_level_3",
-            "neighborhood", "postal_code", "airport", "train_station", "transit_station", "bus_station");
+            "neighborhood", "postal_code", "airport", "train_station", "transit_station", "bus_station",
+            "beach", "natural_feature", "tourist_attraction", "stadium", "park", "university",
+            "hospital", "shopping_mall", "place_of_worship", "hindu_temple", "church", "mosque",
+            "museum", "amusement_park", "convention_center");
+    /** Streets and bare buildings, often named after a hotel ("Novotel Hotel Road"): name search first. */
     private static final Set<String> LANDMARK_TYPES = Set.of(
-            "route", "premise", "point_of_interest", "establishment", "tourist_attraction",
-            "intersection", "university", "hospital", "stadium", "shopping_mall", "park");
+            "route", "premise", "intersection", "point_of_interest", "establishment");
 
     /**
      * Hotels beat cities beat areas beat landmarks: "Taj Krishna" is a hotel even though it is also
@@ -183,6 +187,7 @@ final class LiteApiMapper {
         if (types != null) types.forEach(n -> t.add(n.asText()));
         if (t.stream().anyMatch(HOTEL_TYPES::contains)) return PlaceKind.HOTEL;
         if (t.stream().anyMatch(CITY_TYPES::contains)) return PlaceKind.CITY;
+        if (t.stream().anyMatch(STATE_TYPES::contains)) return PlaceKind.STATE;
         if (t.stream().anyMatch(AREA_TYPES::contains)) return PlaceKind.AREA;
         if (t.stream().anyMatch(LANDMARK_TYPES::contains)) return PlaceKind.LANDMARK;
         return PlaceKind.OTHER;
@@ -192,7 +197,7 @@ final class LiteApiMapper {
      * A {@code /data/places/{id}} reply as a PlaceMatch, or empty when it has no location or lies
      * in another country.
      */
-    static Optional<PlaceMatch> parsePlaceDetail(JsonNode root, PlaceKind kind, String countryCode) {
+    static Optional<PlaceMatch> parsePlaceDetail(JsonNode root, PlaceKind kind, String countryCode, String placeId) {
         JsonNode d = root.path("data");
         JsonNode loc = d.path("location");
         if (!loc.has("latitude") || !loc.has("longitude")) return Optional.empty();
@@ -200,15 +205,21 @@ final class LiteApiMapper {
         if (countryCode != null && cc != null && !cc.equalsIgnoreCase(countryCode)) return Optional.empty();
 
         String city = null;
+        String state = null;
         for (JsonNode c : d.path("addressComponents")) {
             for (JsonNode t : c.path("types")) {
                 if ("locality".equals(t.asText()) && city == null) city = text(c, "longText");
+                if ("administrative_area_level_1".equals(t.asText()) && state == null) state = text(c, "longText");
             }
         }
         String name = text(d, "displayName");
         if (kind == PlaceKind.CITY && city == null) city = name;
+        if (kind == PlaceKind.STATE) {
+            city = null;
+            if (state == null) state = name;
+        }
         return Optional.of(new PlaceMatch(kind, name, city,
-                loc.path("latitude").asDouble(), loc.path("longitude").asDouble()));
+                loc.path("latitude").asDouble(), loc.path("longitude").asDouble(), placeId, state));
     }
 
     // ── /data/hotel ─────────────────────────────────────────────────────────
