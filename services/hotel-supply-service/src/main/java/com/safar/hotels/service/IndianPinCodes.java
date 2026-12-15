@@ -60,10 +60,22 @@ final class IndianPinCodes {
             entry("bihar", List.of("80", "81", "82", "83", "84", "85")),
             entry("jharkhand", List.of("81", "82", "83", "84", "85")));
 
+    /** Names the place data uses that travellers don't search by: shown as the familiar name. */
+    private static final Map<String, String> DISPLAY = Map.of(
+            "keralam", "Kerala");
+
     /** PIN prefixes for a state name ("Kerala", "Keralam", "Himachal Pradesh"); empty if unknown. */
     static List<String> prefixesFor(String state) {
         if (state == null) return List.of();
-        String key = state.toLowerCase(Locale.ROOT).replace("&", "and").replaceAll("[^a-z]", "");
-        return BY_STATE.getOrDefault(key, List.of());
+        return BY_STATE.getOrDefault(key(state), List.of());
+    }
+
+    /** The familiar name for a state ("Keralam" → "Kerala"); anything else unchanged. */
+    static String displayName(String state) {
+        return state == null ? null : DISPLAY.getOrDefault(key(state), state);
+    }
+
+    private static String key(String state) {
+        return state.toLowerCase(Locale.ROOT).replace("&", "and").replaceAll("[^a-z]", "");
     }
 }

@@ -67,7 +67,8 @@ public class HotelSearchService {
         }
         /** A whole state, trimmed to the state's own PIN codes when we know them. */
         static Where region(String placeId, String region, String state) {
-            return new Where(null, null, null, null, null, null, placeId, region, IndianPinCodes.prefixesFor(state));
+            return new Where(null, null, null, null, null, null, placeId,
+                    IndianPinCodes.displayName(region), IndianPinCodes.prefixesFor(state));
         }
     }
 

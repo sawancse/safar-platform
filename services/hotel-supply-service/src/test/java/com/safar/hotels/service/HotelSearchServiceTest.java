@@ -80,6 +80,11 @@ class HotelSearchServiceTest {
         assertEquals(List.of("18", "19"), IndianPinCodes.prefixesFor("Jammu & Kashmir"));
         assertTrue(IndianPinCodes.prefixesFor("Atlantis").isEmpty());
         assertTrue(IndianPinCodes.prefixesFor(null).isEmpty());
+
+        assertEquals("Kerala", IndianPinCodes.displayName("Keralam"));
+        assertEquals("Goa", IndianPinCodes.displayName("Goa"));
+        var kerala = new PlaceMatch(PlaceKind.STATE, "Keralam", null, 10.16, 76.64, "pk", "Keralam");
+        assertEquals("Kerala", HotelSearchService.searchOrder("Kerala", kerala).get(0).region());
     }
 
     @Test
