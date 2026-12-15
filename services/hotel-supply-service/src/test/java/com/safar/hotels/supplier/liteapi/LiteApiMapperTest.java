@@ -20,6 +20,33 @@ class LiteApiMapperTest {
     }
 
     @Test
+    void classifyPlace_hotelBeatsCityBeatsArea() throws Exception {
+        // Real /data/places types for "Taj Krishna", "Hyderabad", "Gachibowli", "Gachibowli Stadium"
+        assertEquals(PlaceKind.HOTEL, LiteApiMapper.classifyPlace(json("['point_of_interest','lodging','resort_hotel','establishment']")));
+        assertEquals(PlaceKind.CITY, LiteApiMapper.classifyPlace(json("['locality','geocode','political']")));
+        assertEquals(PlaceKind.AREA, LiteApiMapper.classifyPlace(json("['geocode','political','sublocality','sublocality_level_1']")));
+        assertEquals(PlaceKind.LANDMARK, LiteApiMapper.classifyPlace(json("['stadium','point_of_interest','establishment']")));
+        assertEquals(PlaceKind.LANDMARK, LiteApiMapper.classifyPlace(json("['route','geocode']")));   // "Novotel Hotel Road"
+        assertEquals(PlaceKind.AREA, LiteApiMapper.classifyPlace(json("['airport','point_of_interest']")));
+        assertEquals(PlaceKind.OTHER, LiteApiMapper.classifyPlace(json("['geocode','political']")));
+    }
+
+    @Test
+    void parsePlaceDetail_areaWithItsCity() throws Exception {
+        JsonNode d = json("{'data':{'displayName':'Gachibowli','countryCode':'IN',"
+                + "'location':{'latitude':17.44,'longitude':78.35},"
+                + "'addressComponents':[{'longText':'Gachibowli','types':['sublocality_level_1']},"
+                + "{'longText':'Hyderabad','types':['locality','political']}]}}");
+        PlaceMatch m = LiteApiMapper.parsePlaceDetail(d, PlaceKind.AREA, "IN").orElseThrow();
+        assertEquals("Gachibowli", m.name());
+        assertEquals("Hyderabad", m.city());
+        assertEquals(17.44, m.latitude(), 1e-9);
+
+        assertTrue(LiteApiMapper.parsePlaceDetail(d, PlaceKind.AREA, "AE").isEmpty());   // other country
+        assertTrue(LiteApiMapper.parsePlaceDetail(json("{'data':{'displayName':'X'}}"), PlaceKind.AREA, "IN").isEmpty());
+    }
+
+    @Test
     void toPaise_roundsHalfUp() {
         assertEquals(452376, LiteApiMapper.toPaise(4523.755));
         assertEquals(100, LiteApiMapper.toPaise(1));

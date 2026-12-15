@@ -37,6 +37,18 @@ public final class SupplierModels {
             String currency,
             String guestNationality) {}
 
+    /**
+     * AREA = a locality, neighbourhood, airport or station ("Gachibowli"). LANDMARK = a street,
+     * building or point of interest, which can also be a hotel's name ("Novotel Hotel Road").
+     */
+    public enum PlaceKind { AREA, LANDMARK, CITY, HOTEL, OTHER }
+
+    /**
+     * A place the search text resolved to. {@code name} is its own name ("Gachibowli"),
+     * {@code city} the city it lies in ("Hyderabad"; for a CITY, the city itself).
+     */
+    public record PlaceMatch(PlaceKind kind, String name, String city, double latitude, double longitude) {}
+
     public record HotelSummary(
             String id, String name, String address, String city,
             Double stars, Double rating, Integer reviewCount,

@@ -159,6 +159,58 @@ final class LiteApiMapper {
         return out;
     }
 
+    // ── /data/places ────────────────────────────────────────────────────────
+
+    private static final Set<String> HOTEL_TYPES = Set.of(
+            "lodging", "hotel", "resort_hotel", "extended_stay_hotel", "motel", "hostel",
+            "bed_and_breakfast", "guest_house", "inn", "budget_japanese_inn", "cottage", "farmstay");
+    private static final Set<String> CITY_TYPES = Set.of(
+            "locality", "administrative_area_level_1", "administrative_area_level_2",
+            "administrative_area_level_3", "country", "postal_town", "colloquial_area");
+    private static final Set<String> AREA_TYPES = Set.of(
+            "sublocality", "sublocality_level_1", "sublocality_level_2", "sublocality_level_3",
+            "neighborhood", "postal_code", "airport", "train_station", "transit_station", "bus_station");
+    private static final Set<String> LANDMARK_TYPES = Set.of(
+            "route", "premise", "point_of_interest", "establishment", "tourist_attraction",
+            "intersection", "university", "hospital", "stadium", "shopping_mall", "park");
+
+    /**
+     * Hotels beat cities beat areas beat landmarks: "Taj Krishna" is a hotel even though it is also
+     * a point of interest.
+     */
+    static PlaceKind classifyPlace(JsonNode types) {
+        Set<String> t = new HashSet<>();
+        if (types != null) types.forEach(n -> t.add(n.asText()));
+        if (t.stream().anyMatch(HOTEL_TYPES::contains)) return PlaceKind.HOTEL;
+        if (t.stream().anyMatch(CITY_TYPES::contains)) return PlaceKind.CITY;
+        if (t.stream().anyMatch(AREA_TYPES::contains)) return PlaceKind.AREA;
+        if (t.stream().anyMatch(LANDMARK_TYPES::contains)) return PlaceKind.LANDMARK;
+        return PlaceKind.OTHER;
+    }
+
+    /**
+     * A {@code /data/places/{id}} reply as a PlaceMatch, or empty when it has no location or lies
+     * in another country.
+     */
+    static Optional<PlaceMatch> parsePlaceDetail(JsonNode root, PlaceKind kind, String countryCode) {
+        JsonNode d = root.path("data");
+        JsonNode loc = d.path("location");
+        if (!loc.has("latitude") || !loc.has("longitude")) return Optional.empty();
+        String cc = text(d, "countryCode");
+        if (countryCode != null && cc != null && !cc.equalsIgnoreCase(countryCode)) return Optional.empty();
+
+        String city = null;
+        for (JsonNode c : d.path("addressComponents")) {
+            for (JsonNode t : c.path("types")) {
+                if ("locality".equals(t.asText()) && city == null) city = text(c, "longText");
+            }
+        }
+        String name = text(d, "displayName");
+        if (kind == PlaceKind.CITY && city == null) city = name;
+        return Optional.of(new PlaceMatch(kind, name, city,
+                loc.path("latitude").asDouble(), loc.path("longitude").asDouble()));
+    }
+
     // ── /data/hotel ─────────────────────────────────────────────────────────
 
     static SupplierHotelContent parseContent(JsonNode root) {

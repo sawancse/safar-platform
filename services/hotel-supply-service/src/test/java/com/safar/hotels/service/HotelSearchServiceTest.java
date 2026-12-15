@@ -1,6 +1,8 @@
 package com.safar.hotels.service;
 
 import com.safar.hotels.supplier.model.SupplierModels.Occupancy;
+import com.safar.hotels.supplier.model.SupplierModels.PlaceKind;
+import com.safar.hotels.supplier.model.SupplierModels.PlaceMatch;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
@@ -29,6 +31,28 @@ class HotelSearchServiceTest {
         assertThrows(IllegalArgumentException.class, () -> HotelSearchService.validateStay(in, in.plusDays(1), 2, 1, null));
         assertThrows(IllegalArgumentException.class, () -> HotelSearchService.validateStay(in, in.plusDays(1), 1, 7, null));
         assertThrows(IllegalArgumentException.class, () -> HotelSearchService.validateStay(in, in.plusDays(1), 1, 2, List.of(18)));
+    }
+
+    @Test
+    void searchOrder_dependsOnWhatTheTextNames() {
+        // Area: around it first, labelled with its city
+        var area = new PlaceMatch(PlaceKind.AREA, "Gachibowli", "Hyderabad", 17.44, 78.35);
+        List<HotelSearchService.Where> a = HotelSearchService.searchOrder("Gachibowli", area);
+        assertEquals(17.44, a.get(0).lat());
+        assertEquals(HotelSearchService.AREA_RADIUS_METERS, a.get(0).radius());
+        assertEquals("Gachibowli, Hyderabad", a.get(0).area());
+        assertEquals("Hyderabad", a.get(0).city());
+
+        // Landmark that is also a hotel's name: hotel name first, the street only after
+        var road = new PlaceMatch(PlaceKind.LANDMARK, "Novotel Hotel Road", "Hyderabad", 17.47, 78.37);
+        List<HotelSearchService.Where> n = HotelSearchService.searchOrder("Novotel, Hyderabad", road);
+        assertEquals("Novotel", n.get(0).hotelName());
+        assertEquals("Hyderabad", n.get(0).city());
+        assertNotNull(n.get(2).lat());
+
+        // City or unknown: plain city search first
+        assertEquals("Goa", HotelSearchService.searchOrder("Goa", null).get(0).city());
+        assertNull(HotelSearchService.searchOrder("Goa", null).get(0).hotelName());
     }
 
     @Test

@@ -54,29 +54,81 @@ public class HotelSearchService {
             LocalDate checkin, LocalDate checkout, int rooms, int adults, List<Integer> childrenAges,
             List<Integer> stars) {}
 
+    /** Radius around an area or landmark ("Gachibowli", "Hyderabad airport"). */
+    static final int AREA_RADIUS_METERS = 4000;
+
+    /** Where one supplier call looks: a hotel name, a city, or a point + radius (area label for display). */
+    record Where(String hotelName, String city, Double lat, Double lng, Integer radius, String area) {
+        static Where city(String city) { return new Where(null, city, null, null, null, null); }
+        static Where name(String name, String city) { return new Where(name, city, null, null, null, null); }
+    }
+
     /**
-     * Search by city, hotel name (optionally inside a city), coordinates or one hotel id.
-     * People often type a hotel name in the city box ("Taj Krishna", "Novotel, Hyderabad"):
-     * when a plain city search finds nothing, the same text is retried as a hotel name.
+     * Search by city, area/landmark, hotel name (optionally inside a city), coordinates or one hotel id.
+     * Free text in the city box is looked up first: an area ("Gachibowli") is searched around its
+     * coordinates; a hotel ("Taj Krishna", "Novotel, Hyderabad") by name; anything else as a city.
+     * When that finds nothing, the other readings are tried.
      */
     public HotelSearchResponse search(SearchParams p) {
         requireEnabled();
         validateStay(p.checkin(), p.checkout(), p.rooms(), p.adults(), p.childrenAges());
         String name = blankToNull(p.hotelName());
         String city = blankToNull(p.city());
-        if (name == null && city == null && (p.latitude() == null || p.longitude() == null) && p.hotelId() == null) {
-            throw new IllegalArgumentException("Enter a city or a hotel name");
+        boolean hasPoint = p.latitude() != null && p.longitude() != null;
+        if (name == null && city == null && !hasPoint && p.hotelId() == null) {
+            throw new IllegalArgumentException("Enter a city, an area or a hotel name");
         }
 
-        HotelSearchResponse res = run(p, name, city);
-        boolean plainCitySearch = name == null && city != null && p.hotelId() == null && p.latitude() == null;
-        if (plainCitySearch && res.hotels().isEmpty() && res.supplierErrors().isEmpty()) {
-            for (String[] guess : nameGuesses(city)) {
-                HotelSearchResponse byName = run(p, guess[0], guess[1]);
-                if (!byName.hotels().isEmpty()) return byName;
+        boolean freeText = name == null && city != null && p.hotelId() == null && !hasPoint;
+        if (!freeText) {
+            return run(p, new Where(name, city, p.latitude(), p.longitude(), p.radiusMeters(), null));
+        }
+
+        List<Where> tries = searchOrder(city, resolvePlace(city, p.countryCode()).orElse(null));
+
+        HotelSearchResponse first = null;
+        for (Where w : tries) {
+            HotelSearchResponse res = run(p, w);
+            if (first == null) first = res;
+            if (!res.hotels().isEmpty() || !res.supplierErrors().isEmpty()) return res;
+        }
+        return first;
+    }
+
+    /**
+     * The readings of city-box text to try, best first:
+     * AREA → around it, then as a city, then as a hotel name;
+     * HOTEL / LANDMARK → as a hotel name first ("Novotel, Hyderabad" also names "Novotel Hotel Road"),
+     * then around the landmark, then as a city; CITY / unknown → as a city, then as a hotel name.
+     */
+    static List<Where> searchOrder(String text, PlaceMatch place) {
+        PlaceKind kind = place == null ? PlaceKind.OTHER : place.kind();
+        List<Where> names = nameGuesses(text).stream().map(g -> Where.name(g[0], g[1])).toList();
+        Where around = place == null || (kind != PlaceKind.AREA && kind != PlaceKind.LANDMARK) ? null
+                : new Where(null, place.city(), place.latitude(), place.longitude(), AREA_RADIUS_METERS,
+                        place.city() == null || place.city().equalsIgnoreCase(place.name())
+                                ? place.name() : place.name() + ", " + place.city());
+        List<Where> tries = new ArrayList<>();
+        switch (kind) {
+            case AREA -> { tries.add(around); tries.add(Where.city(text)); tries.addAll(names); }
+            case HOTEL -> { tries.addAll(names); tries.add(Where.city(text)); }
+            case LANDMARK -> { tries.addAll(names); tries.add(around); tries.add(Where.city(text)); }
+            default -> { tries.add(Where.city(text)); tries.addAll(names); }
+        }
+        return tries;
+    }
+
+    /** First active supplier that can tell what the text names. Never fails the search. */
+    private Optional<PlaceMatch> resolvePlace(String text, String countryCode) {
+        for (HotelSupplyAdapter a : registry.active()) {
+            try {
+                Optional<PlaceMatch> m = a.resolvePlace(text, countryCode == null ? "IN" : countryCode);
+                if (m.isPresent()) return m;
+            } catch (Exception e) {
+                log.warn("Place lookup for '{}' failed at {}: {}", text, a.supplier(), e.getMessage());
             }
         }
-        return res;
+        return Optional.empty();
     }
 
     /**
@@ -101,7 +153,9 @@ public class HotelSearchService {
         return s == null || s.isBlank() ? null : s.trim();
     }
 
-    private HotelSearchResponse run(SearchParams p, String name, String city) {
+    private HotelSearchResponse run(SearchParams p, Where w) {
+        String name = w.hotelName();
+        String city = w.city();
         if (name != null && name.length() < MIN_NAME_CHARS) {
             throw new IllegalArgumentException("Type at least " + MIN_NAME_CHARS + " letters of the hotel name");
         }
@@ -113,7 +167,7 @@ public class HotelSearchService {
 
         HotelSearchQuery q = new HotelSearchQuery(
                 name, city, p.countryCode() == null ? "IN" : p.countryCode(),
-                p.latitude(), p.longitude(), p.radiusMeters(),
+                w.lat(), w.lng(), w.radius(),
                 p.hotelId() == null ? null : List.of(p.hotelId()),
                 p.checkin(), p.checkout(), occupancies, p.stars(),
                 props.getMaxHotelsPerSearch(), props.getCurrency(), props.getGuestNationality());
@@ -150,7 +204,7 @@ public class HotelSearchService {
         }
         int nights = (int) ChronoUnit.DAYS.between(p.checkin(), p.checkout());
         return new HotelSearchResponse(results, results.size(), nights,
-                targets.stream().map(a -> a.supplier().name()).toList(), errors, name, city);
+                targets.stream().map(a -> a.supplier().name()).toList(), errors, name, city, w.area());
     }
 
     private HotelResult toResult(HotelSupplier s, SupplierHotelRates r, String searchedCity) {

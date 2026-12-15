@@ -27,6 +27,14 @@ public interface HotelSupplyAdapter {
 
     List<SupplierHotelRates> search(HotelSearchQuery query);
 
+    /**
+     * What free text in the search box names: an area/landmark (search around its coordinates),
+     * a city, or a hotel. Empty when this supplier has no place lookup or nothing matched.
+     */
+    default Optional<PlaceMatch> resolvePlace(String text, String countryCode) {
+        return Optional.empty();
+    }
+
     SupplierHotelContent content(String supplierHotelId);
 
     /** Lock the rate for an offer. Must be called before taking payment. */

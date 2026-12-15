@@ -46,6 +46,11 @@ public class LiteApiHotelAdapter implements HotelSupplyAdapter {
     /** hotelId → (summary, fetchedAt). Names/photos rarely change; saves a call per search. */
     private final Map<String, CachedSummary> summaryCache = new ConcurrentHashMap<>();
 
+    /** Search text → what it names. Areas and cities don't move; saves two calls per search. */
+    private final Map<String, CachedPlace> placeCache = new ConcurrentHashMap<>();
+    private static final Duration PLACE_TTL = Duration.ofDays(7);
+    private static final int PLACE_CACHE_MAX = 5000;
+
     public LiteApiHotelAdapter(@Qualifier("supplierWebClient") WebClient http,
                                ObjectMapper mapper,
                                HotelsProperties props) {
@@ -128,6 +133,34 @@ public class LiteApiHotelAdapter implements HotelSupplyAdapter {
         JsonNode root = call(HttpMethod.POST, cfg().getBaseUrl() + "/hotels/rates", body);
         List<SupplierHotelRates> rates = LiteApiMapper.parseRates(root);
         return fillSummaries(rates);
+    }
+
+    // ── place lookup (area / landmark / city / hotel) ──────────────────────
+
+    @Override
+    public Optional<PlaceMatch> resolvePlace(String text, String countryCode) {
+        if (text == null || text.isBlank()) return Optional.empty();
+        String cc = countryCode == null ? "IN" : countryCode;
+        String key = cc + "|" + text.trim().toLowerCase(Locale.ROOT);
+        CachedPlace hit = placeCache.get(key);
+        Instant now = Instant.now();
+        if (hit != null && hit.fetchedAt.plus(PLACE_TTL).isAfter(now)) return hit.match;
+
+        Optional<PlaceMatch> match = Optional.empty();
+        JsonNode list = call(HttpMethod.GET,
+                cfg().getBaseUrl() + "/data/places?textQuery=" + urlSafe(text.trim()), null);
+        JsonNode first = list.path("data").path(0);
+        String placeId = first.path("placeId").asText(null);
+        if (placeId != null) {
+            PlaceKind kind = LiteApiMapper.classifyPlace(first.path("types"));
+            if (kind != PlaceKind.OTHER) {
+                JsonNode detail = call(HttpMethod.GET, cfg().getBaseUrl() + "/data/places/" + urlSafe(placeId), null);
+                match = LiteApiMapper.parsePlaceDetail(detail, kind, cc);
+            }
+        }
+        if (placeCache.size() > PLACE_CACHE_MAX) placeCache.clear();
+        placeCache.put(key, new CachedPlace(match, now));
+        return match;
     }
 
     /**
@@ -331,4 +364,6 @@ public class LiteApiHotelAdapter implements HotelSupplyAdapter {
     }
 
     private record CachedSummary(HotelSummary summary, Instant fetchedAt) {}
+
+    private record CachedPlace(Optional<PlaceMatch> match, Instant fetchedAt) {}
 }
