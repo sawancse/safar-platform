@@ -42,6 +42,7 @@ public class KafkaTopicConfig {
     // Event booking events consumed
     @Bean public NewTopic eventBookingCreated() { return new NewTopic("event.booking.created", 1, (short) 1); }
     @Bean public NewTopic eventBookingQuoted() { return new NewTopic("event.booking.quoted", 1, (short) 1); }
+    @Bean public NewTopic eventBookingVisitScheduled() { return new NewTopic("event.booking.visit.scheduled", 1, (short) 1); }
     @Bean public NewTopic eventBookingConfirmed() { return new NewTopic("event.booking.confirmed", 1, (short) 1); }
     @Bean public NewTopic eventBookingAdvancePaid() { return new NewTopic("event.booking.advance.paid", 1, (short) 1); }
     @Bean public NewTopic eventBookingCompleted() { return new NewTopic("event.booking.completed", 1, (short) 1); }

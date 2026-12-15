@@ -83,6 +83,12 @@ public class KafkaTopicConfig {
         return new NewTopic("event.booking.quoted", 1, (short) 1);
     }
 
+    /** Carpenter / interior designer fixed a site visit for a request (V44). */
+    @Bean
+    public NewTopic eventBookingVisitScheduledTopic() {
+        return new NewTopic("event.booking.visit.scheduled", 1, (short) 1);
+    }
+
     @Bean
     public NewTopic eventBookingConfirmedTopic() {
         return new NewTopic("event.booking.confirmed", 1, (short) 1);

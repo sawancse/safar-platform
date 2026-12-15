@@ -59,7 +59,6 @@ public class StorefrontBookingService {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String REF_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-    static final int MAX_QUOTE_MULTIPLE = 5;
 
     /** Hours the vendor has to answer (a paid booking, or a REQUEST_FIRST request). */
     @org.springframework.beans.factory.annotation.Value("${services.direct-booking.respond-hours:12}")
@@ -115,6 +114,10 @@ public class StorefrontBookingService {
         TentHouseAttributes tent = listing instanceof TentHouseAttributes t ? t : null;
         List<String> functions = tent != null ? EventDetails.tentFunctions(req.functions()) : null;
         Map<String, Object> site = tent != null ? EventDetails.tentSite(req.site()) : null;
+        // Carpenters / interior designers: what the job is, so the vendor knows what to measure
+        boolean siteVisitType = SiteVisitRules.isSiteVisitType(listing.getServiceType());
+        Map<String, Object> job = siteVisitType ? SiteVisitRules.cleanJob(req.job()) : null;
+        if (siteVisitType) SiteVisitRules.requireJobDescription(req.notes());
 
         // Dates + lead time
         boolean rental = "APPLIANCE_RENTAL".equals(listing.getServiceType());
@@ -178,6 +181,7 @@ public class StorefrontBookingService {
         Map<String, Object> extras = new LinkedHashMap<>();
         if (occasion != null) extras.put("occasion", occasion);
         if (tent != null) extras.put("tent", tentDetails(functions, site, start, end, tentDays));
+        if (job != null) extras.put("job", job);
         // Appliance rentals: refundable deposit per item, charged with the advance and held by the platform.
         DepositService.Deposit deposit = listing instanceof ApplianceRentalAttributes
                 ? DepositService.compute(requested, items) : DepositService.Deposit.NONE;
@@ -253,6 +257,13 @@ public class StorefrontBookingService {
      */
     @Transactional
     public EventBookingVendor accept(UUID vendorUserId, UUID bookingId, Long revisedTotalPaise, String note) {
+        return accept(vendorUserId, bookingId, revisedTotalPaise, note, null);
+    }
+
+    /** @param workStartDate site-visit types only: when the work starts (becomes the booking date) */
+    @Transactional
+    public EventBookingVendor accept(UUID vendorUserId, UUID bookingId, Long revisedTotalPaise, String note,
+                                     LocalDate workStartDate) {
         EventBookingVendor row = myPendingRow(vendorUserId, bookingId);
         EventBooking booking = eventRepo.findById(bookingId)
                 .orElseThrow(() -> new IllegalArgumentException("Booking not found"));
@@ -260,7 +271,10 @@ public class StorefrontBookingService {
             throw new IllegalStateException("The customer cancelled this booking");
         }
         if (booking.getStatus() == EventBookingStatus.INQUIRY) {
-            return acceptRequest(row, booking, revisedTotalPaise, note);
+            return acceptRequest(row, booking, revisedTotalPaise, note, workStartDate);
+        }
+        if (workStartDate != null) {
+            throw new IllegalStateException("The customer has already paid for this booking — the date can't be changed here");
         }
         if (revisedTotalPaise != null && revisedTotalPaise != booking.getTotalAmountPaise().longValue()) {
             throw new IllegalStateException("The customer has already paid for this booking — the price can't be changed now");
@@ -280,19 +294,24 @@ public class StorefrontBookingService {
      * "payment link" (my-bookings → Pay advance). Notifications go out on event.booking.quoted.
      */
     private EventBookingVendor acceptRequest(EventBookingVendor row, EventBooking booking,
-                                             Long revisedTotalPaise, String note) {
+                                             Long revisedTotalPaise, String note, LocalDate workStartDate) {
         long listed = booking.getTotalAmountPaise() == null ? 0 : booking.getTotalAmountPaise();
         long total = revisedTotalPaise == null ? listed : revisedTotalPaise;
-        if (total < 100) throw new IllegalArgumentException("The quote must be at least ₹1");
-        if (listed > 0 && total > listed * MAX_QUOTE_MULTIPLE) {
-            throw new IllegalArgumentException("The quote can be at most " + MAX_QUOTE_MULTIPLE
-                    + "× the listed price — decline and ask the customer to rebook if the job changed");
-        }
         String cleanNote = trimOrNull(note);
         if (cleanNote != null && cleanNote.length() > 500) throw new IllegalArgumentException("Keep the note under 500 characters");
 
         ServiceListing listing = booking.getServiceListingId() == null ? null
                 : listingRepo.findById(booking.getServiceListingId()).orElse(null);
+        String serviceType = listing != null ? listing.getServiceType() : booking.getEventType();
+        SiteVisitRules.checkQuote(serviceType, listed, total, cleanNote);
+        if (workStartDate != null) {
+            if (!SiteVisitRules.isSiteVisitType(serviceType)) {
+                throw new IllegalArgumentException("A work start date is only for carpentry and interiors jobs");
+            }
+            SiteVisitRules.validateStartDate(workStartDate, LocalDate.now(IST));
+            booking.setEventDate(workStartDate);
+            booking.setMenuDescription(withMdField(booking.getMenuDescription(), "workStartDate", workStartDate.toString()));
+        }
         java.math.BigDecimal rate = listing != null ? commissionRateService.effectiveRate(listing) : null;
         if (rate == null && listed > 0 && booking.getPlatformFeePaise() != null) {
             // Fall back to the rate the original quote used
@@ -356,6 +375,67 @@ public class StorefrontBookingService {
         } catch (Exception e) {
             throw new IllegalStateException("Could not save the quote", e);
         }
+    }
+
+    /** Sets one top-level key in the booking's menuDescription JSON, keeping everything else. */
+    @SuppressWarnings("unchecked")
+    static String withMdField(String menuDescription, String key, Object value) {
+        Map<String, Object> md;
+        try {
+            md = menuDescription == null || menuDescription.isBlank()
+                    ? new LinkedHashMap<>() : JSON.readValue(menuDescription, LinkedHashMap.class);
+        } catch (Exception e) {
+            md = new LinkedHashMap<>();
+        }
+        md.put(key, value);
+        try {
+            return JSON.writeValueAsString(md);
+        } catch (Exception e) {
+            throw new IllegalStateException("Could not save the booking details", e);
+        }
+    }
+
+    // ── Vendor: schedule a site visit (CARPENTER / INTERIOR_DESIGNER) ──
+
+    /**
+     * The vendor answers a site-visit request by fixing a visit. The request stays INQUIRY (nothing
+     * to pay yet); the vendor's deadline moves to the quote due date (visit + 3 days). Can be repeated
+     * to reschedule until the quote is sent through {@link #accept}.
+     */
+    @Transactional
+    public EventBooking scheduleVisit(UUID vendorUserId, UUID bookingId, LocalDate date, String time, String note) {
+        EventBookingVendor row = myPendingRow(vendorUserId, bookingId);
+        EventBooking booking = eventRepo.findById(bookingId)
+                .orElseThrow(() -> new IllegalArgumentException("Booking not found"));
+        if (booking.getStatus() != EventBookingStatus.INQUIRY) {
+            throw new IllegalStateException("A visit can only be scheduled before you send the quote");
+        }
+        String serviceType = booking.getServiceListingId() == null ? booking.getEventType()
+                : listingRepo.findById(booking.getServiceListingId()).map(ServiceListing::getServiceType)
+                        .orElse(booking.getEventType());
+        if (!SiteVisitRules.isSiteVisitType(serviceType)) {
+            throw new IllegalArgumentException("Site visits are only for carpentry and interiors requests");
+        }
+        SiteVisitRules.validateVisit(date, time, LocalDate.now(IST));
+        String cleanNote = trimOrNull(note);
+        if (cleanNote != null && cleanNote.length() > SiteVisitRules.MAX_VISIT_NOTE_CHARS) {
+            throw new IllegalArgumentException("Keep the note under " + SiteVisitRules.MAX_VISIT_NOTE_CHARS + " characters");
+        }
+        Map<String, Object> visit = new LinkedHashMap<>();
+        visit.put("date", date.toString());
+        visit.put("time", time.trim());
+        if (cleanNote != null) visit.put("note", cleanNote);
+        visit.put("scheduledAt", OffsetDateTime.now().toString());
+        booking.setMenuDescription(withMdField(booking.getMenuDescription(), "siteVisit", visit));
+        EventBooking saved = eventRepo.save(booking);
+
+        row.setRespondBy(SiteVisitRules.quoteDueBy(date));
+        assignmentRepo.save(row);
+
+        log.info("Vendor user={} scheduled site visit for {} ref={} on {} {}", vendorUserId, bookingId,
+                saved.getBookingRef(), date, time);
+        eventBookingService.publish("event.booking.visit.scheduled", saved);
+        return saved;
     }
 
     @Transactional

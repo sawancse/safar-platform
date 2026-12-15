@@ -27,7 +27,7 @@ type ImportResult = {
 
 const SERVICE_TYPES = [
   ['VENUE', '🏛️ Venue'], ['TENT_HOUSE', '⛺ Tent house'], ['COOK', '👨‍🍳 Cook / caterer'], ['DECORATOR', '🌸 Decorator'], ['CAKE_DESIGNER', '🎂 Cake designer'],
-  ['PHOTOGRAPHER', '📷 Photographer'], ['MAKEUP_ARTIST', '💄 Makeup artist'], ['MEHENDI', '🌿 Mehndi artist'], ['DJ', '🎧 DJ'],
+  ['PHOTOGRAPHER', '📷 Photographer'], ['MAKEUP_ARTIST', '💄 Makeup artist'], ['CARPENTER', '🪚 Carpenter'], ['INTERIOR_DESIGNER', '🛋️ Interior designer'], ['MEHENDI', '🌿 Mehndi artist'], ['DJ', '🎧 DJ'],
   ['SINGER', '🎤 Singer'], ['PANDIT', '🪔 Pandit'], ['STAFF_HIRE', '🧑‍🍳 Staff hire'], ['APPLIANCE_RENTAL', '🍳 Appliance rental'],
   ['DRIVER_HIRE', '🚗 Driver'],
 ].map(([value, label]) => ({ value, label }));

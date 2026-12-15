@@ -50,6 +50,8 @@ const SERVICE_TYPES = [
   { value: 'DJ',             label: '🎧 DJ' },
   { value: 'MEHENDI',        label: '🌿 Mehndi artist' },
   { value: 'MAKEUP_ARTIST',  label: '💄 Makeup Artist' },
+  { value: 'CARPENTER',      label: '🪚 Carpenter' },
+  { value: 'INTERIOR_DESIGNER', label: '🛋️ Interior Designer' },
 ];
 
 // Public web origin for invite links. Must match services-service safar.web-url.

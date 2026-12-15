@@ -8,17 +8,24 @@ planning:
   architecture: done
   epics_stories: done
 development_status:
-  epic-1: in-progress
-  1-1-listing-types-backend: in-progress
-  1-2-onboarding-wizard-web: backlog
-  1-3-copy-and-admin-labels: backlog
-  epic-2: backlog
-  2-1-site-visit-rules-job-capture: backlog
-  2-2-schedule-visit-backend: backlog
-  2-3-quote-rules: backlog
-  2-4-customer-booking-ui: backlog
-  2-5-vendor-booking-ui: backlog
-  epic-3: backlog
-  3-1-carpenter-landing: backlog
-  3-2-interiors-page-rebuild: backlog
-  3-3-services-hub-tiles: backlog
+  epic-1: review
+  1-1-listing-types-backend: review        # V44, entities, mappings, KYC, commission; tests green
+  1-2-onboarding-wizard-web: review        # /vendor/onboard/carpenter, /interior-designer; become-a-partner cards
+  1-3-copy-and-admin-labels: review        # invite pitch, EmailContext, 6 admin pages (tsc clean)
+  epic-2: review
+  2-1-site-visit-rules-job-capture: review # SiteVisitRules.cleanJob + requireJobDescription, md.job
+  2-2-schedule-visit-backend: review       # POST /chef-events/{id}/vendor-visit, event.booking.visit.scheduled, in-app notice
+  2-3-quote-rules: review                  # per-type cap (25 L / note) vs 5x; startDate -> eventDate + md.workStartDate
+  2-4-customer-booking-ui: review          # storefront "from", banner, job card, my-bookings visit line
+  2-5-vendor-booking-ui: review            # SiteVisitPanel, quote modal per type
+  epic-3: review
+  3-1-carpenter-landing: review            # /services/carpenter (HomeServiceLanding)
+  3-2-interiors-page-rebuild: review       # /services/interiors; register + designers -> redirects
+  3-3-services-hub-tiles: review           # Carpenters card on /services
+verification:
+  services_service_tests: 125 passed (14 new in SiteVisitRulesTest)
+  notification_service_tests: 30 passed (3 new in SiteVisitNotificationTest)
+  web_tsc: clean
+  admin_tsc: clean
+  live_smoke_test: pending deploy
+deploy: pending user go-ahead

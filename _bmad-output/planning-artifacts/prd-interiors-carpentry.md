@@ -25,7 +25,7 @@ Let carpenters and interior designers onboard themselves as BhramanKaro service 
 | D6 | Advance stays at **10%**; the balance is paid after the job (existing flow) | No new payment code. Milestone billing is phase 2. |
 | D7 | `/services/interiors` lists live INTERIOR_DESIGNER + CARPENTER vendors; the old "book consultation" form and designer register page are retired to the new flows | The old consultation reaches nobody today. |
 | D8 | KYC: Aadhaar + PAN required, GST optional (both types) | Same as other trades. No statutory licence exists for carpenters. Designers may add a GST certificate. |
-| D9 | Commission: same tiers as other trades (STARTER 18% / PRO 12% / COMMERCIAL 10%) | Consistent. Admin can change rates in the Commission page. |
+| D9 | Commission: CARPENTER 12/10/8%, INTERIOR_DESIGNER 10/8/6% (STARTER/PRO/COMMERCIAL) | Material-heavy, high-ticket work, like TENT_HOUSE (12/10/8). 18% on a ₹3 L project would push designers off-platform. Admin can change rates on the Commission page. |
 
 ## 3. Users and journeys
 
@@ -80,7 +80,7 @@ Let carpenters and interior designers onboard themselves as BhramanKaro service 
     - warranty_months
 - **FR2.** New listings of both types start with `bookingMode = REQUEST_FIRST`. The vendor may switch to PAY_ADVANCE, for example for fixed-price repair visits.
 - **FR3.** KYC gates: AADHAAR + PAN required, GST optional.
-- **FR4.** Commission rows are seeded for both types (18/12/10).
+- **FR4.** Commission rows are seeded for both types (see D9).
 - **FR5.** Listing responses carry `interiorDesigner` / `carpenter` attribute maps. The vendor dashboard edit flow round-trips them.
 - **FR6.** The legacy `VendorServiceType` (partner_vendors directory) gets INTERIOR_DESIGNER and CARPENTER so verification creates the partner stub that bookings need.
 

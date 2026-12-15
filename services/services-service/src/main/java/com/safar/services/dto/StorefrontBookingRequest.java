@@ -26,13 +26,22 @@ public record StorefrontBookingRequest(
         String notes,
         String occasion,                    // optional: HALDI, MEHENDI, WEDDING, … (EventDetails.OCCASIONS)
         List<String> functions,             // TENT_HOUSE: functions the tent is for
-        Map<String, Object> site            // TENT_HOUSE: siteType, groundType, areaSqft, guests, power
+        Map<String, Object> site,           // TENT_HOUSE: siteType, groundType, areaSqft, guests, power
+        Map<String, Object> job             // CARPENTER / INTERIOR_DESIGNER: propertyType, bhk, workTypes (SiteVisitRules)
 ) {
     public StorefrontBookingRequest(List<Line> items, LocalDate startDate, LocalDate endDate, String eventTime,
                                     String venueAddress, String city, String pincode, String customerName,
                                     String customerPhone, String customerEmail, String notes) {
         this(items, startDate, endDate, eventTime, venueAddress, city, pincode, customerName,
-                customerPhone, customerEmail, notes, null, null, null);
+                customerPhone, customerEmail, notes, null, null, null, null);
+    }
+
+    public StorefrontBookingRequest(List<Line> items, LocalDate startDate, LocalDate endDate, String eventTime,
+                                    String venueAddress, String city, String pincode, String customerName,
+                                    String customerPhone, String customerEmail, String notes, String occasion,
+                                    List<String> functions, Map<String, Object> site) {
+        this(items, startDate, endDate, eventTime, venueAddress, city, pincode, customerName,
+                customerPhone, customerEmail, notes, occasion, functions, site, null);
     }
 
     /**

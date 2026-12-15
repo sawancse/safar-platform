@@ -80,6 +80,13 @@ public class KycGatesConfig {
                 KycDocumentType.AADHAAR, KycDocumentType.PAN));
         OPTIONAL.put(ServiceListingType.TENT_HOUSE, Set.of(KycDocumentType.GST, KycDocumentType.INSURANCE));
 
+        // INTERIOR_DESIGNER / CARPENTER — no statutory licence for the trade; GST optional
+        for (ServiceListingType home : new ServiceListingType[]{
+                ServiceListingType.INTERIOR_DESIGNER, ServiceListingType.CARPENTER}) {
+            REQUIRED.put(home, Set.of(KycDocumentType.AADHAAR, KycDocumentType.PAN));
+            OPTIONAL.put(home, Set.of(KycDocumentType.GST));
+        }
+
         // V2 types — minimal gates until each launches
         for (ServiceListingType v2 : new ServiceListingType[]{
                 ServiceListingType.PHOTOGRAPHER, ServiceListingType.DJ,

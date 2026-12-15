@@ -35,6 +35,8 @@ const SERVICE_TYPES = [
   { key: 'DJ',               label: 'DJ',             emoji: '🎧' },
   { key: 'MEHENDI',          label: 'Mehndi',         emoji: '🌿' },
   { key: 'MAKEUP_ARTIST',    label: 'Makeup Artist',  emoji: '💄' },
+  { key: 'CARPENTER',        label: 'Carpenter',      emoji: '🪚' },
+  { key: 'INTERIOR_DESIGNER', label: 'Interior Designer', emoji: '🛋️' },
 ];
 
 const TIER_COLOR: Record<string, string> = {

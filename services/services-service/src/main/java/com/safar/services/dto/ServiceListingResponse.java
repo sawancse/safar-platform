@@ -45,6 +45,8 @@ public record ServiceListingResponse(
         java.util.Map<String, Object> tentHouse,     // TENT_HOUSE only: tents, supplies, included days, extra-day rate
         java.util.Map<String, Object> mehendi,       // MEHENDI only: styles, henna, team
         java.util.Map<String, Object> makeupArtist,  // MAKEUP_ARTIST only: styles, services, brands, team
+        java.util.Map<String, Object> interiorDesigner, // INTERIOR_DESIGNER only: styles, scope, budget, 3D, execution
+        java.util.Map<String, Object> carpenter,     // CARPENTER only: work types, materials, workshop, warranty
         BigDecimal avgRating,
         Integer ratingCount,
         Integer completedBookingsCount,
@@ -92,6 +94,8 @@ public record ServiceListingResponse(
                 l instanceof com.safar.services.entity.TentHouseAttributes t ? tentOf(t) : null,
                 l instanceof com.safar.services.entity.MehendiAttributes mh ? mehendiOf(mh) : null,
                 l instanceof com.safar.services.entity.MakeupArtistAttributes mu ? makeupOf(mu) : null,
+                l instanceof com.safar.services.entity.InteriorDesignerAttributes id ? interiorOf(id) : null,
+                l instanceof com.safar.services.entity.CarpenterAttributes cp ? carpenterOf(cp) : null,
                 l.getAvgRating(),
                 l.getRatingCount(),
                 l.getCompletedBookingsCount(),
@@ -141,6 +145,33 @@ public record ServiceListingResponse(
         m.put("experienceYears", x.getExperienceYears());
         m.put("travelsToVenue", x.getTravelsToVenue());
         m.put("hasStudio", x.getHasStudio());
+        return m;
+    }
+
+    static java.util.Map<String, Object> interiorOf(com.safar.services.entity.InteriorDesignerAttributes x) {
+        java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("designStyles", x.getDesignStyles());
+        m.put("servicesOffered", x.getServicesOffered());
+        m.put("projectTypes", x.getProjectTypes());
+        m.put("minProjectBudgetRupees", x.getMinProjectBudgetRupees());
+        m.put("experienceYears", x.getExperienceYears());
+        m.put("teamSize", x.getTeamSize());
+        m.put("provides3dDesigns", x.getProvides3dDesigns());
+        m.put("executionIncluded", x.getExecutionIncluded());
+        m.put("warrantyYears", x.getWarrantyYears());
+        m.put("iiidMember", x.getIiidMember());
+        return m;
+    }
+
+    static java.util.Map<String, Object> carpenterOf(com.safar.services.entity.CarpenterAttributes x) {
+        java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("workTypes", x.getWorkTypes());
+        m.put("materials", x.getMaterials());
+        m.put("experienceYears", x.getExperienceYears());
+        m.put("teamSize", x.getTeamSize());
+        m.put("hasWorkshop", x.getHasWorkshop());
+        m.put("doesSmallRepairs", x.getDoesSmallRepairs());
+        m.put("warrantyMonths", x.getWarrantyMonths());
         return m;
     }
 

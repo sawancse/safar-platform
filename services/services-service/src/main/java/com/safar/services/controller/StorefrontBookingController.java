@@ -51,9 +51,13 @@ public class StorefrontBookingController {
     public ResponseEntity<EventBookingVendor> accept(Authentication auth, @PathVariable UUID id,
                                                      @RequestBody(required = false) java.util.Map<String, Object> body) {
         // Optional body for booking requests: {"totalPaise": 2500000, "note": "Includes travel to Lonavala"}
+        // Carpentry / interiors may add {"startDate": "2026-12-20"}: when the work starts.
         Long total = null;
         String note = null;
+        java.time.LocalDate startDate = null;
         if (body != null) {
+            Object sd = body.get("startDate");
+            if (sd != null && !sd.toString().isBlank()) startDate = parseDate(sd.toString(), "startDate");
             Object t = body.get("totalPaise");
             if (t instanceof Number n) total = n.longValue();
             else if (t instanceof String s && !s.isBlank()) {
@@ -63,7 +67,26 @@ public class StorefrontBookingController {
             Object n = body.get("note");
             if (n != null) note = n.toString();
         }
-        return ResponseEntity.ok(storefrontBookingService.accept(userId(auth), id, total, note));
+        return ResponseEntity.ok(storefrontBookingService.accept(userId(auth), id, total, note, startDate));
+    }
+
+    /** Carpenter / interior designer fixes a site visit for a request: {"date","time","note"}. */
+    @PostMapping("/chef-events/{id}/vendor-visit")
+    public ResponseEntity<EventBooking> scheduleVisit(Authentication auth, @PathVariable UUID id,
+                                                      @RequestBody java.util.Map<String, Object> body) {
+        Object d = body == null ? null : body.get("date");
+        java.time.LocalDate date = d == null || d.toString().isBlank() ? null : parseDate(d.toString(), "date");
+        String time = body == null || body.get("time") == null ? null : body.get("time").toString();
+        String note = body == null || body.get("note") == null ? null : body.get("note").toString();
+        return ResponseEntity.ok(storefrontBookingService.scheduleVisit(userId(auth), id, date, time, note));
+    }
+
+    private static java.time.LocalDate parseDate(String s, String field) {
+        try {
+            return java.time.LocalDate.parse(s.trim());
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new IllegalArgumentException(field + " must be a date like 2026-12-20");
+        }
     }
 
     /** Customer requests a trip from a driver partner, priced from the partner's rate card. */

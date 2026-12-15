@@ -21,7 +21,7 @@ services.interior_designer_attributes (service_listing_id PK/FK → service_list
 services.carpenter_attributes (service_listing_id PK/FK, work_types varchar(40)[], materials varchar(40)[],
   experience_years int, team_size int, has_workshop boolean, does_small_repairs boolean, warranty_months int)
 
-INSERT commission_rate_config (INTERIOR_DESIGNER|CARPENTER × STARTER 18 / PRO 12 / COMMERCIAL 10) ON CONFLICT DO NOTHING
+INSERT commission_rate_config (CARPENTER 12/10/8, INTERIOR_DESIGNER 10/8/6 for STARTER/PRO/COMMERCIAL) ON CONFLICT DO NOTHING
 ```
 
 Notes:
@@ -96,7 +96,7 @@ The visit date must be ≥ today (IST) and ≤ today + 60 days. If a reschedule 
 
 | Type | Cap | Note |
 |---|---|---|
-| Site-visit types | absolute ≤ 2,50,00,000 paise (₹25 L), ≥ ₹1 | required when total ≠ listed |
+| Site-visit types | absolute ≤ 25,00,00,000 paise (₹25 L), ≥ ₹1 | required when total ≠ listed |
 | All others | ≤ 5 × listed (unchanged) | optional (unchanged) |
 
 ## 5. Tests (JUnit 5, no Spring context)

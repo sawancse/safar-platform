@@ -25,5 +25,7 @@ public enum ServiceListingType {
     PHOTOGRAPHER,
     DJ,
     MEHENDI,
-    MAKEUP_ARTIST
+    MAKEUP_ARTIST,
+    INTERIOR_DESIGNER,
+    CARPENTER
 }

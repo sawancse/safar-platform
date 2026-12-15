@@ -110,6 +110,8 @@ const SERVICE_TYPE_ICON: Record<string, string> = {
   DJ: '🎧',
   MEHENDI: '🌿',
   MAKEUP_ARTIST: '💄',
+  CARPENTER: '🪚',
+  INTERIOR_DESIGNER: '🛋️',
 };
 
 const TRUST_TIER_COLOR: Record<string, string> = {

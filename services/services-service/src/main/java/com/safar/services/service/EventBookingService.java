@@ -1107,6 +1107,8 @@ public class EventBookingService {
             case "TENT_HOUSE"    -> "TENT_HOUSE";
             case "MEHENDI"       -> "MEHENDI";
             case "MAKEUP_ARTIST" -> "MAKEUP_ARTIST";
+            case "INTERIOR_DESIGNER" -> "INTERIOR_DESIGNER";
+            case "CARPENTER"     -> "CARPENTER";
             default              -> null;
         };
     }
@@ -1188,6 +1190,14 @@ public class EventBookingService {
                 m.put("listedTotalPaise", listed);
                 if (q.hasNonNull("note")) m.put("quoteNote", q.get("note").asText());
             }
+            // Carpentry / interiors: the vendor's site visit and the agreed work start date
+            var v = md.path("siteVisit");
+            if (v.isObject()) {
+                m.put("siteVisitDate", v.path("date").asText(""));
+                m.put("siteVisitTime", v.path("time").asText(""));
+                if (v.hasNonNull("note")) m.put("siteVisitNote", v.get("note").asText());
+            }
+            if (md.hasNonNull("workStartDate")) m.put("workStartDate", md.get("workStartDate").asText());
         } catch (Exception ignored) { /* not JSON — leave defaults */ }
         return m;
     }

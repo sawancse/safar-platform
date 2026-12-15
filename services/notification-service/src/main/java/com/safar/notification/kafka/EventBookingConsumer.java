@@ -39,7 +39,7 @@ public class EventBookingConsumer {
                       "event.booking.confirmed", "event.booking.advance.paid",
                       "event.booking.completed", "event.booking.cancelled",
                       "event.booking.settled", "event.booking.refunded",
-                      "event.booking.deposit.kept"},
+                      "event.booking.deposit.kept", "event.booking.visit.scheduled"},
             groupId = "notification-event-group"
     )
     public void onEventBookingEvent(String message,
@@ -133,6 +133,10 @@ public class EventBookingConsumer {
             // Driver trips: partner closed the trip with the odometer / the automatic refund went through
             if (topic.equals("event.booking.settled")) {
                 handleDriverTripSettled(bookingId, customerId, bookingRef, node, ctx);
+                return;
+            }
+            if (topic.equals("event.booking.visit.scheduled")) {
+                handleVisitScheduled(bookingId, customerId, vendorName, bookingRef, node);
                 return;
             }
             if (topic.equals("event.booking.deposit.kept")) {
@@ -273,6 +277,32 @@ public class EventBookingConsumer {
             log.warn("Storefront request {} has no vendorUserId — vendor not notified", bookingRef);
         }
         log.info("Storefront request notifications sent: {} customer={} vendor={}", bookingRef, customerId, vendorUserId);
+    }
+
+    // ── Carpentry / interiors: vendor fixed a site visit (before quoting) ──
+
+    private void handleVisitScheduled(String bookingId, String customerId, String vendorName,
+                                      String bookingRef, JsonNode node) {
+        if (customerId == null) {
+            log.info("Site visit for {} scheduled; no customer account to notify", bookingRef);
+            return;
+        }
+        inAppNotificationService.create(UUID.fromString(customerId), visitTitle(vendorName),
+                visitBody(vendorName, bookingRef, txt(node, "siteVisitDate", ""), txt(node, "siteVisitTime", ""),
+                        txt(node, "siteVisitNote", "")),
+                "EVENT_BOOKING_VISIT", bookingId, "EVENT_BOOKING");
+        log.info("Site visit notification sent: {} customer={}", bookingRef, customerId);
+    }
+
+    static String visitTitle(String vendorName) {
+        return vendorName + " will visit to measure";
+    }
+
+    static String visitBody(String vendorName, String bookingRef, String date, String time, String note) {
+        String when = date.isBlank() ? "soon" : "on " + date + (time.isBlank() ? "" : " at " + time);
+        return vendorName + " will visit " + when + " for " + bookingRef
+                + ". After measuring, they'll send you the final price. Nothing to pay until you accept it."
+                + (note.isBlank() ? "" : " Note: " + note);
     }
 
     // ── Storefront (REQUEST_FIRST): vendor accepted → customer gets the payment link ──
