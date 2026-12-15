@@ -613,6 +613,7 @@ public class EventBookingService {
         log.info("Event booking cancelled: {} by userId={}", eventId, userId);
         releaseCalendarHold(saved);
         refundDepositOnCancel(saved);
+        withdrawRatingOnCancel(saved);
 
         try {
             kafka.send("event.booking.cancelled", saved.getId().toString(), buildEventJson(saved));
@@ -675,64 +676,57 @@ public class EventBookingService {
         event.setRatingValue(value);
         event.setReviewedAt(java.time.OffsetDateTime.now());
 
-        // For chef-assigned bookings, update the chef's running average. Skip
-        // gracefully when the lookup fails so a missing/legacy chef row never
-        // blocks the customer from leaving a review.
-        if (event.getChefId() != null) {
-            chefProfileRepo.findById(event.getChefId()).ifPresent(chef -> {
-                double currentTotal = chef.getRating() * chef.getReviewCount();
-                int newCount = chef.getReviewCount() + 1;
-                double newRating = (currentTotal + rating) / newCount;
-                chef.setRating(Math.round(newRating * 10.0) / 10.0);
-                chef.setReviewCount(newCount);
-                chefProfileRepo.save(chef);
-            });
-        }
-
-        // Self-service vendor bookings (pandit / cake / decor / singer / staff /
-        // appliance) have chef_id = NULL and route through EventBookingVendor.
-        // Update both the PartnerVendor's running rating and — when the vendor
-        // came in via the self-service onboarding wizard — the linked
-        // ServiceListing's avgRating, so the public storefront reflects it.
-        eventBookingVendorRepo.findFirstByEventBookingIdAndStatusNot(eventId, VendorAssignmentStatus.CANCELLED)
-                .ifPresent(assignment -> {
-                    partnerVendorRepo.findById(assignment.getVendorId()).ifPresent(vendor -> {
-                        java.math.BigDecimal currentAvg = vendor.getRatingAvg() != null
-                                ? vendor.getRatingAvg() : java.math.BigDecimal.ZERO;
-                        int currentCount = vendor.getRatingCount() != null ? vendor.getRatingCount() : 0;
-                        java.math.BigDecimal total = currentAvg.multiply(java.math.BigDecimal.valueOf(currentCount))
-                                .add(java.math.BigDecimal.valueOf(rating));
-                        int newCount = currentCount + 1;
-                        java.math.BigDecimal newAvg = total.divide(
-                                java.math.BigDecimal.valueOf(newCount),
-                                2, java.math.RoundingMode.HALF_UP);
-                        vendor.setRatingAvg(newAvg);
-                        vendor.setRatingCount(newCount);
-                        partnerVendorRepo.save(vendor);
-
-                        if (vendor.getServiceListingId() != null) {
-                            serviceListingRepo.findById(vendor.getServiceListingId()).ifPresent(listing -> {
-                                java.math.BigDecimal listingAvg = listing.getAvgRating() != null
-                                        ? listing.getAvgRating() : java.math.BigDecimal.ZERO;
-                                int listingCount = listing.getRatingCount() != null ? listing.getRatingCount() : 0;
-                                java.math.BigDecimal listingTotal = listingAvg.multiply(java.math.BigDecimal.valueOf(listingCount))
-                                        .add(java.math.BigDecimal.valueOf(rating));
-                                int newListingCount = listingCount + 1;
-                                java.math.BigDecimal newListingAvg = listingTotal.divide(
-                                        java.math.BigDecimal.valueOf(newListingCount),
-                                        2, java.math.RoundingMode.HALF_UP);
-                                listing.setAvgRating(newListingAvg);
-                                listing.setRatingCount(newListingCount);
-                                serviceListingRepo.save(listing);
-                            });
-                        }
-                    });
-                });
+        applyRatingToAggregates(event, rating, true);
 
         log.info("Event booking rated: {} rating={} chef={} hasVendor={}",
                 eventId, rating, event.getChefId(),
                 event.getChefId() == null);
         return eventRepo.save(event);
+    }
+
+    /**
+     * Adds (rate) or removes (cancelled after rating) one rating from the running
+     * averages of the chef profile, the assigned PartnerVendor and its ServiceListing.
+     * Lookups that fail are skipped so a missing/legacy row never blocks the caller.
+     */
+    private void applyRatingToAggregates(EventBooking event, int rating, boolean add) {
+        if (event.getChefId() != null) {
+            chefProfileRepo.findById(event.getChefId()).ifPresent(chef -> {
+                RatingAggregates.Avg r = RatingAggregates.apply(
+                        java.math.BigDecimal.valueOf(chef.getRating()), chef.getReviewCount(), rating, add, 1);
+                chef.setRating(r.avg() == null ? 0.0 : r.avg().doubleValue());
+                chef.setReviewCount(r.count());
+                chefProfileRepo.save(chef);
+            });
+        }
+        // Self-service vendor bookings (pandit / cake / decor / singer / staff /
+        // appliance / venue) have chef_id = NULL and route through EventBookingVendor.
+        eventBookingVendorRepo.findFirstByEventBookingIdAndStatusNot(event.getId(), VendorAssignmentStatus.CANCELLED)
+                .ifPresent(assignment -> partnerVendorRepo.findById(assignment.getVendorId()).ifPresent(vendor -> {
+                    RatingAggregates.Avg v = RatingAggregates.apply(vendor.getRatingAvg(), vendor.getRatingCount(), rating, add, 2);
+                    vendor.setRatingAvg(v.avg() == null ? java.math.BigDecimal.ZERO : v.avg());
+                    vendor.setRatingCount(v.count());
+                    partnerVendorRepo.save(vendor);
+                    if (vendor.getServiceListingId() != null) {
+                        serviceListingRepo.findById(vendor.getServiceListingId()).ifPresent(listing -> {
+                            RatingAggregates.Avg l = RatingAggregates.apply(listing.getAvgRating(), listing.getRatingCount(), rating, add, 2);
+                            listing.setAvgRating(l.avg());
+                            listing.setRatingCount(l.count());
+                            serviceListingRepo.save(listing);
+                        });
+                    }
+                }));
+    }
+
+    /** A rated booking that gets cancelled must stop counting toward the averages. */
+    private void withdrawRatingOnCancel(EventBooking event) {
+        if (event.getRatingGiven() == null) return;
+        try {
+            applyRatingToAggregates(event, event.getRatingGiven(), false);
+            log.info("Withdrew rating {} of cancelled event {} from averages", event.getRatingGiven(), event.getId());
+        } catch (Exception e) {
+            log.warn("Could not withdraw rating of cancelled event {}: {}", event.getId(), e.getMessage());
+        }
     }
 
     @Transactional
@@ -837,6 +831,7 @@ public class EventBookingService {
         log.info("Admin cancelled event booking: {}", eventId);
         releaseCalendarHold(saved);
         refundDepositOnCancel(saved);
+        withdrawRatingOnCancel(saved);
         try { kafka.send("event.booking.cancelled", saved.getId().toString(), buildEventJson(saved)); }
         catch (Exception e) { log.warn("Kafka event.booking.cancelled failed: {}", e.getMessage()); }
         return saved;

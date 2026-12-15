@@ -50,7 +50,8 @@ public class ChefProfileController {
                     return m;
                 });
         Stream<Map<String, Object>> eventReviews = eventRepository.findByChefId(chefId).stream()
-                .filter(e -> e.getRatingGiven() != null)
+                .filter(e -> e.getRatingGiven() != null
+                        && e.getStatus() != com.safar.services.entity.enums.EventBookingStatus.CANCELLED)
                 .map(e -> {
                     Map<String, Object> m = new LinkedHashMap<>();
                     m.put("id", "ev-" + e.getId());

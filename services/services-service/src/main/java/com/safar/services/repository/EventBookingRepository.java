@@ -114,6 +114,7 @@ public interface EventBookingRepository extends JpaRepository<EventBooking, UUID
         JOIN chefs.partner_vendors pv     ON pv.id = v.vendor_id
         WHERE pv.service_listing_id = :listingId
           AND eb.rating_given IS NOT NULL
+          AND eb.status <> 'CANCELLED'
         ORDER BY eb.created_at DESC
         """, nativeQuery = true)
     List<EventBooking> findReviewsForListing(@Param("listingId") UUID listingId);
