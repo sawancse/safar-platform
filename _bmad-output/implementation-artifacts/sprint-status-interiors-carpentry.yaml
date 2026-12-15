@@ -1,0 +1,24 @@
+# BMAD sprint status: Interiors & Carpentry (2026-12-15)
+project: safar-platform
+feature: interiors-carpentry
+planning:
+  product_brief: done
+  prd: done
+  ux: done
+  architecture: done
+  epics_stories: done
+development_status:
+  epic-1: in-progress
+  1-1-listing-types-backend: in-progress
+  1-2-onboarding-wizard-web: backlog
+  1-3-copy-and-admin-labels: backlog
+  epic-2: backlog
+  2-1-site-visit-rules-job-capture: backlog
+  2-2-schedule-visit-backend: backlog
+  2-3-quote-rules: backlog
+  2-4-customer-booking-ui: backlog
+  2-5-vendor-booking-ui: backlog
+  epic-3: backlog
+  3-1-carpenter-landing: backlog
+  3-2-interiors-page-rebuild: backlog
+  3-3-services-hub-tiles: backlog
