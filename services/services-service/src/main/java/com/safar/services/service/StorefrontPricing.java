@@ -30,7 +30,7 @@ public final class StorefrontPricing {
     public static final int ADVANCE_PCT = 50;
 
     public record Line(UUID itemId, String title, int qty, long unitPaise, int units, long addonPaise,
-                       Map<String, Object> choices, long linePaise) {}
+                       Map<String, Object> choices, long linePaise, String priceUnit) {}
 
     public record Quote(List<Line> lines, int units, long totalPaise, long advancePaise, long balancePaise,
                         long platformFeePaise, long vendorPayoutPaise) {}
@@ -73,9 +73,10 @@ public final class StorefrontPricing {
                 throw new IllegalArgumentException("\"" + item.getTitle() + "\" is not available right now");
             }
             int qty = e.getValue() == null ? 0 : e.getValue();
-            if (qty < 1 || qty > MAX_QTY_PER_ITEM) {
-                throw new IllegalArgumentException("Quantity for \"" + item.getTitle()
-                        + "\" must be between 1 and " + MAX_QTY_PER_ITEM);
+            // qty is a count (max MAX_QTY_PER_ITEM) or, for per-sq-ft / per-running-ft items, the size
+            PriceUnit pu = PriceUnit.forBooking(item, serviceType);
+            if (qty < 1 || qty > pu.maxQty()) {
+                throw new IllegalArgumentException(pu.outOfRange(item.getTitle()));
             }
             long unit = item.getBasePricePaise() == null ? 0 : item.getBasePricePaise();
             ItemChoices.Resolved ch = ItemChoices.resolve(item, serviceType,
@@ -83,7 +84,7 @@ public final class StorefrontPricing {
             long perQty = Math.addExact(Math.multiplyExact(unit, units), ch.addonPaise());
             long line = Math.multiplyExact(perQty, qty);
             total = Math.addExact(total, line);
-            lines.add(new Line(item.getId(), item.getTitle(), qty, unit, units, ch.addonPaise(), ch.choices(), line));
+            lines.add(new Line(item.getId(), item.getTitle(), qty, unit, units, ch.addonPaise(), ch.choices(), line, pu.name()));
         }
         if (total <= 0) throw new IllegalArgumentException("Booking total must be more than ₹0");
 

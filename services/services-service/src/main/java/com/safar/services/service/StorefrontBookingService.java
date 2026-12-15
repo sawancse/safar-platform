@@ -570,6 +570,8 @@ public class StorefrontBookingService {
             m.put("qty", ln.qty());
             m.put("unitPaise", ln.unitPaise());
             m.put("units", ln.units());
+            // SQFT / RFT: qty is the customer's estimated size; the vendor re-measures at the visit
+            if (!"JOB".equals(ln.priceUnit())) m.put("priceUnit", ln.priceUnit());
             if (ln.addonPaise() > 0) m.put("addonPaise", ln.addonPaise());
             if (ln.choices() != null && !ln.choices().isEmpty()) m.put("choices", ln.choices());
             m.put("linePaise", ln.linePaise());

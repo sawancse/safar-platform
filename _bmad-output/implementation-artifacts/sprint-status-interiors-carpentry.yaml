@@ -22,6 +22,11 @@ development_status:
   3-1-carpenter-landing: review            # /services/carpenter (HomeServiceLanding)
   3-2-interiors-page-rebuild: review       # /services/interiors; register + designers -> redirects
   3-3-services-hub-tiles: review           # Carpenters card on /services
+  epic-4: review                           # rates per sq ft / running ft (2026-12-15)
+  4-1-price-unit-backend: review           # PriceUnit + StorefrontPricing; PriceUnitTest 6/6
+  4-2-vendor-item-editor: review           # per-type examples, price unit, quick-start chips
+  4-3-customer-size-entry: review          # "₹250 / sq ft", size input, estimate
+  4-4-quote-from-measurements: review      # Work it out calculator; booking lines show size
 verification:
   services_service_tests: 125 passed (14 new in SiteVisitRulesTest)
   notification_service_tests: 30 passed (3 new in SiteVisitNotificationTest)
