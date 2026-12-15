@@ -625,6 +625,19 @@ public class EventBookingService {
 
     @Transactional
     public EventBooking rateEvent(UUID customerId, UUID eventId, int rating, String comment) {
+        return rateEvent(customerId, eventId, rating, comment, null, null, null);
+    }
+
+    /** Overall stars + optional comment and aspect stars (quality / punctuality / value for money). */
+    @Transactional
+    public EventBooking rateEvent(UUID customerId, UUID eventId, int rating, String comment,
+                                  Integer quality, Integer punctuality, Integer value) {
+        for (Integer a : new Integer[]{quality, punctuality, value}) {
+            if (a != null && (a < 1 || a > 5)) throw new IllegalArgumentException("Each star rating must be between 1 and 5");
+        }
+        if (comment != null && comment.length() > 2000) {
+            throw new IllegalArgumentException("Please keep the review under 2000 characters");
+        }
         EventBooking event = eventRepo.findById(eventId)
                 .orElseThrow(() -> new IllegalArgumentException("Event booking not found"));
 
@@ -656,7 +669,11 @@ public class EventBookingService {
         }
 
         event.setRatingGiven(rating);
-        event.setReviewComment(comment);
+        event.setReviewComment(comment == null || comment.isBlank() ? null : comment.trim());
+        event.setRatingQuality(quality);
+        event.setRatingPunctuality(punctuality);
+        event.setRatingValue(value);
+        event.setReviewedAt(java.time.OffsetDateTime.now());
 
         // For chef-assigned bookings, update the chef's running average. Skip
         // gracefully when the lookup fails so a missing/legacy chef row never

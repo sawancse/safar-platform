@@ -310,9 +310,12 @@ public class EventBookingController {
     public ResponseEntity<EventBooking> rateEvent(Authentication auth,
                                                    @PathVariable UUID id,
                                                    @RequestParam int rating,
-                                                   @RequestParam(required = false) String comment) {
+                                                   @RequestParam(required = false) String comment,
+                                                   @RequestParam(required = false) Integer quality,
+                                                   @RequestParam(required = false) Integer punctuality,
+                                                   @RequestParam(required = false) Integer value) {
         UUID customerId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(eventBookingService.rateEvent(customerId, id, rating, comment));
+        return ResponseEntity.ok(eventBookingService.rateEvent(customerId, id, rating, comment, quality, punctuality, value));
     }
 
     @PutMapping("/{id}")

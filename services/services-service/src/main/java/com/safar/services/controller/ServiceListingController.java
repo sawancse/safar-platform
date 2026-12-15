@@ -33,6 +33,8 @@ public class ServiceListingController {
     private final KycDocumentService kycService;
     private final com.safar.services.service.ServiceAvailabilityService availabilityService;
     private final com.safar.services.service.VenueBookingService venueBookingService;
+    private final com.safar.services.service.ServiceSearchService searchService;
+    private final com.safar.services.service.ListingReviewService reviewService;
 
     private UUID userId(Authentication auth) {
         return UUID.fromString(auth.getName());
@@ -53,6 +55,68 @@ public class ServiceListingController {
             java.time.LocalDate availableOn) {
         List<ServiceListing> listings = listingService.listVerified(serviceType, city, availableOn);
         return ResponseEntity.ok(listings.stream().map(ServiceListingResponse::from).toList());
+    }
+
+    /**
+     * Public: location-first search across all service types (web /services/search).
+     * GET /api/v1/services/listings/search?type=CAKE_DESIGNER&q=&where=Bangalore|560095&lat=&lng=
+     *     &availableOn=2026-12-20&minRating=4&topRated=false&onRequest=true&maxKm=25&sort=recommended|distance|rating|price
+     */
+    @GetMapping("/search")
+    public ResponseEntity<com.safar.services.service.ServiceSearchService.Result> search(
+            @RequestParam(required = false) String type,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String where,
+            @RequestParam(required = false) String pincode,
+            @RequestParam(required = false) Double lat,
+            @RequestParam(required = false) Double lng,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE)
+            java.time.LocalDate availableOn,
+            @RequestParam(required = false) Double minRating,
+            @RequestParam(defaultValue = "false") boolean topRated,
+            @RequestParam(defaultValue = "true") boolean onRequest,
+            @RequestParam(required = false) Integer maxKm,
+            @RequestParam(required = false) String sort) {
+        return ResponseEntity.ok(searchService.search(new com.safar.services.service.ServiceSearchService.Query(
+                type, q, where, pincode, lat, lng, availableOn, minRating, topRated, onRequest, maxKm, sort)));
+    }
+
+    /** Public: phone GPS → area, city and pincode for the location box ("Use my location"). */
+    @GetMapping("/locate")
+    public ResponseEntity<?> locate(@RequestParam double lat, @RequestParam double lng) {
+        return searchService.locate(lat, lng)
+                .<ResponseEntity<?>>map(p -> ResponseEntity.ok(java.util.Map.of(
+                        "label", java.util.Objects.toString(p.label(), ""),
+                        "area", java.util.Objects.toString(p.area(), ""),
+                        "city", java.util.Objects.toString(p.city(), ""),
+                        "state", java.util.Objects.toString(p.state(), ""),
+                        "pincode", java.util.Objects.toString(p.pincode(), ""))))
+                .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    /** Public: average stars per service type (category pages: "★ 4.8 from 120 reviews"). */
+    @GetMapping("/ratings-by-type")
+    public ResponseEntity<List<com.safar.services.service.ListingReviewService.TypeRating>> ratingsByType() {
+        return ResponseEntity.ok(reviewService.ratingsByType());
+    }
+
+    /** Vendor: reviews on all my listings, newest first. */
+    @GetMapping("/me/reviews")
+    public ResponseEntity<List<com.safar.services.service.ListingReviewService.VendorReview>> myReviews(Authentication auth) {
+        return ResponseEntity.ok(reviewService.myReviews(userId(auth)));
+    }
+
+    /** Vendor: add / edit / (blank) remove my public reply to a review. Body: {"reply": "..."} */
+    @PostMapping("/me/reviews/{bookingId}/reply")
+    public ResponseEntity<StorefrontReviewResponse> replyToReview(Authentication auth, @PathVariable UUID bookingId,
+                                                                  @RequestBody java.util.Map<String, String> body) {
+        return ResponseEntity.ok(reviewService.reply(userId(auth), bookingId, body == null ? null : body.get("reply")));
+    }
+
+    /** Public: cities with verified vendors, most first (location suggestions). */
+    @GetMapping("/cities")
+    public ResponseEntity<List<java.util.Map<String, Object>>> cities() {
+        return ResponseEntity.ok(searchService.cities());
     }
 
     @GetMapping("/by-slug/{slug}")

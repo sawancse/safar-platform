@@ -162,6 +162,26 @@ public class EventBooking {
     @Column(name = "review_comment", columnDefinition = "TEXT")
     private String reviewComment;
 
+    /** Optional aspect stars (1-5) given with the review (V45). */
+    @Column(name = "rating_quality")
+    private Integer ratingQuality;
+
+    @Column(name = "rating_punctuality")
+    private Integer ratingPunctuality;
+
+    @Column(name = "rating_value")
+    private Integer ratingValue;
+
+    @Column(name = "reviewed_at")
+    private java.time.OffsetDateTime reviewedAt;
+
+    /** The vendor's public reply to the review (V45). */
+    @Column(name = "vendor_reply", columnDefinition = "TEXT")
+    private String vendorReply;
+
+    @Column(name = "vendor_replied_at")
+    private java.time.OffsetDateTime vendorRepliedAt;
+
     @Column(name = "reminder_sent")
     @Builder.Default
     private Boolean reminderSent = false;
