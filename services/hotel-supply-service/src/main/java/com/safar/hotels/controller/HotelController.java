@@ -33,6 +33,7 @@ public class HotelController {
     @GetMapping("/search")
     public HotelSearchResponse search(
             @RequestParam(required = false) String city,
+            @RequestParam(required = false) String hotelName,
             @RequestParam(required = false, defaultValue = "IN") String country,
             @RequestParam(required = false) Double lat,
             @RequestParam(required = false) Double lng,
@@ -48,7 +49,7 @@ public class HotelController {
         HotelSupplier s = parseSupplier(supplier);
         if (hotelId != null && s == null) throw new IllegalArgumentException("supplier is required with hotelId");
         return searchService.search(new HotelSearchService.SearchParams(
-                city, country, lat, lng, radius, s, hotelId,
+                hotelName, city, country, lat, lng, radius, s, hotelId,
                 checkin, checkout, rooms, adults, childrenAges, stars));
     }
 

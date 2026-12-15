@@ -36,6 +36,8 @@ public class LiteApiHotelAdapter implements HotelSupplyAdapter {
 
     private static final Duration SUMMARY_TTL = Duration.ofHours(24);
     private static final int DATA_BATCH = 100;
+    /** Most hotels a name search prices at once; a name like "taj" across India can match many. */
+    private static final int NAME_MATCH_LIMIT = 50;
 
     private final WebClient http;
     private final ObjectMapper mapper;
@@ -98,6 +100,11 @@ public class LiteApiHotelAdapter implements HotelSupplyAdapter {
         if (q.hotelIds() != null && !q.hotelIds().isEmpty()) {
             ArrayNode ids = body.putArray("hotelIds");
             q.hotelIds().forEach(ids::add);
+        } else if (q.hotelName() != null && !q.hotelName().isBlank()) {
+            List<String> found = hotelIdsByName(q.hotelName(), q.city(), q.countryCode());
+            if (found.isEmpty()) return List.of();
+            ArrayNode ids = body.putArray("hotelIds");
+            found.forEach(ids::add);
         } else if (q.latitude() != null && q.longitude() != null) {
             body.put("latitude", q.latitude());
             body.put("longitude", q.longitude());
@@ -106,7 +113,7 @@ public class LiteApiHotelAdapter implements HotelSupplyAdapter {
             body.put("cityName", q.city());
             body.put("countryCode", q.countryCode() == null ? "IN" : q.countryCode());
         } else {
-            throw new IllegalArgumentException("Search needs a city, coordinates or hotel ids");
+            throw new IllegalArgumentException("Search needs a city, a hotel name, coordinates or hotel ids");
         }
         if (q.stars() != null && !q.stars().isEmpty()) {
             ArrayNode s = body.putArray("starRating");
@@ -121,6 +128,28 @@ public class LiteApiHotelAdapter implements HotelSupplyAdapter {
         JsonNode root = call(HttpMethod.POST, cfg().getBaseUrl() + "/hotels/rates", body);
         List<SupplierHotelRates> rates = LiteApiMapper.parseRates(root);
         return fillSummaries(rates);
+    }
+
+    /**
+     * Hotel ids whose name contains {@code name} (LiteAPI matches partially, case-insensitive),
+     * optionally only in {@code city}. Also warms the summary cache with what it returns.
+     */
+    private List<String> hotelIdsByName(String name, String city, String countryCode) {
+        StringBuilder url = new StringBuilder(cfg().getBaseUrl())
+                .append("/data/hotels?countryCode=").append(urlSafe(countryCode == null ? "IN" : countryCode))
+                .append("&hotelName=").append(urlSafe(name.trim()))
+                .append("&limit=").append(NAME_MATCH_LIMIT);
+        if (city != null && !city.isBlank()) url.append("&cityName=").append(urlSafe(city.trim()));
+        JsonNode root = call(HttpMethod.GET, url.toString(), null);
+        Map<String, HotelSummary> found = LiteApiMapper.parseHotelSummaries(root.path("data"));
+        Instant now = Instant.now();
+        found.forEach((id, s) -> summaryCache.put(id, new CachedSummary(s, now)));
+        List<String> ids = new ArrayList<>();
+        for (JsonNode h : root.path("data")) {          // keep LiteAPI's relevance order
+            String id = h.path("id").asText(null);
+            if (id != null && !ids.contains(id)) ids.add(id);
+        }
+        return ids;
     }
 
     /** Add name/photo/stars to results whose inline hotel data was missing. */

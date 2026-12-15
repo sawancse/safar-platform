@@ -48,14 +48,63 @@ public class HotelSearchService {
     }
 
     public record SearchParams(
+            String hotelName,
             String city, String countryCode, Double latitude, Double longitude, Integer radiusMeters,
             HotelSupplier supplier, String hotelId,
             LocalDate checkin, LocalDate checkout, int rooms, int adults, List<Integer> childrenAges,
             List<Integer> stars) {}
 
+    /**
+     * Search by city, hotel name (optionally inside a city), coordinates or one hotel id.
+     * People often type a hotel name in the city box ("Taj Krishna", "Novotel, Hyderabad"):
+     * when a plain city search finds nothing, the same text is retried as a hotel name.
+     */
     public HotelSearchResponse search(SearchParams p) {
         requireEnabled();
         validateStay(p.checkin(), p.checkout(), p.rooms(), p.adults(), p.childrenAges());
+        String name = blankToNull(p.hotelName());
+        String city = blankToNull(p.city());
+        if (name == null && city == null && (p.latitude() == null || p.longitude() == null) && p.hotelId() == null) {
+            throw new IllegalArgumentException("Enter a city or a hotel name");
+        }
+
+        HotelSearchResponse res = run(p, name, city);
+        boolean plainCitySearch = name == null && city != null && p.hotelId() == null && p.latitude() == null;
+        if (plainCitySearch && res.hotels().isEmpty() && res.supplierErrors().isEmpty()) {
+            for (String[] guess : nameGuesses(city)) {
+                HotelSearchResponse byName = run(p, guess[0], guess[1]);
+                if (!byName.hotels().isEmpty()) return byName;
+            }
+        }
+        return res;
+    }
+
+    /**
+     * Ways to read city-box text as a hotel name: "Taj Krishna, Hyderabad" → (Taj Krishna in Hyderabad),
+     * then the whole text anywhere in the country.
+     */
+    static List<String[]> nameGuesses(String text) {
+        List<String[]> out = new ArrayList<>();
+        int comma = text.lastIndexOf(',');
+        if (comma > 0 && comma < text.length() - 1) {
+            String n = text.substring(0, comma).trim();
+            String c = text.substring(comma + 1).trim();
+            if (n.length() >= MIN_NAME_CHARS && !c.isEmpty()) out.add(new String[]{n, c});
+        }
+        if (text.length() >= MIN_NAME_CHARS) out.add(new String[]{text, null});
+        return out;
+    }
+
+    static final int MIN_NAME_CHARS = 3;
+
+    private static String blankToNull(String s) {
+        return s == null || s.isBlank() ? null : s.trim();
+    }
+
+    private HotelSearchResponse run(SearchParams p, String name, String city) {
+        if (name != null && name.length() < MIN_NAME_CHARS) {
+            throw new IllegalArgumentException("Type at least " + MIN_NAME_CHARS + " letters of the hotel name");
+        }
         List<Occupancy> occupancies = occupancies(p.rooms(), p.adults(), p.childrenAges());
 
         List<HotelSupplyAdapter> targets = p.supplier() != null
@@ -63,7 +112,7 @@ public class HotelSearchService {
                 : registry.active();
 
         HotelSearchQuery q = new HotelSearchQuery(
-                p.city(), p.countryCode() == null ? "IN" : p.countryCode(),
+                name, city, p.countryCode() == null ? "IN" : p.countryCode(),
                 p.latitude(), p.longitude(), p.radiusMeters(),
                 p.hotelId() == null ? null : List.of(p.hotelId()),
                 p.checkin(), p.checkout(), occupancies, p.stars(),
@@ -78,7 +127,7 @@ public class HotelSearchService {
             HotelSupplier s = e.getKey().supplier();
             try {
                 for (SupplierHotelRates r : e.getValue().get(props.getLiteapi().getTimeoutSeconds() + 15L, TimeUnit.SECONDS)) {
-                    HotelResult hr = toResult(s, r, p.city());
+                    HotelResult hr = toResult(s, r, city);
                     if (hr != null) results.add(hr);
                 }
             } catch (ExecutionException ex) {
@@ -101,7 +150,7 @@ public class HotelSearchService {
         }
         int nights = (int) ChronoUnit.DAYS.between(p.checkin(), p.checkout());
         return new HotelSearchResponse(results, results.size(), nights,
-                targets.stream().map(a -> a.supplier().name()).toList(), errors);
+                targets.stream().map(a -> a.supplier().name()).toList(), errors, name, city);
     }
 
     private HotelResult toResult(HotelSupplier s, SupplierHotelRates r, String searchedCity) {

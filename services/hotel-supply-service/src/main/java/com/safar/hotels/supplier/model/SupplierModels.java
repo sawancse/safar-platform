@@ -17,8 +17,12 @@ public final class SupplierModels {
         }
     }
 
-    /** Either city (+ countryCode), lat/lng (+ radius) or hotelIds must be set. */
+    /**
+     * Either city (+ countryCode), lat/lng (+ radius), hotelIds or hotelName must be set.
+     * {@code hotelName} is a partial, case-insensitive name; with a city it only matches there.
+     */
     public record HotelSearchQuery(
+            String hotelName,
             String city,
             String countryCode,
             Double latitude,

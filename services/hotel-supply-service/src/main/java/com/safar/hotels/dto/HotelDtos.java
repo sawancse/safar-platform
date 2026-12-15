@@ -45,7 +45,11 @@ public final class HotelDtos {
             int count,
             int nights,
             List<String> suppliers,
-            List<String> supplierErrors) {}
+            List<String> supplierErrors,
+            /** The hotel name that was matched, or null for a plain city/area search. */
+            String hotelName,
+            /** The city the search was limited to, or null when it ran across the whole country. */
+            String city) {}
 
     // ── prebook / pay ───────────────────────────────────────────────────────
 

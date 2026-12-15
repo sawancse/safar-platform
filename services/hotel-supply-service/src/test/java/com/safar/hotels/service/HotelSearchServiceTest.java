@@ -30,4 +30,19 @@ class HotelSearchServiceTest {
         assertThrows(IllegalArgumentException.class, () -> HotelSearchService.validateStay(in, in.plusDays(1), 1, 7, null));
         assertThrows(IllegalArgumentException.class, () -> HotelSearchService.validateStay(in, in.plusDays(1), 1, 2, List.of(18)));
     }
+
+    @Test
+    void nameGuesses_readCityBoxTextAsHotelName() {
+        List<String[]> g = HotelSearchService.nameGuesses("Taj Krishna, Hyderabad");
+        assertEquals(2, g.size());
+        assertArrayEquals(new String[]{"Taj Krishna", "Hyderabad"}, g.get(0));
+        assertArrayEquals(new String[]{"Taj Krishna, Hyderabad", null}, g.get(1));
+
+        List<String[]> plain = HotelSearchService.nameGuesses("Novotel");
+        assertEquals(1, plain.size());
+        assertArrayEquals(new String[]{"Novotel", null}, plain.get(0));
+
+        assertTrue(HotelSearchService.nameGuesses("ab").isEmpty());          // too short to match by name
+        assertEquals(1, HotelSearchService.nameGuesses("Taj,").size());       // trailing comma: no city part
+    }
 }
