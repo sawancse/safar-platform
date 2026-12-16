@@ -59,12 +59,13 @@ public class ServiceListingController {
 
     /**
      * Public: location-first search across all service types (web /services/search).
-     * GET /api/v1/services/listings/search?type=CAKE_DESIGNER&q=&where=Bangalore|560095&lat=&lng=
+     * GET /api/v1/services/listings/search?type=CAKE_DESIGNER&kind=(VENUE: BANQUET_HALL|LAWN|…)&q=&where=Bangalore|560095&lat=&lng=
      *     &availableOn=2026-12-20&minRating=4&topRated=false&onRequest=true&maxKm=25&sort=recommended|distance|rating|price
      */
     @GetMapping("/search")
     public ResponseEntity<com.safar.services.service.ServiceSearchService.Result> search(
             @RequestParam(required = false) String type,
+            @RequestParam(required = false) String kind,
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String where,
             @RequestParam(required = false) String pincode,
@@ -78,7 +79,7 @@ public class ServiceListingController {
             @RequestParam(required = false) Integer maxKm,
             @RequestParam(required = false) String sort) {
         return ResponseEntity.ok(searchService.search(new com.safar.services.service.ServiceSearchService.Query(
-                type, q, where, pincode, lat, lng, availableOn, minRating, topRated, onRequest, maxKm, sort)));
+                type, kind, q, where, pincode, lat, lng, availableOn, minRating, topRated, onRequest, maxKm, sort)));
     }
 
     /** Public: phone GPS → area, city and pincode for the location box ("Use my location"). */

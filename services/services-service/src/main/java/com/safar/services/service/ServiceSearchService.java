@@ -3,6 +3,7 @@ package com.safar.services.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.safar.services.entity.ServiceListing;
+import com.safar.services.entity.VenueAttributes;
 import com.safar.services.repository.ServiceItemRepository;
 import com.safar.services.repository.ServiceListingRepository;
 import lombok.RequiredArgsConstructor;
@@ -31,7 +32,8 @@ public class ServiceSearchService {
 
     public enum Match { SERVED, PARTIAL, ON_REQUEST }
 
-    public record Query(String serviceType, String q, String where, String pincode, Double lat, Double lng,
+    /** kind = sub-category inside a type, e.g. VENUE + BANQUET_HALL. */
+    public record Query(String serviceType, String kind, String q, String where, String pincode, Double lat, Double lng,
                         LocalDate availableOn, Double minRating, boolean topRatedOnly, boolean includeOnRequest,
                         Integer maxKm, String sort) {}
 
@@ -39,11 +41,83 @@ public class ServiceSearchService {
                        String heroImageUrl, String homeCity, BigDecimal avgRating, Integer ratingCount,
                        Integer completedBookingsCount, String trustTier, Boolean outstationCapable,
                        Integer deliveryRadiusKm, String bookingMode, Long fromPricePaise, String priceUnit,
-                       Double distanceKm, Match match, String matchNote) {}
+                       Double distanceKm, Match match, String matchNote, String kind) {}
 
     public record Location(String label, String city, String pincode, Double lat, Double lng) {}
 
-    public record Result(List<Card> results, int total, Map<String, Integer> facets, Location location) {}
+    /**
+     * facets = count per type; kinds = count per sub-category of the chosen type (e.g. BANQUET_HALL: 3).
+     * type / kind echo what the search ran with, including what was read from the text
+     * ("banquet hall" → VENUE / BANQUET_HALL), so the page can highlight the right chips.
+     */
+    public record Result(List<Card> results, int total, Map<String, Integer> facets, Map<String, Integer> kinds,
+                         String type, String kind, String q, Location location) {}
+
+    /**
+     * What people type → (type, kind). Longest phrase wins, so "marriage lawn" beats "lawn".
+     * Only venue kinds today: VenueAttributes.venueType.
+     */
+    static final Map<String, String[]> KIND_PHRASES = new LinkedHashMap<>();
+    static {
+        kind("VENUE", "BANQUET_HALL", "banquet hall", "banquet", "marriage hall", "function hall", "party hall",
+                "shaadi hall", "wedding hall", "community hall", "reception hall", "ac hall");
+        kind("VENUE", "LAWN", "lawn", "marriage lawn", "wedding lawn", "marriage garden", "wedding garden", "garden venue", "open lawn");
+        kind("VENUE", "RESORT", "resort", "wedding resort");
+        kind("VENUE", "HOTEL", "hotel venue", "hotel banquet", "5 star hotel", "five star hotel");
+        kind("VENUE", "FARMHOUSE", "farmhouse", "farm house");
+        kind("VENUE", "KALYANA_MANDAPAM", "kalyana mandapam", "kalyana mantapa", "mandapam", "mantapa", "choultry", "marriage mandapam");
+        kind("VENUE", "HERITAGE", "heritage venue", "heritage", "haveli", "palace venue");
+        kind("VENUE", "ROOFTOP", "rooftop", "terrace venue");
+        kind("VENUE", "CONVENTION_CENTRE", "convention centre", "convention center", "convention hall", "auditorium");
+    }
+    /** Words left over after a kind phrase that add nothing ("banquet hall near me for wedding"). */
+    private static final Set<String> FILLER = Set.of("in", "near", "me", "at", "for", "the", "a", "an", "best", "top",
+            "good", "cheap", "budget", "wedding", "marriage", "shaadi", "venue", "venues", "party", "event", "events",
+            "reception", "engagement", "and", "with", "of");
+
+    private static void kind(String type, String kind, String... phrases) {
+        for (String p : phrases) KIND_PHRASES.put(p, new String[]{type, kind});
+    }
+
+    /** Readable kind ("BANQUET_HALL" → "banquet hall") plus every phrase that means it, for text matching. */
+    static String kindWords(String kind) {
+        if (kind == null) return "";
+        StringBuilder sb = new StringBuilder(kind.toLowerCase(Locale.ROOT).replace('_', ' '));
+        KIND_PHRASES.forEach((p, tk) -> { if (tk[1].equals(kind)) sb.append(' ').append(p); });
+        return sb.toString();
+    }
+
+    /** (type, kind, leftover text) when the text names a sub-category; null otherwise. */
+    record Interpreted(String type, String kind, String rest) {}
+
+    static Interpreted interpret(String q, String type) {
+        if (q == null || q.isBlank()) return null;
+        String t = " " + q.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", " ").trim() + " ";
+        String best = null;
+        String bestMatch = null;
+        for (String p : KIND_PHRASES.keySet()) {
+            String[] tk = KIND_PHRASES.get(p);
+            if (type != null && !type.equalsIgnoreCase(tk[0])) continue;
+            for (String form : new String[]{p, p + "s", p + "es"}) {       // "banquet halls", "farmhouses"
+                if (t.contains(" " + form + " ") && (best == null || form.length() > bestMatch.length())) {
+                    best = p;
+                    bestMatch = form;
+                }
+            }
+        }
+        if (best == null) return null;
+        String rest = Arrays.stream(t.replaceFirst(" " + java.util.regex.Pattern.quote(bestMatch) + " ", " ").trim().split(" "))
+                .filter(w -> !w.isBlank() && !FILLER.contains(w))
+                .collect(Collectors.joining(" "));
+        String[] tk = KIND_PHRASES.get(best);
+        return new Interpreted(tk[0], tk[1], rest.isBlank() ? null : rest);
+    }
+
+    /** The sub-category of a listing (venue type for venues), or null. */
+    static String kindOf(ServiceListing l) {
+        return l instanceof VenueAttributes v && v.getVenueType() != null && !v.getVenueType().isBlank()
+                ? v.getVenueType().trim().toUpperCase(Locale.ROOT) : null;
+    }
 
     static final int DEFAULT_RADIUS_KM = 25;
     /** Outstation ("travels on request") partners farther than this are left out: a cake from 500 km away isn't useful. */
@@ -57,6 +131,14 @@ public class ServiceSearchService {
 
     @Transactional(readOnly = true)
     public Result search(Query in) {
+        Result r = run(in, true);
+        // "Heritage Banquets" is a name, not a sub-category: if reading the text as one found
+        // nobody, search the words as typed instead.
+        if (r.total() == 0 && r.kind() != null && blankToNull(in.kind()) == null) return run(in, false);
+        return r;
+    }
+
+    private Result run(Query in, boolean interpretText) {
         // 1. Resolve the customer's location.
         String pin = ServiceCoverage.normalizePincode(in.pincode());
         String where = blankToNull(in.where());
@@ -91,8 +173,22 @@ public class ServiceSearchService {
                 : repo.findVerifiedIds(null, null);
         List<ServiceListing> listings = ids.isEmpty() ? List.of() : repo.findAllById(ids);
 
-        // 3. Text + quality filters.
-        List<String> terms = terms(in.q());
+        // 3. "banquet hall" / "lawn" / "farmhouse" in the text → a type + sub-category, not a name search.
+        String type = blankToNull(in.serviceType());
+        String kind = blankToNull(in.kind());
+        String text = blankToNull(in.q());
+        if (kind == null && interpretText) {
+            Interpreted it = interpret(text, type);
+            if (it != null) {
+                type = it.type();
+                kind = it.kind();
+                text = it.rest();
+            }
+        }
+        if (kind != null) kind = kind.toUpperCase(Locale.ROOT);
+
+        // 4. Text + quality filters.
+        List<String> terms = terms(text);
         Map<UUID, Card> matched = new LinkedHashMap<>();
         for (ServiceListing l : listings) {
             if (!terms.isEmpty() && !matchesText(l, terms)) continue;
@@ -136,15 +232,22 @@ public class ServiceSearchService {
             matched.put(l.getId(), card(l, dist, m, note, null, null));
         }
 
-        // 4. Facets per type (before the type filter), then the type filter.
+        // 5. Facets per type (before the type filter), then the type filter; kinds per
+        //    sub-category of that type (before the kind filter), then the kind filter.
         Map<String, Integer> facets = new TreeMap<>();
         matched.values().forEach(c -> facets.merge(c.serviceType(), 1, Integer::sum));
-        String type = blankToNull(in.serviceType());
-        List<Card> cards = matched.values().stream()
-                .filter(c -> type == null || type.equalsIgnoreCase(c.serviceType()))
+        final String fType = type;
+        final String fKind = kind;
+        List<Card> ofType = matched.values().stream()
+                .filter(c -> fType == null || fType.equalsIgnoreCase(c.serviceType()))
+                .toList();
+        Map<String, Integer> kinds = new TreeMap<>();
+        if (fType != null) ofType.forEach(c -> { if (c.kind() != null) kinds.merge(c.kind(), 1, Integer::sum); });
+        List<Card> cards = ofType.stream()
+                .filter(c -> fKind == null || fKind.equals(c.kind()))
                 .collect(Collectors.toCollection(ArrayList::new));
 
-        // 5. "From" prices.
+        // 6. "From" prices.
         if (!cards.isEmpty()) {
             Map<UUID, Object[]> cheapest = new HashMap<>();
             for (Object[] r : itemRepo.findCheapestActive(cards.stream().map(Card::id).toList())) {
@@ -162,7 +265,7 @@ public class ServiceSearchService {
         Location loc = hasLocation
                 ? new Location(label, city, pin, point == null ? null : point.lat(), point == null ? null : point.lng())
                 : null;
-        return new Result(List.copyOf(page), cards.size(), facets, loc);
+        return new Result(List.copyOf(page), cards.size(), facets, kinds, type, kind, text, loc);
     }
 
     /** GPS → "Koramangala, Bengaluru" + city + pincode for the location box. */
@@ -214,12 +317,21 @@ public class ServiceSearchService {
                 .filter(t -> t.length() >= 2).limit(8).toList();
     }
 
-    /** Every term must appear in the name, tagline, city or type (e.g. "cake", "pandit"). */
+    /**
+     * Every term must appear in the name, tagline, city, type or sub-category (a banquet hall named
+     * "Royal Palace" still matches "banquet"), or, for venues, the locality / address.
+     */
     static boolean matchesText(ServiceListing l, List<String> terms) {
-        String hay = String.join(" ",
+        List<String> parts = new ArrayList<>(List.of(
                 Objects.toString(l.getBusinessName(), ""), Objects.toString(l.getTagline(), ""),
                 Objects.toString(l.getHomeCity(), ""),
-                Objects.toString(l.getServiceType(), "").replace('_', ' ')).toLowerCase(Locale.ROOT);
+                Objects.toString(l.getServiceType(), "").replace('_', ' '),
+                kindWords(kindOf(l))));
+        if (l instanceof VenueAttributes v) {
+            parts.add(Objects.toString(v.getLocality(), ""));
+            parts.add(Objects.toString(v.getAddress(), ""));
+        }
+        String hay = String.join(" ", parts).toLowerCase(Locale.ROOT);
         return terms.stream().allMatch(hay::contains);
     }
 
@@ -238,14 +350,14 @@ public class ServiceSearchService {
         return new Card(l.getId(), l.getVendorSlug(), l.getServiceType(), l.getBusinessName(), l.getTagline(),
                 l.getHeroImageUrl(), l.getHomeCity(), l.getAvgRating(), l.getRatingCount(),
                 l.getCompletedBookingsCount(), l.getTrustTier(), l.getOutstationCapable(),
-                l.getDeliveryRadiusKm(), l.getBookingMode(), price, unit, dist, m, note);
+                l.getDeliveryRadiusKm(), l.getBookingMode(), price, unit, dist, m, note, kindOf(l));
     }
 
     private static Card withPrice(Card c, Long price, String unit) {
         return new Card(c.id(), c.vendorSlug(), c.serviceType(), c.businessName(), c.tagline(), c.heroImageUrl(),
                 c.homeCity(), c.avgRating(), c.ratingCount(), c.completedBookingsCount(), c.trustTier(),
                 c.outstationCapable(), c.deliveryRadiusKm(), c.bookingMode(), price, unit,
-                c.distanceKm(), c.match(), c.matchNote());
+                c.distanceKm(), c.match(), c.matchNote(), c.kind());
     }
 
     static Comparator<Card> comparator(String sort) {

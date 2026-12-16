@@ -2,6 +2,7 @@ package com.safar.services.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.safar.services.entity.ServiceListing;
+import com.safar.services.entity.VenueAttributes;
 import com.safar.services.repository.ServiceItemRepository;
 import com.safar.services.repository.ServiceListingRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -54,7 +55,19 @@ class ServiceSearchServiceTest {
     }
 
     private ServiceSearchService.Query q(String type, String text, String where, Double lat, Double lng, boolean onRequest) {
-        return new ServiceSearchService.Query(type, text, where, null, lat, lng, null, null, false, onRequest, null, null);
+        return new ServiceSearchService.Query(type, null, text, where, null, lat, lng, null, null, false, onRequest, null, null);
+    }
+
+    private VenueAttributes venue(String name, String venueType, String locality) {
+        VenueAttributes v = new VenueAttributes();
+        v.setId(UUID.randomUUID());
+        v.setBusinessName(name);
+        v.setServiceType("VENUE");
+        v.setHomeCity("Hyderabad");
+        v.setVenueType(venueType);
+        v.setLocality(locality);
+        all.add(v);
+        return v;
     }
 
     private List<String> names(ServiceSearchService.Result r) {
@@ -130,5 +143,43 @@ class ServiceSearchServiceTest {
         add("Shubh Puja", "PANDIT", "Bangalore", null, false, null, null, null);
         assertThat(names(svc.search(q(null, "cake", null, null, null, true)))).containsExactly("Sweet Layers");
         assertThat(names(svc.search(q(null, "shubh", null, null, null, true)))).containsExactly("Shubh Puja");
+    }
+
+    @Test
+    void banquetHallText_becomesVenueSubCategory_evenWhenTheNameDoesNotSayBanquet() {
+        venue("Royal Palace", "BANQUET_HALL", "Gachibowli");
+        venue("Green Meadows", "LAWN", "Kondapur");
+        add("Shubh Puja", "PANDIT", "Hyderabad", null, false, null, null, null);
+        var r = svc.search(q(null, "banquet halls", null, null, null, true));
+        assertThat(names(r)).containsExactly("Royal Palace");
+        assertThat(r.type()).isEqualTo("VENUE");
+        assertThat(r.kind()).isEqualTo("BANQUET_HALL");
+        assertThat(r.q()).isNull();
+        assertThat(r.kinds()).containsEntry("BANQUET_HALL", 1).containsEntry("LAWN", 1);
+        assertThat(r.results().get(0).kind()).isEqualTo("BANQUET_HALL");
+        // Synonyms, filler words and a locality left in the text.
+        assertThat(names(svc.search(q(null, "marriage hall near me", null, null, null, true)))).containsExactly("Royal Palace");
+        assertThat(names(svc.search(q(null, "wedding lawn in kondapur", null, null, null, true)))).containsExactly("Green Meadows");
+        assertThat(names(svc.search(q(null, "banquet hall kondapur", null, null, null, true)))).isEmpty();
+    }
+
+    @Test
+    void kindParam_filtersWithinType_andPlainTextStillFindsKindAndLocality() {
+        venue("Royal Palace", "BANQUET_HALL", "Gachibowli");
+        venue("Green Meadows", "LAWN", "Kondapur");
+        var r = svc.search(new ServiceSearchService.Query("VENUE", "LAWN", null, null, null, null, null,
+                null, null, false, true, null, null));
+        assertThat(names(r)).containsExactly("Green Meadows");
+        assertThat(r.kinds()).hasSize(2);
+        assertThat(names(svc.search(q(null, "gachibowli", null, null, null, true)))).containsExactly("Royal Palace");
+        assertThat(names(svc.search(q(null, "hall", null, null, null, true)))).containsExactly("Royal Palace");
+    }
+
+    @Test
+    void nameThatLooksLikeAKind_fallsBackToNameSearch() {
+        venue("Heritage Banquets", "LAWN", "Kondapur");
+        var r = svc.search(q(null, "heritage banquets", null, null, null, true));
+        assertThat(names(r)).containsExactly("Heritage Banquets");
+        assertThat(r.kind()).isNull();
     }
 }
