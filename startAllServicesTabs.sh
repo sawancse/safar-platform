@@ -6,7 +6,9 @@
 # Usage:  ./startAllServicesTabs.sh
 #
 
-BASE_WIN="C:\\Users\\Win-10\\safar-platform"
+# Windows-only (Windows Terminal). On macOS use ./safarStartScript.sh or Docker Compose.
+SAFAR_HOME="${SAFAR_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
+BASE_WIN="$(cygpath -w "$SAFAR_HOME")"
 HELPER="$BASE_WIN\\_runService.sh"
 GIT_BASH="C:\\Program Files\\Git\\bin\\bash.exe"
 
@@ -31,7 +33,7 @@ SERVICES=(
 WT_ARGS=()
 FIRST=1
 for svc in "${SERVICES[@]}"; do
-  UNIX_DIR="/c/Users/Win-10/safar-platform/services/$svc"
+  UNIX_DIR="$SAFAR_HOME/services/$svc"
   if [ ! -d "$UNIX_DIR" ]; then
     echo "WARN: $UNIX_DIR not found - skipping"
     continue

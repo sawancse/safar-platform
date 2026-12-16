@@ -36,6 +36,8 @@ The data is small (≈125 MB in total), so the copy itself takes minutes. Most o
 
 ## 3. Phase 1: set up the Mac (no downtime)
 
+**Shortcut:** `scripts/mac/setup-mac.sh` does the steps below: brew packages (incl. temurin@25, OrbStack), Postgres/Redis services, clones `safar-platform` (`feat/scm-vendors-adapters`) and `safar-web` (`master`), checks which secrets and upload folders are still missing, and creates the DB role from `.env`. Run it again after copying the USB files. All `run_*.sh` scripts and `safarStartScript.sh` now find their own folder (`SAFAR_HOME`), so they work from `~/safar-platform` without edits; `SAFAR_JVM_OPTS` overrides the 128 MB heap.
+
 ```bash
 # Basics
 xcode-select --install

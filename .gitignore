@@ -55,3 +55,8 @@ frontend-web-backup.tar.gz
 
 # Local dev upload artifacts
 services/*/uploads/
+
+# Local-only: big media (copy by USB, not git), private key notes, DB dumps
+pic/
+docs/nuite
+*.dump

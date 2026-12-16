@@ -54,7 +54,7 @@ public class ListingController {
     private final ListingMediaRepository listingMediaRepository;
     private final S3StorageService s3StorageService;
 
-    @Value("${media.upload-dir:C:\\Users\\Win-10\\Pictures\\pic}")
+    @Value("${media.upload-dir:${user.home}/Pictures/pic}")
     private String uploadDir;
 
     @PostMapping

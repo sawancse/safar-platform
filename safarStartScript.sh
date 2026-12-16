@@ -1,34 +1,49 @@
-#!/bin/bash
+#!/usr/bin/env bash
+#
+# Start Safar backend services with their run_<service>.sh scripts.
+# Works from any checkout:
+#   - Windows (Git Bash): each service opens in its own Git Bash window, as before.
+#   - macOS / Linux: each service runs in the background, log in logs/<service>.log.
+#
+# On the Mac production stack the services run in Docker Compose instead
+# (see _bmad-output/planning-artifacts/mac-studio-migration-plan.md, section 4b);
+# this script is for running them outside Docker (dev / debugging).
+#
+# Usage:
+#   ./safarStartScript.sh                      # all services below
+#   ./safarStartScript.sh booking-service ...  # only these
+#   SAFAR_JVM_OPTS="-Xmx768m" ./safarStartScript.sh   # bigger heap (Mac)
+#
+# It no longer rewrites the run_*.sh files (that used to wipe their .env loading).
 
-# 1. Define your base directory
-BASE_DIR="/c/Users/Win-10/safar-platform/services"
+SAFAR_HOME="${SAFAR_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
+export SAFAR_HOME
+cd "$SAFAR_HOME" || exit 1
 
-# 2. List your projects
-PROJECTS=("api-gateway" "auth-service" "user-service" "listing-service" "search-service" "booking-service" "payment-service" "review-service" "media-service" "notification-service")
+if [ "$#" -gt 0 ]; then
+  PROJECTS=("$@")
+else
+  PROJECTS=(api-gateway auth-service user-service listing-service search-service booking-service
+            payment-service review-service media-service notification-service services-service)
+fi
 
-for project in "${PROJECTS[@]}"
-do
-    echo "Preparing to launch: $project"
-    
-    # Define the full path
-    FULL_PATH="$BASE_DIR/$project"
-    
-    # Check if directory exists before proceeding
-    if [ ! -d "$FULL_PATH" ]; then
-        echo "Warning: Directory $FULL_PATH not found. Skipping..."
-        continue
-    fi
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) MODE=windows ;;
+  *)                    MODE=background ;;
+esac
+mkdir -p logs
 
-    # Create the temporary shell script
-    # Note: We use single quotes for the echo to safely wrap the double quotes inside
-    echo "cd \"$FULL_PATH\" && mvn clean spring-boot:run \"-Dspring-boot.run.jvmArguments=-XX:+UseG1GC -XX:ParallelGCThreads=2 -Xms128m -Xmx128m\"" > "run_$project.sh"
-    
-    chmod +x "run_$project.sh"
-
-    # Start Git Bash and tell it to run that specific file
-    # We use 'cmd /c start' to trigger a new window correctly from bash
-    start "" "C:\Program Files\Git\git-bash.exe" -c "./run_$project.sh"
-    
-    # Optional: Small sleep to prevent windows from overlapping instantly
-    #sleep 2
+for project in "${PROJECTS[@]}"; do
+  script="run_$project.sh"
+  if [ ! -f "$script" ]; then
+    echo "Skip $project: $script not found"
+    continue
+  fi
+  echo "Starting $project"
+  if [ "$MODE" = windows ]; then
+    start "" "C:\Program Files\Git\git-bash.exe" -c "./$script"
+  else
+    nohup bash "$script" > "logs/$project.log" 2>&1 &
+    echo "  pid $!  log logs/$project.log"
+  fi
 done

@@ -11,7 +11,8 @@
 trap '' INT QUIT
 
 SERVICE="$1"
-SVC_DIR="/c/Users/Win-10/safar-platform/services/$SERVICE"
+SAFAR_HOME="${SAFAR_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
+SVC_DIR="$SAFAR_HOME/services/$SERVICE"
 
 run_service() {
   if [ -z "$SERVICE" ]; then
@@ -24,7 +25,7 @@ run_service() {
   fi
   cd "$SVC_DIR" || { echo "cd failed"; return; }
   # Load Razorpay creds from .env (Terminal tabs may predate User env vars)
-  ENV_FILE="/c/Users/Win-10/safar-platform/.env"
+  ENV_FILE="$SAFAR_HOME/.env"
   if [ -f "$ENV_FILE" ]; then
     while IFS= read -r line; do
       line="${line%$'\r'}"
