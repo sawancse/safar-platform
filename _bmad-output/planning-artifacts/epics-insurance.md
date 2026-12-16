@@ -12,7 +12,15 @@ Phase 0 = code we can do now, with no partner. Phase 1+ needs a signed partner (
 
 ## E0: Business and compliance (not code) · Phase 0
 - E0.1 Founder decides D1 (licensing route) and D7 (micro-insurance fee).
-- E0.2 Contact Cover Genius (XCover), Go Digit and ICICI Lombard. Ask for India licensed entity, product list, API docs, commercials, premium-collection model and sandbox keys.
+- E0.2 **Zopper (primary, IRDAI-licensed):** ask for:
+  - the API docs and sandbox keys;
+  - the product list: stay/trip cancellation, domestic and international travel, ICICI Lombard event/wedding cover, Bharat Griha Raksha, tenant contents;
+  - how premiums are collected (Zopper's payment link or ours, remitted to them);
+  - the partner payout for a non-licensed platform;
+  - claim APIs;
+  - the compliance copy to show on offers.
+
+  Cover Genius / Go Digit only as fallback.
 - E0.3 Start the IRDAI corporate agent (general) application: Principal Officer, specified persons training, board-approved policy.
 - E0.4 Host damage group policy tender (Digit / ICICI Lombard / Tata AIG): limit ₹50k, per-booking cost.
 - E0.5 Insurance lawyer review of the checkout copy and group-policy structure.
@@ -50,9 +58,9 @@ Phase 0 = code we can do now, with no partner. Phase 1+ needs a signed partner (
 - E5.4 Provider claim API + webhook status sync (per adapter, Phase 1).
 
 ## E6: Provider adapters · Phase 1
-- E6.1 `XCoverAdapter`: quote / bind / cancel / claim / webhook; sandbox certification 20 issues + 1 cancel/refund.
-- E6.2 `DigitAdapter`: travel + home; same certification.
-- E6.3 `ICICILombardInsuranceAdapter`: event cover (assisted first: lead → insurer quote → payment link).
+- E6.1 **Zopper via `AggregatorInsuranceAdapter`**: map their quote / issue / cancel / claim endpoints and field names; set `AGGREGATOR_BASE_URL` / `AGGREGATOR_API_KEY` / `AGGREGATOR_PARTNER_ID`; sandbox certification 20 issues + 1 cancel/refund per product.
+- E6.2 Fallbacks only if needed: `XCoverAdapter`, `DigitAdapter`.
+- E6.3 ICICI Lombard event cover comes through Zopper (no direct adapter without our own licence). Until it is on the API: assisted (lead → Zopper → payment link).
 - E6.4 Admin provider health page (last success, error rate, latency).
 
 ## E7: Standalone travel insurance · Phase 1
