@@ -71,8 +71,6 @@ public class BookingService {
 
     public ListingServiceClient getListingClient() { return listingClient; }
 
-    private static final long INSURANCE_PER_NIGHT_PAISE = 15000L; // ₹150
-    private static final long INSURANCE_CAP_PAISE = 150000L;       // ₹1,500
     private static final double GST_RATE = 0.18;
 
     @Transactional
@@ -363,14 +361,11 @@ public class BookingService {
             }
             securityDepositStatus = securityDepositPaise != null && securityDepositPaise > 0 ? "PENDING" : null;
         }
-        // Micro-insurance: only when the host has enabled it on the listing, and never
-        // for residential monthly rentals (PG/co-living). Use the listing's configured
-        // amount so it matches the booking page estimate (which gates on insuranceEnabled).
+        // Host "micro-insurance" is switched off (2026-12-16): it was a fee labelled insurance
+        // with no insurer behind it. New bookings never carry it, whatever the listing says;
+        // real cover comes only from insurance-service (trip protection below). The column
+        // stays so old bookings still show what they were charged.
         long insurancePaise = 0L;
-        if (!"MONTH".equals(pricingUnit) && listingClient.isInsuranceEnabled(req.listingId())) {
-            Long configured = listingClient.getInsuranceAmountPaise(req.listingId());
-            insurancePaise = configured != null && configured > 0 ? configured : 0L;
-        }
 
         // Embedded trip-protection: fetch the authoritative premium from insurance-service
         // (so the client can't set the amount) and fold it into the booking total.

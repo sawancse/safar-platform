@@ -106,11 +106,11 @@ class GroupBookingServiceTest {
         assertThat(result.bookingIds()).hasSize(2);
 
         // Verify discount was applied: each listing has base 500000*5=2500000, 10% off = 2250000
-        // insurance = min(15000*5, 150000) = 75000
+        // no host micro-insurance (retired 2026-12-16)
         // gst = round(2250000 * 0.18) = 405000
-        // per booking total = 2250000 + 75000 + 405000 = 2730000
-        // total for 2 bookings = 5460000
-        assertThat(result.totalAmountPaise()).isEqualTo(5460000L);
+        // per booking total = 2250000 + 405000 = 2655000
+        // total for 2 bookings = 5310000
+        assertThat(result.totalAmountPaise()).isEqualTo(5310000L);
         verify(bookingRepo, times(2)).save(any(Booking.class));
     }
 }

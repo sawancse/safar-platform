@@ -124,10 +124,10 @@ class BookingServiceTest {
     }
 
     @Test
-    void createBooking_calculatesInsuranceCapped() {
-        // 15 nights would be 15 * ₹150 = ₹2,250 but capped at ₹1,500
+    void createBooking_neverChargesHostMicroInsurance_evenIfListingStillHasItOn() {
+        // Switched off 2026-12-16: a fee labelled insurance with no insurer behind it.
         LocalDateTime checkIn  = LocalDateTime.of(2025, 12, 1, 14, 0);
-        LocalDateTime checkOut = LocalDateTime.of(2025, 12, 16, 11, 0); // 15 nights
+        LocalDateTime checkOut = LocalDateTime.of(2025, 12, 16, 11, 0);
 
         when(listingClient.checkAvailability(eq(listingId), any(), any())).thenReturn(availableResponse());
         when(listingClient.getBasePricePaise(listingId)).thenReturn(500000L);
@@ -135,35 +135,13 @@ class BookingServiceTest {
         when(listingClient.getListingType(listingId)).thenReturn("HOME");
         when(listingClient.getPricingUnit(listingId)).thenReturn("NIGHT");
         when(listingClient.getHostTier(hostId)).thenReturn("STARTER");
-        when(listingClient.isInsuranceEnabled(listingId)).thenReturn(true);
-        when(listingClient.getInsuranceAmountPaise(listingId)).thenReturn(150000L);
+        org.mockito.Mockito.lenient().when(listingClient.isInsuranceEnabled(listingId)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(listingClient.getInsuranceAmountPaise(listingId)).thenReturn(150000L);
         when(bookingRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         BookingResponse resp = bookingService.createBooking(guestId, request(checkIn, checkOut));
 
-        // Insurance is now a flat listing-configured fee (per-night calc moved to GroupBookingService)
-        assertThat(resp.insuranceAmountPaise()).isEqualTo(150000L);
-    }
-
-    @Test
-    void createBooking_calculatesInsuranceOneNight() {
-        LocalDateTime checkIn  = LocalDateTime.of(2025, 12, 20, 14, 0);
-        LocalDateTime checkOut = LocalDateTime.of(2025, 12, 21, 14, 0);
-
-        when(listingClient.checkAvailability(eq(listingId), any(), any())).thenReturn(availableResponse());
-        when(listingClient.getBasePricePaise(listingId)).thenReturn(500000L);
-        when(listingClient.getHostId(listingId)).thenReturn(hostId);
-        when(listingClient.getListingType(listingId)).thenReturn("HOME");
-        when(listingClient.getPricingUnit(listingId)).thenReturn("NIGHT");
-        when(listingClient.getHostTier(hostId)).thenReturn("STARTER");
-        when(listingClient.isInsuranceEnabled(listingId)).thenReturn(true);
-        when(listingClient.getInsuranceAmountPaise(listingId)).thenReturn(15000L);
-        when(bookingRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
-
-        BookingResponse resp = bookingService.createBooking(guestId, request(checkIn, checkOut));
-
-        // Insurance is now a flat listing-configured fee (per-night calc moved to GroupBookingService)
-        assertThat(resp.insuranceAmountPaise()).isEqualTo(15000L);
+        assertThat(resp.insuranceAmountPaise()).isZero();
     }
 
     @Test

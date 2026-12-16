@@ -40,8 +40,6 @@ public class GroupBookingService {
     private final KafkaTemplate<String, String> kafka;
     private final ListingServiceClient listingClient;
 
-    private static final long INSURANCE_PER_NIGHT_PAISE = 15000L; // Rs 150
-    private static final long INSURANCE_CAP_PAISE = 150000L;       // Rs 1,500
     private static final double GST_RATE = 0.18;
 
     @Transactional
@@ -82,9 +80,10 @@ public class GroupBookingService {
                 basePaise = basePaise - (basePaise * discountPct / 100);
             }
 
-            long insurancePaise = Math.min(INSURANCE_PER_NIGHT_PAISE * nights, INSURANCE_CAP_PAISE);
+            // No host "micro-insurance" (switched off 2026-12-16: a fee labelled insurance with no insurer).
+            long insurancePaise = 0L;
             long gstPaise = Math.round(basePaise * GST_RATE);
-            long bookingTotal = basePaise + insurancePaise + gstPaise;
+            long bookingTotal = basePaise + gstPaise;
 
             Booking booking = Booking.builder()
                     .bookingRef(generateRef())

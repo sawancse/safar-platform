@@ -157,10 +157,10 @@ public class ListingService {
                 .depositTerms(req.depositTerms())
                 .gracePeriodDays(req.gracePeriodDays() != null ? req.gracePeriodDays() : 5)
                 .latePenaltyBps(req.latePenaltyBps() != null ? req.latePenaltyBps() : 200)
-                // Insurance
-                .insuranceEnabled(req.insuranceEnabled() != null ? req.insuranceEnabled() : false)
-                .insuranceAmountPaise(req.insuranceAmountPaise())
-                .insuranceType(req.insuranceType())
+                // Host "micro-insurance" switched off 2026-12-16 (no insurer behind it): never stored as on.
+                .insuranceEnabled(false)
+                .insuranceAmountPaise(null)
+                .insuranceType(null)
                 // Hotel fields
                 .hotelChain(req.hotelChain())
                 .frontDesk24h(req.frontDesk24h() != null ? req.frontDesk24h() : false)
@@ -281,9 +281,8 @@ public class ListingService {
         if (req.gracePeriodDays() != null) listing.setGracePeriodDays(req.gracePeriodDays());
         if (req.latePenaltyBps() != null) listing.setLatePenaltyBps(req.latePenaltyBps());
         // Insurance
-        if (req.insuranceEnabled() != null) listing.setInsuranceEnabled(req.insuranceEnabled());
-        if (req.insuranceAmountPaise() != null) listing.setInsuranceAmountPaise(req.insuranceAmountPaise());
-        if (req.insuranceType() != null) listing.setInsuranceType(req.insuranceType());
+        // Host "micro-insurance" switched off 2026-12-16: any edit turns it off, never on.
+        if (req.insuranceEnabled() != null) listing.setInsuranceEnabled(false);
         // Hotel fields
         if (req.hotelChain() != null) listing.setHotelChain(req.hotelChain());
         if (req.frontDesk24h() != null) listing.setFrontDesk24h(req.frontDesk24h());

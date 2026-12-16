@@ -3,7 +3,7 @@ workflow: bmad-prd
 agent: John (Product Manager)
 inputs: [product-brief-insurance.md, research/insurance-api-options-2026-12-16.md]
 date: 2026-12-16
-status: draft, decisions D1 and D7 need the founder's call
+status: approved-for-build (D1 partner route, D7 micro-insurance off, both decided 2026-12-16)
 next: ux-insurance.md, architecture-insurance.md
 ---
 
@@ -17,13 +17,13 @@ Let customers buy **real insurance from a real insurer**, through a licensed int
 
 | # | Decision | Status | Why |
 |---|---|---|---|
-| **D1** | **Licensing route.** Phase 1 = **route B** (a licensed partner is intermediary of record), plus **route C** (a group policy for host damage). **Apply for our own IRDAI corporate agent (general) licence now** (route A). | **Needs your call** | Route B is the only way to sell within weeks. Route A unlocks commission and direct insurer APIs later. See research §2. |
+| **D1** | **Licensing route.** Phase 1 = **route B** (a licensed partner is intermediary of record), plus **route C** (a group policy for host damage). **Apply for our own IRDAI corporate agent (general) licence now** (route A). | **Decided 12-16: partner route** | Route B is the only way to sell within weeks. Route A unlocks commission and direct insurer APIs later. See research §2. |
 | D2 | Traveller protection partner: **Cover Genius XCover** primary, **Go Digit** second. Both sit behind the existing adapter interface. | Proposed | XCover is what MMT and EaseMyTrip use. Digit powers Cleartrip. |
 | D3 | Event/wedding cover: **ICICI Lombard** event insurance | Proposed | The insurer with a named wedding product. Fits VENUE bookings. |
 | D4 | Host damage protection is **free to hosts and guests**, funded by us through a group policy. Cap ₹50,000 per booking in phase 1. Tender between Digit, ICICI Lombard and Tata AIG. | Proposed | The AirCover model. A free benefit needs no distribution licence, and it helps host signups. |
 | D5 | **Opt-in only.** No pre-ticked boxes. At stay checkout the guest must pick "Yes, protect" or "No, I'll risk it" before paying, as MMT does. | Proposed | Consumer-protection and IRDAI fair-selling rules. MMT-like conversion without a dark pattern. |
 | D6 | **Premiums come from the insurer**, quoted live and tied to a booking (amount, nights, guests, dates, city). No fixed numbers in our code. | Proposed | Today booking-service asks for a flat STAY_PROTECTION quote with no booking details. |
-| **D7** | **Host "micro-insurance" fee:** switch it off for new bookings now. Existing hosts move to free damage protection (D4). Optionally the fee becomes a **"damage waiver fee"** that is clearly not insurance. | **Needs your call** | It is a charge labelled insurance with no insurer behind it. |
+| **D7** | **Host "micro-insurance" fee:** switch it off for new bookings now. Existing hosts move to free damage protection (D4). Optionally the fee becomes a **"damage waiver fee"** that is clearly not insurance. | **Decided 12-16: turned off (no relabel). Done in E1.1.** | It is a charge labelled insurance with no insurer behind it. |
 | D8 | **Sandbox can never issue in production.** Prod startup fails if `SANDBOX` is enabled with `spring.profiles.active=prod`. | Proposed | The mock would otherwise "sell" fake policies for real money. |
 | D9 | If the policy can't be issued after payment, **refund the premium automatically** and tell the customer. The booking itself stays confirmed. | Proposed | Today the failure is only logged: the customer pays and gets no policy. |
 | D10 | **Booking cancelled → policy cancelled** via the provider, with a premium refund per the provider's free-look / cancel grid. | Proposed | Not wired today. |
