@@ -52,8 +52,8 @@ class StorefrontPricingTest {
 
         // (500×1 + 250×2) × 3 days = ₹3,000
         assertThat(q.totalPaise()).isEqualTo(300_000);
-        assertThat(q.advancePaise()).isEqualTo(150_000);
-        assertThat(q.balancePaise()).isEqualTo(150_000);
+        assertThat(q.advancePaise()).isEqualTo(30_000);         // 10% advance
+        assertThat(q.balancePaise()).isEqualTo(270_000);
         assertThat(q.platformFeePaise()).isEqualTo(54_000);     // 18%
         assertThat(q.vendorPayoutPaise()).isEqualTo(246_000);
         assertThat(q.lines()).hasSize(2);

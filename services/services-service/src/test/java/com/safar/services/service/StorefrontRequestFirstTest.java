@@ -16,8 +16,8 @@ class StorefrontRequestFirstTest {
     @Test
     void splitRecomputesAdvanceFeeAndPayout() {
         StorefrontPricing.Split s = StorefrontPricing.split(2_500_000L, new BigDecimal("15"));
-        assertEquals(1_250_000L, s.advancePaise());
-        assertEquals(1_250_000L, s.balancePaise());
+        assertEquals(250_000L, s.advancePaise());     // 10% advance
+        assertEquals(2_250_000L, s.balancePaise());
         assertEquals(375_000L, s.platformFeePaise());
         assertEquals(2_125_000L, s.vendorPayoutPaise());
     }
@@ -37,7 +37,7 @@ class StorefrontRequestFirstTest {
         assertEquals(2_500_000L, node.path("quote").path("quotedPaise").asLong());
         assertEquals("Includes travel", node.path("quote").path("note").asText());
         assertEquals(2_500_000L, node.path("breakdown").path("total").asLong());
-        assertEquals(1_250_000L, node.path("breakdown").path("advance").asLong());
+        assertEquals(250_000L, node.path("breakdown").path("advance").asLong());   // 10%
         assertEquals("EVENT_DECOR", node.path("type").asText());
     }
 

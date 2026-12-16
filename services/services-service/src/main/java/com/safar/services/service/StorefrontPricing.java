@@ -21,13 +21,13 @@ import java.util.UUID;
  *            priced from the vendor's item options — see ItemChoices
  *   units  = rental days (inclusive of both dates, min 1) for APPLIANCE_RENTAL, else 1
  *   total  = Σ lines
- *   advance = 50% of total (rounded), balance = rest
+ *   advance = ADVANCE_PCT (10%) of total (rounded), balance = rest
  *   platformFee = total × commissionPct / 100 (half-up), vendorPayout = total − fee
  */
 public final class StorefrontPricing {
 
     public static final int MAX_QTY_PER_ITEM = 50;
-    public static final int ADVANCE_PCT = 50;
+    public static final int ADVANCE_PCT = 10;
 
     public record Line(UUID itemId, String title, int qty, long unitPaise, int units, long addonPaise,
                        Map<String, Object> choices, long linePaise, String priceUnit) {}

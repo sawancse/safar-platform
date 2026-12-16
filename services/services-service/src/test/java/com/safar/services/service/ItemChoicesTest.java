@@ -126,7 +126,7 @@ class ItemChoicesTest {
         assertThat(q.totalPaise()).isEqualTo(4_600_000);
         assertThat(q.lines().get(0).addonPaise()).isEqualTo(300_000);
         assertThat(q.lines().get(0).choices()).containsEntry("sound", "WITH");
-        assertThat(q.advancePaise()).isEqualTo(2_300_000);
+        assertThat(q.advancePaise()).isEqualTo(460_000);   // 10% advance
     }
 
     @Test
