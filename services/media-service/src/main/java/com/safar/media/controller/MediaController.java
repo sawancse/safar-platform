@@ -9,6 +9,8 @@ import com.safar.media.service.StorageRouter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -123,9 +125,10 @@ public class MediaController {
         return ResponseEntity.ok().build();
     }
 
-    /** Serves files from local-disk storage. */
+    /** Serves files from local-disk storage. Returned as a Resource so Spring streams it and
+     *  answers Range requests (206) — needed for video seeking, and Safari won't play video without it. */
     @GetMapping("/files/**")
-    public ResponseEntity<byte[]> localFile(HttpServletRequest request) {
+    public ResponseEntity<Resource> localFile(HttpServletRequest request) {
         LocalStorageGateway local = storage.local();
         String key = keyFrom(request, LocalStorageGateway.FILES_PATH);
         if (!local.exists(key)) {
@@ -135,7 +138,7 @@ public class MediaController {
                 .contentType(MediaType.parseMediaType(local.contentType(key)))
                 .cacheControl(CacheControl.maxAge(Duration.ofDays(30)).cachePublic())
                 .header("X-Content-Type-Options", "nosniff")
-                .body(local.download(key));
+                .body(new FileSystemResource(local.path(key)));
     }
 
     // ── helpers ─────────────────────────────────────────────

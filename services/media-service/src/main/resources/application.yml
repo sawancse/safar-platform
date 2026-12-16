@@ -4,6 +4,12 @@ server:
 spring:
   application:
     name: media-service
+  # Spring's default is 1 MB per file, which rejected most phone photos.
+  # 60 MB covers vendor item videos (web caps them at 50 MB) under Cloudflare's 100 MB request limit.
+  servlet:
+    multipart:
+      max-file-size: 60MB
+      max-request-size: 62MB
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
     producer:

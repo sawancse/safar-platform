@@ -24,9 +24,14 @@ public class MediaService {
     public String uploadGeneric(String folder, MultipartFile file, UUID userId) throws IOException {
         String contentType = file.getContentType() != null ? file.getContentType() : "image/jpeg";
         String ext = contentType.contains("/") ? contentType.split("/")[1] : "jpg";
+        if ("quicktime".equals(ext)) ext = "mov";
         String key = folder + "/" + userId + "/" + System.currentTimeMillis() + "." + ext;
         StorageGateway gw = storage.current();
-        gw.upload(key, file.getBytes(), contentType);
+        if (gw instanceof LocalStorageGateway local) {
+            local.upload(key, file.getInputStream(), contentType);
+        } else {
+            gw.upload(key, file.getBytes(), contentType);
+        }
         log.info("Uploaded {} via {} storage", key, gw.name());
         return gw.publicUrl(key);
     }

@@ -98,9 +98,28 @@ public class LocalStorageGateway implements StorageGateway {
         }
     }
 
+    /** Streams to disk without holding the whole file in memory (videos; the service runs on a small heap). */
+    public void upload(String key, java.io.InputStream in, String contentType) {
+        Path target = resolve(key);
+        try (in) {
+            Files.createDirectories(target.getParent());
+            Files.copy(in, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            if (contentType != null && !contentType.isBlank()) {
+                Files.writeString(target.resolveSibling(target.getFileName() + CONTENT_TYPE_SUFFIX), contentType);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     @Override
     public String publicUrl(String key) {
         return publicBaseUrl + FILES_PATH + encodePath(key);
+    }
+
+    /** On-disk path of a stored file (validated), so it can be streamed with HTTP Range support. */
+    public Path path(String key) {
+        return resolve(key);
     }
 
     public boolean exists(String key) {
