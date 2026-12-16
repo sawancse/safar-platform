@@ -18,6 +18,8 @@ import org.springframework.web.client.RestTemplate;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -71,6 +73,17 @@ public class PayoutService {
         Map<UUID, List<SettlementLine>> out = new LinkedHashMap<>();
         for (SettlementLine l : lineRepo.findUnpaidHostLines()) {
             if (isEligible(l, now)) out.computeIfAbsent(l.getRecipientId(), k -> new ArrayList<>()).add(l);
+        }
+        return out;
+    }
+
+    /** Unpaid settled HOST lines NOT yet payable (still before checkout + dispute window), grouped by host. */
+    @Transactional
+    public Map<UUID, List<SettlementLine>> upcomingLinesByHost() {
+        OffsetDateTime now = OffsetDateTime.now();
+        Map<UUID, List<SettlementLine>> out = new LinkedHashMap<>();
+        for (SettlementLine l : lineRepo.findUnpaidHostLines()) {
+            if (!isEligible(l, now)) out.computeIfAbsent(l.getRecipientId(), k -> new ArrayList<>()).add(l);
         }
         return out;
     }
@@ -144,6 +157,48 @@ public class PayoutService {
         // Fresh idempotency key: the previous attempt ended in a terminal failure.
         payout.setIdempotencyKey(null);
         return send(payout);
+    }
+
+    /** Booking ids per payout. A batch payout keeps its bookings only in payout_items; a single one also has bookingId. */
+    public Map<UUID, List<UUID>> bookingIdsByPayout(Collection<Payout> payouts) {
+        Map<UUID, List<UUID>> out = new HashMap<>();
+        if (payouts.isEmpty()) return out;
+        for (PayoutItem it : itemRepo.findByPayoutIdIn(payouts.stream().map(Payout::getId).toList())) {
+            List<UUID> ids = out.computeIfAbsent(it.getPayoutId(), k -> new ArrayList<>());
+            if (it.getBookingId() != null && !ids.contains(it.getBookingId())) ids.add(it.getBookingId());
+        }
+        for (Payout p : payouts) {
+            List<UUID> ids = out.computeIfAbsent(p.getId(), k -> new ArrayList<>());
+            if (ids.isEmpty() && p.getBookingId() != null) ids.add(p.getBookingId());
+        }
+        return out;
+    }
+
+    /**
+     * Where a host's money would go, for the admin payouts page: account holder, masked account, IFSC.
+     * Never returns the full account number. If KYC or the bank isn't verified, says why (the payout would fail).
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> bankSummary(UUID hostId) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        try {
+            Map<String, Object> d = restTemplate.getForObject(
+                    userServiceUrl + "/api/v1/internal/hosts/{id}/payout-details", Map.class, hostId);
+            boolean ok = d != null && Boolean.TRUE.equals(d.get("kycVerified"));
+            out.put("ready", ok);
+            if (!ok) {
+                out.put("reason", d == null ? "No response from user-service" : String.valueOf(d.get("reason")));
+                return out;
+            }
+            String acct = d.get("accountNumber") == null ? "" : String.valueOf(d.get("accountNumber"));
+            out.put("accountName", d.get("name"));
+            out.put("accountMasked", acct.length() > 4 ? "XXXX" + acct.substring(acct.length() - 4) : acct);
+            out.put("ifsc", d.get("ifsc"));
+        } catch (Exception e) {
+            out.put("ready", false);
+            out.put("reason", "Could not load bank details: " + e.getMessage());
+        }
+        return out;
     }
 
     // ── Internals ────────────────────────────────────────────────────────────

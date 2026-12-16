@@ -9,5 +9,6 @@ import java.util.UUID;
 
 public interface PayoutItemRepository extends JpaRepository<PayoutItem, UUID> {
     List<PayoutItem> findByPayoutId(UUID payoutId);
+    List<PayoutItem> findByPayoutIdIn(Collection<UUID> payoutIds);
     List<PayoutItem> findBySettlementLineIdIn(Collection<UUID> lineIds);
 }

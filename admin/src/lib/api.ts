@@ -341,6 +341,11 @@ export const adminApi = {
       .then(r => r.data);
   },
 
+  /** Where a host's payout goes: { ready, accountName, accountMasked, ifsc } or { ready:false, reason }. */
+  getPayoutHostBank(hostId: string, token: string) {
+    return axios.get(`${BASE}/admin/payouts/host/${hostId}/bank`, { headers: authHeaders(token) }).then(r => r.data);
+  },
+
   retryPayout(payoutId: string, token: string) {
     return axios.post(`${BASE}/admin/payouts/${payoutId}/retry`, {}, { headers: authHeaders(token) }).then(r => r.data);
   },

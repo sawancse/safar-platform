@@ -35,11 +35,30 @@ public class AdminPaymentController {
     private final SettlementService settlementService;
     private final PaymentRepository paymentRepository;
     private final com.safar.payment.service.PayoutService payoutService;
+    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
 
+    /** All payouts, newest first, each with bookingIds (a batch payout covers several bookings). */
     @GetMapping("/payouts")
-    public ResponseEntity<List<Payout>> getAllPayouts(Authentication auth) {
+    public ResponseEntity<List<Map<String, Object>>> getAllPayouts(Authentication auth) {
         requireAdmin(auth);
-        return ResponseEntity.ok(payoutRepository.findAll());
+        List<Payout> all = new ArrayList<>(payoutRepository.findAll());
+        all.sort(Comparator.comparing(Payout::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())));
+        Map<UUID, List<UUID>> bookings = payoutService.bookingIdsByPayout(all);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Payout p : all) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> row = objectMapper.convertValue(p, Map.class);
+            row.put("bookingIds", bookings.getOrDefault(p.getId(), List.of()));
+            out.add(row);
+        }
+        return ResponseEntity.ok(out);
+    }
+
+    /** Where this host's payout would go (masked account), or why it can't be paid yet. */
+    @GetMapping("/payouts/host/{hostId}/bank")
+    public ResponseEntity<Map<String, Object>> hostBank(@PathVariable UUID hostId, Authentication auth) {
+        requireAdmin(auth);
+        return ResponseEntity.ok(payoutService.bankSummary(hostId));
     }
 
     /** Admin visibility: payouts for one booking. */
@@ -72,6 +91,25 @@ public class AdminPaymentController {
             row.put("lines", lines.size());
             row.put("totalPaise", lines.stream().mapToLong(l -> l.getAmountPaise()).sum());
             row.put("lineIds", lines.stream().map(l -> l.getId()).toList());
+            row.put("bookingIds", lines.stream().map(l -> l.getPlan().getBookingId()).distinct().toList());
+            out.add(row);
+        });
+        return ResponseEntity.ok(out);
+    }
+
+    /** Settled host lines still inside checkout + dispute window; payable early only via force=true. */
+    @GetMapping("/payouts/upcoming")
+    public ResponseEntity<?> upcomingPayouts(Authentication auth) {
+        requireAdmin(auth);
+        var out = new ArrayList<Map<String, Object>>();
+        payoutService.upcomingLinesByHost().forEach((hostId, lines) -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("hostId", hostId);
+            row.put("lines", lines.size());
+            row.put("totalPaise", lines.stream().mapToLong(l -> l.getAmountPaise()).sum());
+            row.put("eligibleAt", lines.stream().map(l -> l.getPayoutEligibleAt())
+                    .filter(Objects::nonNull).min(Comparator.naturalOrder()).orElse(null));
+            row.put("bookingIds", lines.stream().map(l -> l.getPlan().getBookingId()).distinct().toList());
             out.add(row);
         });
         return ResponseEntity.ok(out);
