@@ -103,6 +103,8 @@ public class SecurityConfig {
                         // Services-leg listings: public storefront browse
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/listings", "/api/v1/services/listings/by-slug/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/listings/*").permitAll()
+                        // "Scan to book" QR: recording a scan is public (web /q redirect); stats need login
+                        .requestMatchers(HttpMethod.POST, "/api/v1/services/qr/scan").permitAll()
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(e -> e

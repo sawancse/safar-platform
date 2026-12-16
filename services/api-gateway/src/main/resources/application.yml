@@ -433,6 +433,12 @@ spring:
           predicates:
             - Path=/api/v1/services/pandit,/api/v1/services/pandit/**
 
+        # "Scan to book" QR stands: scan counter (public POST) + owner stats
+        - id: service-qr
+          uri: ${CHEF_SERVICE_URL:http://localhost:8093}
+          predicates:
+            - Path=/api/v1/services/qr/**
+
         # ── Flights (flight-service) ──────────────────────────────────────
         - id: flights
           uri: ${FLIGHT_SERVICE_URL:http://localhost:8094}

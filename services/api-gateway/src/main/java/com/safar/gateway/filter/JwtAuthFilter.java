@@ -200,6 +200,8 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
         // Pandit vertical — matcher + muhurat are public (read-only, no PII)
         if (HttpMethod.POST.equals(method) && path.equals("/api/v1/services/pandit/match")) return true;
         if (HttpMethod.GET.equals(method) && path.equals("/api/v1/services/pandit/muhurat")) return true;
+        // "Scan to book" QR stands — the web /q/{kind}/{key} redirect records a scan (no login)
+        if (HttpMethod.POST.equals(method) && path.equals("/api/v1/services/qr/scan")) return true;
         // Services-leg storefront — public GET reads only (mirrors services-service SecurityConfig).
         // Vendor-owned reads (/me, /kyc-documents) and all writes still require auth and are NOT matched here.
         if (HttpMethod.GET.equals(method) && path.startsWith("/api/v1/services/")) {
