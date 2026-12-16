@@ -26,7 +26,7 @@ public class OtpService {
     @Value("${spring.mail.username:sawank.sit@gmail.com}")
     private String fromEmail;
 
-    @Value("${otp.dev-mode:true}")
+    @Value("${otp.dev-mode:false}")
     private boolean devMode;
 
     @Value("${otp.provider:log}")

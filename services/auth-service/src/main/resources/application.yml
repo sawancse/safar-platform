@@ -38,7 +38,7 @@ spring:
     host: ${SPRING_MAIL_HOST:mail.privateemail.com}
     port: ${SPRING_MAIL_PORT:587}
     username: ${SPRING_MAIL_USERNAME:${MAIL_USERNAME:noreply@bhramankaro.com}}
-    password: ${SPRING_MAIL_PASSWORD:${MAIL_PASSWORD:tkmzezdqrcwxngdu}}
+    password: ${SPRING_MAIL_PASSWORD:${MAIL_PASSWORD:}}
     properties:
       mail:
         smtp:
@@ -69,13 +69,14 @@ jwt:
 otp:
   expiry-minutes: 10
   max-attempts: 3
-  dev-mode: ${OTP_DEV_MODE:true}
+  # Default false: dev-mode accepts 123456 for ANY account. Enable only on a dev box via OTP_DEV_MODE=true.
+  dev-mode: ${OTP_DEV_MODE:false}
   provider: ${OTP_PROVIDER:log}  # log | msg91
 
 msg91:
-  auth-key: ${MSG91_AUTH_KEY:505976AYZNwTpOdX8Q69d1afd5P1}
-  template-id: ${MSG91_TEMPLATE_ID:}  # leave empty for default template
-  sender-id: ${MSG91_SENDER_ID:SAFAR}
+  auth-key: ${MSG91_AUTH_KEY:}
+  template-id: ${MSG91_TEMPLATE_ID:}  # MSG91 OTP template id (DLT-linked)
+  sender-id: ${MSG91_SENDER_ID:BHRMNK}
   otp-length: 6
   otp-expiry: 10  # minutes
   base-url: https://control.msg91.com/api/v5
@@ -98,6 +99,9 @@ server:
     connection-timeout: 10000
 
 management:
+  health:
+    mail:
+      enabled: ${MAIL_HEALTH_ENABLED:false}
   endpoint:
     health:
       show-details: always

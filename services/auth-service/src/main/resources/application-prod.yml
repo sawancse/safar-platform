@@ -38,7 +38,8 @@ jwt:
   secret: ${JWT_SECRET}
 
 otp:
-  dev-mode: true
+  dev-mode: ${OTP_DEV_MODE:false}
+  provider: ${OTP_PROVIDER:msg91}
 
 services:
   user:
