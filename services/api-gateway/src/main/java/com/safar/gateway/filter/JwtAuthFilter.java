@@ -155,6 +155,8 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
         if (HttpMethod.GET.equals(method) && path.equals("/api/v1/insurance/policy-wording")) return true;
         // Insurance Razorpay webhook — HMAC-verified inside insurance-service, no user JWT
         if (HttpMethod.POST.equals(method) && path.equals("/api/v1/insurance/marketplace/webhook/razorpay")) return true;
+        // Customer assistant chat — visitors can ask before signing in; ai-service limits usage per visitor
+        if (HttpMethod.POST.equals(method) && path.equals("/api/v1/ai/assistant/chat")) return true;
         // WhatsApp inbound webhook — signed by MSG91, no user JWT
         if (path.startsWith("/api/v1/whatsapp/webhook")) return true;
         // Donations — create and verify are public (anonymous donations allowed), stats are public GET

@@ -318,6 +318,19 @@ spring:
             - Path=/api/v1/discover/**
 
         # ── AI service (Python FastAPI — scout & listing generator) ──────────
+        # Customer assistant: an AI reply can take longer than the normal response timeout
+        - id: ai-assistant
+          uri: ${AI_SERVICE_URL:http://localhost:8090}
+          predicates:
+            - Path=/api/v1/ai/assistant/**
+          filters:
+            - name: RequestSize
+              args:
+                maxSize: 16KB
+          metadata:
+            response-timeout: 60000
+            connect-timeout: 5000
+
         - id: ai-service
           uri: ${AI_SERVICE_URL:http://localhost:8090}
           predicates:

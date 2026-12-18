@@ -1,0 +1,33 @@
+"""Settings, all from the environment. The assistant stays off until ASSISTANT_ENABLED=true."""
+
+import os
+from dataclasses import dataclass
+
+
+def _int(name: str, default: int) -> int:
+    return int(os.getenv(name) or default)
+
+
+@dataclass(frozen=True)
+class Settings:
+    enabled: bool = False
+    model: str = "claude-opus-5-5"
+    effort: str = "low"
+    api_base: str = "http://localhost:8080"   # public gateway: the assistant sees only what any visitor can see
+    redis_url: str = ""                       # needed when more than one worker runs
+    turns_per_chat: int = 25
+    messages_per_visitor: int = 15            # per 10 minutes
+    messages_per_day: int = 500               # whole site; caps the AI bill
+
+    @staticmethod
+    def load() -> "Settings":
+        return Settings(
+            enabled=os.getenv("ASSISTANT_ENABLED", "false").lower() == "true",
+            model=os.getenv("ASSISTANT_MODEL") or Settings.model,
+            effort=os.getenv("ASSISTANT_EFFORT") or Settings.effort,
+            api_base=(os.getenv("ASSISTANT_API_BASE") or Settings.api_base).rstrip("/"),
+            redis_url=os.getenv("REDIS_URL", ""),
+            turns_per_chat=_int("ASSISTANT_TURNS_PER_CHAT", Settings.turns_per_chat),
+            messages_per_visitor=_int("ASSISTANT_MESSAGES_PER_VISITOR", Settings.messages_per_visitor),
+            messages_per_day=_int("ASSISTANT_MESSAGES_PER_DAY", Settings.messages_per_day),
+        )

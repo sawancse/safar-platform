@@ -59,6 +59,25 @@ class JwtAuthFilterTest {
     }
 
     @Test
+    void assistantChat_isPublic_butOtherAiToolsAreNot() {
+        MockServerWebExchange chat = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/v1/ai/assistant/chat").build());
+        MockServerWebExchange scout = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/v1/ai/scout/generate-leads").build());
+        AtomicReference<String> reached = new AtomicReference<>("");
+        GatewayFilterChain chain = ex -> {
+            reached.updateAndGet(r -> r + ex.getRequest().getPath().value());
+            return Mono.empty();
+        };
+
+        filter.filter(chat, chain).block();
+        filter.filter(scout, chain).block();
+
+        assertThat(reached.get()).isEqualTo("/api/v1/ai/assistant/chat");
+        assertThat(scout.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
     void publicGetListing_noToken_passesThrough() {
         MockServerWebExchange exchange = MockServerWebExchange.from(
                 MockServerHttpRequest.get("/api/v1/listings?city=Mumbai").build());
