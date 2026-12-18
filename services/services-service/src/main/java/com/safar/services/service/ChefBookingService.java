@@ -29,6 +29,7 @@ import java.util.UUID;
 public class ChefBookingService {
 
     private final ChefBookingRepository bookingRepo;
+    private final ReviewMediaPolicy reviewMediaPolicy;
     private final ChefProfileRepository chefProfileRepo;
     private final ChefMenuRepository menuRepo;
     private final KafkaTemplate<String, String> kafka;
@@ -399,7 +400,8 @@ public class ChefBookingService {
     }
 
     @Transactional
-    public ChefBooking rateBooking(UUID customerId, UUID bookingId, int rating, String comment) {
+    public ChefBooking rateBooking(UUID customerId, UUID bookingId, int rating, String comment,
+                                   com.safar.services.dto.ReviewMediaRequest media) {
         ChefBooking booking = bookingRepo.findById(bookingId)
                 .orElseThrow(() -> new IllegalArgumentException("Booking not found"));
 
@@ -415,6 +417,10 @@ public class ChefBookingService {
 
         booking.setRatingGiven(rating);
         booking.setReviewComment(comment);
+        if (media != null) {
+            booking.setReviewPhotoUrls(reviewMediaPolicy.photos(customerId, media.photoUrls()));
+            booking.setReviewVideoUrls(reviewMediaPolicy.videos(customerId, media.videoUrls()));
+        }
 
         // Update chef's running average rating
         ChefProfile chef = chefProfileRepo.findById(booking.getChefId())

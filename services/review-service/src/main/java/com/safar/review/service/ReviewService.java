@@ -24,6 +24,7 @@ public class ReviewService {
 
     private final ReviewRepository reviewRepo;
     private final BookingServiceClient bookingClient;
+    private final ReviewMediaPolicy mediaPolicy;
     private final KafkaTemplate<String, String> kafka;
 
     @Transactional
@@ -42,8 +43,8 @@ public class ReviewService {
         // Resolve guest name from booking
         String guestName = bookingClient.getGuestNameForBooking(req.bookingId());
 
-        String photoUrls = req.guestPhotoUrls() != null && !req.guestPhotoUrls().isEmpty()
-                ? String.join(",", req.guestPhotoUrls()) : null;
+        String photoUrls = mediaPolicy.photos(guestId, req.guestPhotoUrls());
+        String videoUrls = mediaPolicy.videos(guestId, req.guestVideoUrls());
 
         // Double-blind: set review deadline 14 days after checkout
         OffsetDateTime checkOut = bookingClient.getCheckOutForBooking(req.bookingId());
@@ -57,6 +58,7 @@ public class ReviewService {
                 .rating(req.rating())
                 .comment(req.comment())
                 .guestPhotoUrls(photoUrls)
+                .guestVideoUrls(videoUrls)
                 .guestName(guestName)
                 .ratingCleanliness(req.ratingCleanliness())
                 .ratingLocation(req.ratingLocation())
@@ -226,8 +228,8 @@ public class ReviewService {
             throw new IllegalStateException("A review already exists for this experience booking");
         }
 
-        String photoUrls = req.guestPhotoUrls() != null && !req.guestPhotoUrls().isEmpty()
-                ? String.join(",", req.guestPhotoUrls()) : null;
+        String photoUrls = mediaPolicy.photos(guestId, req.guestPhotoUrls());
+        String videoUrls = mediaPolicy.videos(guestId, req.guestVideoUrls());
 
         Review review = Review.builder()
                 .bookingId(req.experienceBookingId())
@@ -238,6 +240,7 @@ public class ReviewService {
                 .rating(req.rating())
                 .comment(req.comment())
                 .guestPhotoUrls(photoUrls)
+                .guestVideoUrls(videoUrls)
                 .ratingValue(req.ratingValue())
                 .ratingCommunication(req.ratingCommunication())
                 .ratingAccuracy(req.ratingAccuracy())

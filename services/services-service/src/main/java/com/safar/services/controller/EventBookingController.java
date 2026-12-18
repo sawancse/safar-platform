@@ -5,6 +5,7 @@ import com.safar.services.dto.AssignVendorRequest;
 import com.safar.services.dto.CreateEventBookingRequest;
 import com.safar.services.dto.MarkVendorPayoutRequest;
 import com.safar.services.dto.ModifyEventBookingRequest;
+import com.safar.services.dto.ReviewMediaRequest;
 import com.safar.services.dto.VendorAssignmentResponse;
 import com.safar.services.entity.EventBooking;
 import com.safar.services.entity.EventBookingStaff;
@@ -313,9 +314,10 @@ public class EventBookingController {
                                                    @RequestParam(required = false) String comment,
                                                    @RequestParam(required = false) Integer quality,
                                                    @RequestParam(required = false) Integer punctuality,
-                                                   @RequestParam(required = false) Integer value) {
+                                                   @RequestParam(required = false) Integer value,
+                                                   @RequestBody(required = false) ReviewMediaRequest media) {
         UUID customerId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(eventBookingService.rateEvent(customerId, id, rating, comment, quality, punctuality, value));
+        return ResponseEntity.ok(eventBookingService.rateEvent(customerId, id, rating, comment, quality, punctuality, value, media));
     }
 
     @PutMapping("/{id}")

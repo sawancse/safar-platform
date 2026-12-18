@@ -162,6 +162,13 @@ public class EventBooking {
     @Column(name = "review_comment", columnDefinition = "TEXT")
     private String reviewComment;
 
+    /** Photos / videos attached to the review, comma-separated (V48). */
+    @Column(name = "review_photo_urls", columnDefinition = "TEXT")
+    private String reviewPhotoUrls;
+
+    @Column(name = "review_video_urls", columnDefinition = "TEXT")
+    private String reviewVideoUrls;
+
     /** Optional aspect stars (1-5) given with the review (V45). */
     @Column(name = "rating_quality")
     private Integer ratingQuality;

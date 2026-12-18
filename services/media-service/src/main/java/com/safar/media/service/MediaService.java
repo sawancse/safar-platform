@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -20,12 +21,33 @@ public class MediaService {
     private final ImageResizeService imageResizeService;
     private final KafkaTemplate<String, String> kafka;
 
+    private static final String REVIEW_FOLDER = "reviews";
+    private static final Set<String> REVIEW_PHOTO_TYPES = Set.of("image/jpeg", "image/png", "image/webp");
+    private static final Set<String> REVIEW_VIDEO_TYPES = Set.of("video/mp4", "video/quicktime", "video/webm");
+    private static final long REVIEW_PHOTO_MAX_BYTES = 10L * 1024 * 1024;   // videos: the service's 60 MB upload limit
+
+    /** Review files are shown publicly, so only real photo / video types are stored. */
+    private static void checkReviewFile(MultipartFile file, String contentType) {
+        boolean photo = REVIEW_PHOTO_TYPES.contains(contentType);
+        if (!photo && !REVIEW_VIDEO_TYPES.contains(contentType)) {
+            throw new IllegalArgumentException("Please upload a JPG, PNG or WebP photo, or an MP4, MOV or WebM video");
+        }
+        if (file.isEmpty()) {
+            throw new IllegalArgumentException("This file is empty");
+        }
+        if (photo && file.getSize() > REVIEW_PHOTO_MAX_BYTES) {
+            throw new IllegalArgumentException("Photos must be under 10 MB");
+        }
+    }
+
     /** Server-side upload: receive bytes from browser, store them, return the public URL. Avoids browser→S3 CORS. */
     public String uploadGeneric(String folder, MultipartFile file, UUID userId) throws IOException {
         String contentType = file.getContentType() != null ? file.getContentType() : "image/jpeg";
+        if (REVIEW_FOLDER.equals(folder)) checkReviewFile(file, contentType);
         String ext = contentType.contains("/") ? contentType.split("/")[1] : "jpg";
         if ("quicktime".equals(ext)) ext = "mov";
-        String key = folder + "/" + userId + "/" + System.currentTimeMillis() + "." + ext;
+        String key = folder + "/" + userId + "/" + System.currentTimeMillis()
+                + "-" + UUID.randomUUID().toString().substring(0, 8) + "." + ext;
         StorageGateway gw = storage.current();
         if (gw instanceof LocalStorageGateway local) {
             local.upload(key, file.getInputStream(), contentType);

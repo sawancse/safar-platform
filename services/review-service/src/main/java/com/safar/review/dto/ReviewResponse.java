@@ -1,10 +1,9 @@
 package com.safar.review.dto;
 
 import com.safar.review.entity.Review;
+import com.safar.review.service.ReviewMediaPolicy;
 
 import java.time.OffsetDateTime;
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
@@ -32,12 +31,11 @@ public record ReviewResponse(
         Short ratingFacilities,
         Short ratingComfort,
         Short ratingFreeWifi,
-        String categoryComments
+        String categoryComments,
+        List<String> guestVideoUrls
 ) {
     public static ReviewResponse from(Review r) {
-        List<String> photoUrls = r.getGuestPhotoUrls() != null && !r.getGuestPhotoUrls().isBlank()
-                ? Arrays.asList(r.getGuestPhotoUrls().split(","))
-                : Collections.emptyList();
+        List<String> photoUrls = ReviewMediaPolicy.split(r.getGuestPhotoUrls());
         return new ReviewResponse(
                 r.getId(), r.getBookingId(), r.getListingId(),
                 r.getGuestId(), r.getHostId(), r.getRating(),
@@ -46,7 +44,7 @@ public record ReviewResponse(
                 r.getRatingCleanliness(), r.getRatingLocation(), r.getRatingValue(),
                 r.getRatingCommunication(), r.getRatingCheckIn(), r.getRatingAccuracy(),
                 r.getRatingStaff(), r.getRatingFacilities(), r.getRatingComfort(), r.getRatingFreeWifi(),
-                r.getCategoryComments()
+                r.getCategoryComments(), ReviewMediaPolicy.split(r.getGuestVideoUrls())
         );
     }
 }
