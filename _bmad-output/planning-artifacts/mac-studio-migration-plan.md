@@ -11,8 +11,8 @@
 | Kafka + Zookeeper | Docker `cp-kafka:7.6.0` / `cp-zookeeper:7.6.0` | Same images (have arm64 builds), in OrbStack or Docker Desktop |
 | Elasticsearch | Docker `elasticsearch:8.12.0` (was often OFF here: memory) | Same image, **always on** (96 GB is plenty) |
 | Java services | 12 `run_*.sh` scripts, Java 17.0.12, Maven 3.9.6, `-Xmx128m` each | **Docker Compose containers** (§4b), Java 25 images (§4a), 512 MB–1 GB each. Temurin 25 + Maven on the Mac only to build the JARs. |
-| Web | Next.js 14 on :3000 (`npm run build` + `npm start`), Node 20.12 | Node 20 LTS on the Mac directly (launchd); can join Compose later |
-| Admin | :3001 | same |
+| Web | Next.js 14 on :3000 (`npm run build` + `npm start`), Node 20.12 | Next.js 16 + React 19 after the §3a check. Node 20.9 or later on the Mac directly (launchd); can join Compose later |
+| Admin | :3001 | Same port, Vite 6. Serve the built copy (`npm run build && npm run preview`), never `npm run dev` |
 | AI service | FastAPI :8090 (not running now), Python 3.12 | Python 3.12 via `pyenv` or brew |
 | Media files | `services/media-service/uploads/media` **96 MB**, `listing-service/uploads` 4 MB | Same relative paths, or `MEDIA_LOCAL_DIR` |
 | Tunnel | cloudflared 2026.3, tunnel `1813756a-…`, `~/.cloudflared/config.yml` (bhramankaro.com, www, api, admin) | Homebrew `cloudflared`, a **new tunnel** with new credentials |
@@ -66,6 +66,40 @@ sudo pmset -a sleep 0 disksleep 0 displaysleep 10 autorestart 1 womp 1
 - Infrastructure (Kafka, Zookeeper, Elasticsearch) comes up with the rest of the stack from `docker-compose.mac.yml` (§4b). Postgres and Redis run from brew, not Docker.
 - Let containers reach brew Postgres/Redis: in `postgresql.conf` set `listen_addresses = 'localhost'` (OrbStack forwards `host.docker.internal` to the Mac's localhost; if it doesn't, use `'*'` + a `pg_hba.conf` line for the Docker subnet only). Redis: `bind 127.0.0.1` works the same way.
 - Settings → General → Login Items: allow OrbStack to start at login. Also turn on automatic login, so the Mac comes back by itself after a reboot.
+
+## 3a. Dependency upgrades (2026-12-19): check on the Mac before going live
+
+| App | Branch | Change | `npm audit` |
+|---|---|---|---|
+| Admin | `feat/scm-vendors-adapters` (merged) | Vite 5 → 6.4.6, React Router 6 → 7, small package updates. Dev and preview listen on 127.0.0.1 only. | 14 → 0 |
+| Website | `fix/web-next-16` (**not merged into `master` yet**) | Next.js 14 → 16.5.3, React 18 → 19, react-leaflet 5, react-datepicker 7.6. `next-intl`, the lint setup and the image endpoint are gone. | 32 → 0 |
+| Mobile (`frontend/mobile`) | – | Not audited yet | – |
+
+Both were type-checked and built in a clean `node:20-slim` container. The website was also opened in a browser there (about 109 pages, live data, read-only).
+
+**Website: test the upgrade branch**
+
+```bash
+cd ~/safar-web
+git fetch && git switch fix/web-next-16
+npm ci && npm run build && npm start        # http://localhost:3000
+```
+
+Still to check by hand:
+
+- [ ] Website: log in and out; customer, host and vendor dashboards
+- [ ] Website: one full booking with payment
+- [ ] Website: map for picking a location, and the project page map
+- [ ] Website: print a QR stand
+- [ ] Admin: log in and out, side menu, open a host from Hosts and from Payouts, refresh on an inner page
+
+When all of that works, merge the website (a push to `master` also starts an Amplify build, so first check that Amplify supports Next.js 16 or turn its auto-build off):
+
+```bash
+git switch master && git merge --ff-only fix/web-next-16 && git push
+```
+
+**`feat/review-media-and-assistant` (both repos)** does not have these upgrades. Merge them in before using it. In the website, any new page that calls `useSearchParams` needs a `<Suspense>` wrapper.
 
 ## 4. Phase 2: fix the Windows-only parts (code changes, one PR)
 

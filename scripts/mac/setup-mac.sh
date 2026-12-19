@@ -127,8 +127,9 @@ cat <<EOF
 Still to do by hand (see the plan):
   - Tunnel: "cloudflared tunnel login", create a NEW tunnel, write ~/.cloudflared/config.yml.
   - Website: cd safar-web && npm ci && npm run build && npm start
-  - Admin: upgrade Vite to a patched release (6.4.6+, 7.3.8+ or current 8.x) and serve
-    a built copy. Never put "npm run dev" on a public address.
+    The Next.js 16 upgrade is on branch fix/web-next-16: test it first (plan 3a).
+  - Admin: cd safar-platform/admin && npm ci && npm run build && npm run preview
+    Never put "npm run dev" on a public address.
   - Keep the Mac awake / restart after power cut:
       sudo pmset -a sleep 0 disksleep 0 displaysleep 10 autorestart 1 womp 1
   - Settings -> General -> Login Items: allow OrbStack; turn on automatic login.
