@@ -5,8 +5,10 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 3001,
-    host: true,
-    allowedHosts: ['admin.bhramankaro.com', '.bhramankaro.com', 'localhost'],
+    strictPort: true,
+    // Local machine only. Never point the tunnel at the dev server:
+    // public traffic must go to `npm run build` + `npm run preview`.
+    host: '127.0.0.1',
     proxy: {
       '/api': {
         target: 'http://localhost:8080',
@@ -19,7 +21,7 @@ export default defineConfig({
   preview: {
     port: 3001,
     strictPort: true,
-    host: true,
+    host: '127.0.0.1', // the tunnel runs on this machine
     allowedHosts: ['admin.bhramankaro.com', '.bhramankaro.com', 'localhost'],
     proxy: {
       '/api': {
