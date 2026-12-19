@@ -15,8 +15,8 @@
 | Admin | :3001 | same |
 | AI service | FastAPI :8090 (not running now), Python 3.12 | Python 3.12 via `pyenv` or brew |
 | Media files | `services/media-service/uploads/media` **96 MB**, `listing-service/uploads` 4 MB | Same relative paths, or `MEDIA_LOCAL_DIR` |
-| Tunnel | cloudflared 2026.3, tunnel `1813756a-…`, `~/.cloudflared/config.yml` (bhramankaro.com, www, api, admin) | Homebrew `cloudflared`, same tunnel ID + credentials |
-| Secrets | `safar-platform/.env`, `.env.production`, `admin/.env.production`, `frontend/mobile/.env`, `safar-web/.env.local`, `.env.production` | Copied by hand (USB / AirDrop), never via git |
+| Tunnel | cloudflared 2026.3, tunnel `1813756a-…`, `~/.cloudflared/config.yml` (bhramankaro.com, www, api, admin) | Homebrew `cloudflared`, a **new tunnel** with new credentials |
+| Secrets | `safar-platform/.env`, `.env.production`, `admin/.env.production`, `frontend/mobile/.env`, `safar-web/.env.local`, `.env.production` | **Created fresh on the Mac with new values**, never copied and never via git |
 | Other folders | `safar-outreach`, `safar-cook-ads`, `safar-mobile` | Copy as-is |
 
 The data is small (≈125 MB in total), so the copy itself takes minutes. Most of the work is the Windows-only parts listed in §4.
@@ -28,15 +28,15 @@ The data is small (≈125 MB in total), so the copy itself takes minutes. Most o
 3. Make a safety backup:
    `pg_dump -Fc -h localhost -U <DB_USER> safar > safar-2026-12-xx.dump`
 4. Collect into one folder on a USB drive (encrypted if possible):
-   - all `.env*` files listed above
-   - `C:\Users\Win-10\.cloudflared\cert.pem`
-   - `C:\Users\Win-10\.cloudflared\1813756a-2bc6-4e5c-a9d2-1778770fffd2.json`
-   - `C:\Users\Win-10\.cloudflared\config.yml`
+   - the database dump from step 3
+   - `services/media-service/uploads`, `services/listing-service/uploads`, `pic/`
+
+   Do not copy `.env*`, `.cloudflared` or `node_modules`: secrets and the tunnel are made new on the Mac. `ENCRYPTION_AES_KEY` is the exception to plan for: existing data must be re-encrypted before the key changes.
 5. Check external services for IP locks. If the Mac sits on the same network, the public IP doesn't change. Check whether any keys are tied to an IP or a machine: the Google Places key restrictions, LiteAPI, Razorpay (webhooks go to `api.bhramankaro.com`, which doesn't change), MSG91.
 
 ## 3. Phase 1: set up the Mac (no downtime)
 
-**Shortcut:** `scripts/mac/setup-mac.sh` does the steps below: brew packages (incl. temurin@25, OrbStack), Postgres/Redis services, clones `safar-platform` (`feat/scm-vendors-adapters`) and `safar-web` (`master`), checks which secrets and upload folders are still missing, and creates the DB role from `.env`. Run it again after copying the USB files. All `run_*.sh` scripts and `safarStartScript.sh` now find their own folder (`SAFAR_HOME`), so they work from `~/safar-platform` without edits; `SAFAR_JVM_OPTS` overrides the 128 MB heap.
+**Shortcut:** `scripts/mac/setup-mac.sh` does the steps below: brew packages (incl. temurin@25, OrbStack), Postgres/Redis services, clones `safar-platform` (`feat/scm-vendors-adapters`) and `safar-web` (`master`), checks which secrets and upload folders are still missing, and creates the DB role from `.env`. Run it again after creating `.env`. All `run_*.sh` scripts and `safarStartScript.sh` now find their own folder (`SAFAR_HOME`), so they work from `~/safar-platform` without edits; `SAFAR_JVM_OPTS` overrides the 128 MB heap.
 
 ```bash
 # Basics
@@ -52,7 +52,16 @@ sudo pmset -a sleep 0 disksleep 0 displaysleep 10 autorestart 1 womp 1
 ```
 
 - Create the same DB role as in `.env`: `createuser -s <DB_USER>` + set the password, then `createdb -O <DB_USER> safar`.
-- Clone both repos into `~/safar-platform` and `~/safar-web`, then copy the `.env*` files into place.
+- Clone both repos into `~/safar-platform` and `~/safar-web`, then create the `.env*` files with new secrets:
+
+  ```bash
+  # All backend services, admin/ and the mobile app (frontend/mobile)
+  git clone -b feat/scm-vendors-adapters https://github.com/sawancse/safar-platform.git ~/safar-platform
+  # Website
+  git clone -b master https://github.com/sawancse/safar-web.git ~/safar-web
+  # Optional: old standalone mobile app (private, needs a GitHub login)
+  git clone -b master https://github.com/sawancse/safar-mobile.git ~/safar-mobile
+  ```
 - Run `dos2unix` on every `.env*` file. The scripts already strip `\r`, but Node and Docker read the files raw.
 - Infrastructure (Kafka, Zookeeper, Elasticsearch) comes up with the rest of the stack from `docker-compose.mac.yml` (§4b). Postgres and Redis run from brew, not Docker.
 - Let containers reach brew Postgres/Redis: in `postgresql.conf` set `listen_addresses = 'localhost'` (OrbStack forwards `host.docker.internal` to the Mac's localhost; if it doesn't, use `'*'` + a `pg_hba.conf` line for the Docker subnet only). Redis: `bind 127.0.0.1` works the same way.
@@ -161,7 +170,7 @@ The goal is to prove everything works with a copy of the real data before switch
    - **Redis:** run `memurai-cli SAVE`, copy `dump.rdb` from the Memurai data folder to the Mac (`/opt/homebrew/var/db/redis/`), then restart Redis. This keeps users logged in, because refresh tokens are stored in Redis. If the file won't load (format mismatch), skip it: everyone simply has to log in again once.
    - Kafka: don't copy. Before stopping, check the consumer lag is 0, so no events are lost.
 4. **Start everything on the Mac:** `docker compose -f docker-compose.mac.yml up -d` (Compose starts infrastructure first and the gateway last), wait for all `healthy`, then web and admin.
-5. **Start the tunnel on the Mac:** `cloudflared tunnel --config ~/.cloudflared/config.yml run`. It's the same tunnel ID, so the DNS stays as it is.
+5. **Start the tunnel on the Mac:** `cloudflared tunnel --config ~/.cloudflared/config.yml run`. It is a new tunnel, so point the DNS at it first: `cloudflared tunnel route dns --overwrite-dns <new-tunnel> <hostname>` for bhramankaro.com, www, api and admin.
 6. **Smoke test the public URLs:**
    - `https://bhramankaro.com`
    - `https://api.bhramankaro.com/api/v1/services/listings?size=1`

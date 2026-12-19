@@ -10,17 +10,23 @@
 #   curl -fsSL https://raw.githubusercontent.com/sawancse/safar-platform/feat/scm-vendors-adapters/scripts/mac/setup-mac.sh -o setup-mac.sh
 #   bash setup-mac.sh            # repos go to ~/safar-platform and ~/safar-web
 #   SAFAR_DIR=~/code bash setup-mac.sh
+#   PLATFORM_BRANCH=feat/x WEB_BRANCH=feat/x bash setup-mac.sh   # other branches
+#   WITH_OLD_MOBILE=1 bash setup-mac.sh   # also the old standalone app (private repo)
 #
-# It does NOT copy secrets, data or uploads (those come by USB, see the plan),
-# and it does not start any service.
+# Every backend service, admin/ and the current mobile app (frontend/mobile) are
+# folders in safar-platform, so one clone brings them all. The website is safar-web.
+#
+# Secrets are created fresh on the Mac: do not copy old .env files, and never copy
+# node_modules (run "npm ci"). This script does not start any Safar service.
 
 set -euo pipefail
 
 SAFAR_DIR="${SAFAR_DIR:-$HOME}"
 PLATFORM_REPO="https://github.com/sawancse/safar-platform.git"
-PLATFORM_BRANCH="feat/scm-vendors-adapters"
+PLATFORM_BRANCH="${PLATFORM_BRANCH:-feat/scm-vendors-adapters}"
 WEB_REPO="https://github.com/sawancse/safar-web.git"
-WEB_BRANCH="master"
+WEB_BRANCH="${WEB_BRANCH:-master}"
+MOBILE_REPO="https://github.com/sawancse/safar-mobile.git"
 
 say()  { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m!! %s\033[0m\n' "$*"; }
@@ -63,9 +69,17 @@ checkout() {  # url branch dir
 mkdir -p "$SAFAR_DIR"
 checkout "$PLATFORM_REPO" "$PLATFORM_BRANCH" "$SAFAR_DIR/safar-platform"
 checkout "$WEB_REPO"      "$WEB_BRANCH"      "$SAFAR_DIR/safar-web"
+if [ "${WITH_OLD_MOBILE:-0}" = 1 ]; then
+  checkout "$MOBILE_REPO" master "$SAFAR_DIR/safar-mobile"   # private: needs a GitHub login
+fi
+
+say "Services in this checkout"
+for d in "$SAFAR_DIR"/safar-platform/services/*/; do
+  if [ -f "$d/pom.xml" ] || [ -f "$d/requirements.txt" ]; then echo "  $(basename "$d")"; fi
+done
 
 # ── 3. Secrets / data that git does not carry ───────────────────────────────
-say "Checking files that must come by USB (never via git)"
+say "Checking files git does not carry (create them here with NEW secrets)"
 missing=0
 for f in \
   "$SAFAR_DIR/safar-platform/.env" \
@@ -74,7 +88,6 @@ for f in \
   "$SAFAR_DIR/safar-web/.env.local" \
   "$SAFAR_DIR/safar-web/.env.production" \
   "$HOME/.cloudflared/cert.pem" \
-  "$HOME/.cloudflared/1813756a-2bc6-4e5c-a9d2-1778770fffd2.json" \
   "$HOME/.cloudflared/config.yml"; do
   if [ -f "$f" ]; then
     dos2unix -q "$f" 2>/dev/null || true
@@ -105,17 +118,21 @@ if [ -f "$ENV_FILE" ]; then
     echo "  Postgres role ${DB_USER:-?} already there (or DB_USER not set)"
   fi
 else
-  warn "No .env yet: copy it, then run this script again to create the DB role."
+  warn "No .env yet: create it with new secrets, then run this script again to create the DB role."
 fi
 
 # ── 5. Next steps ────────────────────────────────────────────────────────────
 say "Done with setup."
 cat <<EOF
 Still to do by hand (see the plan):
+  - Tunnel: "cloudflared tunnel login", create a NEW tunnel, write ~/.cloudflared/config.yml.
+  - Website: cd safar-web && npm ci && npm run build && npm start
+  - Admin: upgrade Vite to a patched release (6.4.6+, 7.3.8+ or current 8.x) and serve
+    a built copy. Never put "npm run dev" on a public address.
   - Keep the Mac awake / restart after power cut:
       sudo pmset -a sleep 0 disksleep 0 displaysleep 10 autorestart 1 womp 1
   - Settings -> General -> Login Items: allow OrbStack; turn on automatic login.
   - Phase 2a/2b: Java 25 + Spring Boot 3.5, docker-compose.mac.yml.
   - Phase 3 dry run: pg_restore the dump, copy uploads, build, start, test on localhost.
 EOF
-[ "$missing" = 0 ] || warn "Some files are missing (listed above). Copy them from the Windows PC."
+[ "$missing" = 0 ] || warn "Some files are missing (listed above). Create the secrets fresh; only uploads/ and pic/ are copied."
