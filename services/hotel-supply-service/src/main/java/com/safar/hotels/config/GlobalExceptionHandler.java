@@ -56,9 +56,29 @@ public class GlobalExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
     }
 
+    /**
+     * Never 502/504: Cloudflare (our tunnel) swaps those for its own plain-text page without CORS headers, so the
+     * browser only sees "Failed to fetch". The supplier's technical text stays in the log, not in the reply.
+     */
     @ExceptionHandler(HotelSupplierException.class)
     public ProblemDetail handleSupplier(HotelSupplierException ex) {
         log.warn("Supplier error: {}", ex.getMessage());
-        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_GATEWAY, ex.getMessage());
+        ProblemDetail pd = supplierProblem(ex);
+        if (ex.getSupplierCode() != null) pd.setProperty("supplierCode", ex.getSupplierCode());
+        return pd;
+    }
+
+    static ProblemDetail supplierProblem(HotelSupplierException ex) {
+        Integer status = ex.getHttpStatus();
+        if ((status != null && status == 409) || "2001".equals(ex.getSupplierCode())) {
+            return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                    "This room has just sold out or its price changed. Please pick another room.");
+        }
+        if (status != null && ex.isDefinite()) {
+            return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "The hotel could not accept this request. Please pick another room or try again.");
+        }
+        return ProblemDetail.forStatusAndDetail(HttpStatus.FAILED_DEPENDENCY,
+                "The hotel booking system is not responding right now. Please try again in a few minutes.");
     }
 }
