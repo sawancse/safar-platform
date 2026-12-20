@@ -402,7 +402,7 @@ function ImportBox({ token, onImported }: { token: string; onImported: () => voi
   );
 }
 
-type Consent = { phone: string; action: 'OPT_IN' | 'OPT_OUT'; name?: string; category?: string; city?: string; source: string; at: string };
+type Consent = { phone: string; action: 'OPT_IN' | 'OPT_OUT'; name?: string; category?: string; city?: string; pincode?: string; source: string; at: string };
 
 /** CSV cell; a leading = + - @ is neutralised so a spreadsheet never runs text typed into the public form. */
 const csvCell = (v?: string) => `"${(/^[=+\-@]/.test(v ?? '') ? "'" : '') + (v ?? '').replace(/"/g, '""')}"`;
@@ -417,8 +417,8 @@ function WhatsAppOptIns({ token }: { token: string }) {
   }, [token]);
 
   const download = () => {
-    const lines = ['phone,action,name,category,city,source,at',
-      ...rows.map(r => [r.phone.replace('+', ''), r.action, r.name, r.category, r.city, r.source, r.at].map(csvCell).join(','))];
+    const lines = ['phone,action,name,category,city,pincode,source,at',
+      ...rows.map(r => [r.phone.replace('+', ''), r.action, r.name, r.category, r.city, r.pincode, r.source, r.at].map(csvCell).join(','))];
     const url = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv' }));
     const a = document.createElement('a');
     a.href = url; a.download = `whatsapp-optins-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
@@ -439,6 +439,7 @@ function WhatsAppOptIns({ token }: { token: string }) {
         { title: 'Phone', dataIndex: 'phone', render: v => <Text copyable>{v}</Text> },
         { title: 'Business', dataIndex: 'category', render: v => v || '—' },
         { title: 'City', dataIndex: 'city', render: v => v || '—' },
+        { title: 'PIN code', dataIndex: 'pincode', render: v => v || '—' },
         { title: 'Status', dataIndex: 'action', render: v => v === 'OPT_IN' ? <Tag color="green">Opted in</Tag> : <Tag color="red">Stopped</Tag> },
         { title: 'From', dataIndex: 'source' },
         { title: 'When', dataIndex: 'at', render: v => new Date(v).toLocaleString('en-IN') },

@@ -15,31 +15,32 @@ class WhatsAppConsentServiceTest {
 
     @Test
     void storesTheExactConsentWordingWithANormalisedNumber() {
-        service.optIn(new OptIn("098765 43210", " Sai <b>PG</b> ", "PG", "", "v1", "Footer!"));
+        service.optIn(new OptIn("098765 43210", " Sai <b>PG</b> ", "PG", " Hyderabad ", "500 081", "v1", "Footer!"));
         verify(jdbc).update(startsWith("insert"), eq("+919876543210"), eq("OPT_IN"), eq("Sai b PG /b"), eq("pg"),
-                isNull(), eq(WhatsAppConsentService.CONSENT_TEXTS.get("v1")), eq("footer"));
+                eq("Hyderabad"), eq("500081"), eq(WhatsAppConsentService.CONSENT_TEXTS.get("v1")), eq("footer"));
     }
 
     @Test
     void refusesWithoutConsentOrWithBadDetails() {
-        assertThatThrownBy(() -> service.optIn(new OptIn("9876543210", "Sai", "pg", null, null, null))).hasMessageContaining("tick the box");
-        assertThatThrownBy(() -> service.optIn(new OptIn("04012345678", "Sai", "pg", null, "v1", null))).hasMessageContaining("mobile number");
-        assertThatThrownBy(() -> service.optIn(new OptIn("9876543210", " ", "pg", null, "v1", null))).hasMessageContaining("name");
-        assertThatThrownBy(() -> service.optIn(new OptIn("9876543210", "Sai", "bank", null, "v1", null))).hasMessageContaining("type of business");
+        assertThatThrownBy(() -> service.optIn(new OptIn("9876543210", "Sai", "pg", null, null, null, null))).hasMessageContaining("tick the box");
+        assertThatThrownBy(() -> service.optIn(new OptIn("04012345678", "Sai", "pg", null, null, "v1", null))).hasMessageContaining("mobile number");
+        assertThatThrownBy(() -> service.optIn(new OptIn("9876543210", " ", "pg", null, null, "v1", null))).hasMessageContaining("name");
+        assertThatThrownBy(() -> service.optIn(new OptIn("9876543210", "Sai", "bank", null, null, "v1", null))).hasMessageContaining("type of business");
+        assertThatThrownBy(() -> service.optIn(new OptIn("9876543210", "Sai", "pg", "Pune", "012345", "v1", null))).hasMessageContaining("PIN code");
         verifyNoInteractions(jdbc);
     }
 
     @Test
     void refusesRepeatedSubmissionsOfOneNumber() {
         when(jdbc.queryForObject(contains("phone = ?"), eq(Integer.class), any(Object[].class))).thenReturn(5);
-        assertThatThrownBy(() -> service.optIn(new OptIn("9876543210", "Sai", "pg", null, "v1", null)))
+        assertThatThrownBy(() -> service.optIn(new OptIn("9876543210", "Sai", "pg", null, null, "v1", null)))
                 .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
     void optOutAlsoStopsManualInvites() {
         service.optOut("+91 98765 43210", null);
-        verify(jdbc).update(startsWith("insert"), eq("+919876543210"), eq("OPT_OUT"), isNull(), isNull(), isNull(), isNull(), eq("web"));
+        verify(jdbc).update(startsWith("insert"), eq("+919876543210"), eq("OPT_OUT"), isNull(), isNull(), isNull(), isNull(), isNull(), eq("web"));
         verify(jdbc).update(contains("NOT_INTERESTED"), eq("+919876543210"));
     }
 }
