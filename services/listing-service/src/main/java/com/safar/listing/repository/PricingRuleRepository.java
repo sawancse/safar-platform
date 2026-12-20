@@ -9,5 +9,4 @@ import java.util.UUID;
 public interface PricingRuleRepository extends JpaRepository<PricingRule, UUID> {
     List<PricingRule> findByListingIdAndIsActiveTrueOrderByPriorityDesc(UUID listingId);
     List<PricingRule> findByListingIdOrderByPriorityDesc(UUID listingId);
-    List<PricingRule> findByListingIdAndRoomTypeIdAndIsActiveTrueOrderByPriorityDesc(UUID listingId, UUID roomTypeId);
 }

@@ -9,6 +9,8 @@ import java.util.UUID;
 public interface ListingServiceClient {
     boolean isAvailable(UUID listingId, LocalDateTime checkIn, LocalDateTime checkOut);
     long getBasePricePaise(UUID listingId);
+    /** Prices after the host's pricing rules, checkOut exclusive. Throws if they can't be confirmed. */
+    StayPrices getStayPrices(UUID listingId, LocalDate checkIn, LocalDate checkOut);
     UUID getHostId(UUID listingId);
     List<UUID> getGroupListingIds(UUID groupId);
     int getGroupBundleDiscountPct(UUID groupId);

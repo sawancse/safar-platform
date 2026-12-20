@@ -13,7 +13,9 @@ import java.util.Set;
  * validated, and stored whole on venue_attributes.pricing. The same card prices every
  * booking request server-side (the browser's estimate is never trusted).
  *
- * Estimate = max(guests, minGuests) × package per-plate price + rental for the session.
+ * Extras are fixed-price add-ons per event that the customer can tick: tent, stage, decoration…
+ *
+ * Estimate = max(guests, minGuests) × package per-plate price + rental for the session + extras.
  * Taxes are not added here; the vendor states them in the notes and can revise the quote
  * when accepting the request.
  */
@@ -26,15 +28,20 @@ public final class VenueRateCard {
     static final Set<String> SPACE_KINDS = Set.of("INDOOR", "OUTDOOR", "POOLSIDE", "TERRACE");
     static final int MAX_PACKAGES = 12;
     static final int MAX_SPACES = 10;
+    static final int MAX_EXTRAS = 12;
     static final int MAX_GUESTS_LIMIT = 20_000;
     static final long MIN_PLATE_PAISE = 50_00;           // ₹50
     static final long MAX_PLATE_PAISE = 20_000_00;       // ₹20,000
     static final long MAX_RENTAL_PAISE = 50_00_000_00L;  // ₹50 lakh
+    static final long MIN_EXTRA_PAISE = 100_00;          // ₹100
+    static final long MAX_EXTRA_PAISE = 50_00_000_00L;   // ₹50 lakh
 
     public record Pkg(String id, String name, String type, long perPlatePaise, String includes) {}
     public record Space(String name, String kind, int seated, int floating) {}
+    public record Extra(String id, String name, long pricePaise, String includes) {}
     public record Card(List<String> sessions, Map<String, Long> rentalPaise, int minGuests, int maxGuests,
-                       List<Pkg> packages, boolean cateringOptional, List<Space> spaces, String notes) {
+                       List<Pkg> packages, boolean cateringOptional, List<Space> spaces, String notes,
+                       List<Extra> extras) {
 
         public Pkg pkg(String id) {
             if (id == null) return null;
@@ -48,7 +55,8 @@ public final class VenueRateCard {
     }
 
     public record Estimate(int guests, int billableGuests, String packageId, String packageName, String packageType,
-                           long perPlatePaise, long foodPaise, long rentalPaise, long total) {}
+                           long perPlatePaise, long foodPaise, long rentalPaise,
+                           List<Extra> extras, long extrasPaise, long total) {}
 
     // ── Parse + validate ────────────────────────────────────
 
@@ -137,11 +145,38 @@ public final class VenueRateCard {
             spaces.add(new Space(name, kind, seated, floating));
         }
 
+        List<Object> exIn = list(m.get("extras"));   // absent on cards saved before extras existed
+        if (exIn.size() > MAX_EXTRAS) throw new IllegalArgumentException("Add at most " + MAX_EXTRAS + " extras");
+        List<Extra> extras = new ArrayList<>();
+        Set<String> extraIds = new HashSet<>();
+        n = 0;
+        for (Object o : exIn) {
+            n++;
+            if (!(o instanceof Map<?, ?> em)) throw new IllegalArgumentException("Extra " + n + " is invalid");
+            Map<String, Object> e = (Map<String, Object>) em;
+            String name = trim(e.get("name"));
+            if (name == null || name.length() > 60) throw new IllegalArgumentException("Extra " + n + " needs a name (up to 60 characters)");
+            long price = longOf(e.get("pricePaise"), -1, "Price of \"" + name + "\"");
+            if (price < MIN_EXTRA_PAISE || price > MAX_EXTRA_PAISE) {
+                throw new IllegalArgumentException("Price of \"" + name + "\" must be between ₹100 and ₹50 lakh");
+            }
+            String includes = trim(e.get("includes"));
+            if (includes != null && includes.length() > 400) throw new IllegalArgumentException("Keep what \"" + name + "\" includes under 400 characters");
+            String id = trim(e.get("id"));
+            if (id == null || !id.matches("[a-z0-9-]{1,40}") || extraIds.contains(id)) {
+                int k = extras.size() + 1;
+                while (extraIds.contains("x" + k)) k++;
+                id = "x" + k;
+            }
+            extraIds.add(id);
+            extras.add(new Extra(id, name, price, includes));
+        }
+
         String notes = trim(m.get("notes"));
         if (notes != null && notes.length() > 1000) throw new IllegalArgumentException("Keep the notes under 1000 characters");
 
         return new Card(List.copyOf(sessions), rental, minGuests, maxGuests, List.copyOf(packages),
-                cateringOptional, List.copyOf(spaces), notes);
+                cateringOptional, List.copyOf(spaces), notes, List.copyOf(extras));
     }
 
     public static Map<String, Object> toMap(Card c) {
@@ -172,14 +207,31 @@ public final class VenueRateCard {
             sp.add(x);
         }
         m.put("spaces", sp);
+        List<Map<String, Object>> ex = new ArrayList<>();
+        for (Extra e : c.extras()) ex.add(extraMap(e));
+        m.put("extras", ex);
         if (c.notes() != null) m.put("notes", c.notes());
         return m;
+    }
+
+    static Map<String, Object> extraMap(Extra e) {
+        Map<String, Object> x = new LinkedHashMap<>();
+        x.put("id", e.id());
+        x.put("name", e.name());
+        x.put("pricePaise", e.pricePaise());
+        if (e.includes() != null) x.put("includes", e.includes());
+        return x;
     }
 
     // ── Estimate ────────────────────────────────────────────
 
     /** @param packageId null = venue only (no catering), allowed when the card says catering is optional */
     public static Estimate estimate(Card c, String session, int guests, String packageId) {
+        return estimate(c, session, guests, packageId, List.of());
+    }
+
+    /** @param extraIds extras the customer ticked; each is charged once per event */
+    public static Estimate estimate(Card c, String session, int guests, String packageId, List<String> extraIds) {
         if (!c.sessions().contains(session)) {
             throw new IllegalArgumentException("This venue doesn't book " + label(session).toLowerCase() + " sessions");
         }
@@ -196,9 +248,19 @@ public final class VenueRateCard {
             throw new IllegalArgumentException("Choose a menu package — this venue doesn't allow outside catering");
         }
         long food = p == null ? 0 : billable * p.perPlatePaise();
+
+        List<Extra> chosen = new ArrayList<>();
+        long extrasTotal = 0;
+        for (String id : new java.util.LinkedHashSet<>(extraIds == null ? List.<String>of() : extraIds)) {
+            Extra e = c.extras().stream().filter(x -> x.id().equals(id)).findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("The venue has changed its extras. Refresh the page and choose again"));
+            chosen.add(e);
+            extrasTotal += e.pricePaise();
+        }
         return new Estimate(guests, p == null ? guests : billable,
                 p == null ? null : p.id(), p == null ? null : p.name(), p == null ? null : p.type(),
-                p == null ? 0 : p.perPlatePaise(), food, rental, food + rental);
+                p == null ? 0 : p.perPlatePaise(), food, rental,
+                List.copyOf(chosen), extrasTotal, food + rental + extrasTotal);
     }
 
     public static String label(String session) {

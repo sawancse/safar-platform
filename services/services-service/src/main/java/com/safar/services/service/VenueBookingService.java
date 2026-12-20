@@ -115,7 +115,7 @@ public class VenueBookingService {
         if (session == null) throw new IllegalArgumentException("Choose lunch, dinner or full day");
         VenueRateCard.Card card = VenueRateCard.parse(venue.getPricing());
         VenueRateCard.Estimate est = VenueRateCard.estimate(card, session,
-                req.guests() == null ? 0 : req.guests(), req.packageId());
+                req.guests() == null ? 0 : req.guests(), req.packageId(), req.extraIds());
         if (est.total() < 100) throw new IllegalStateException("This venue hasn't priced this session yet — ask the venue directly");
 
         // Fail fast; the real check runs under a lock when the venue accepts.
@@ -147,7 +147,7 @@ public class VenueBookingService {
                 .menuDescription(write(menuDescription(venue, session, occasion, est, s)))
                 .pricePerPlatePaise(est.perPlatePaise())
                 .totalFoodPaise(est.foodPaise())
-                .otherAddonsPaise(est.rentalPaise())
+                .otherAddonsPaise(est.rentalPaise() + est.extrasPaise())
                 .totalAmountPaise(s.totalPaise())
                 .advanceAmountPaise(s.advancePaise())
                 .balanceAmountPaise(s.balancePaise())
@@ -227,6 +227,10 @@ public class VenueBookingService {
         }
         v.put("foodPaise", est.foodPaise());
         v.put("rentalPaise", est.rentalPaise());
+        if (!est.extras().isEmpty()) {
+            v.put("extras", est.extras().stream().map(VenueRateCard::extraMap).toList());
+            v.put("extrasPaise", est.extrasPaise());
+        }
 
         Map<String, Object> md = new LinkedHashMap<>();
         md.put("type", MENU_TYPE);

@@ -112,6 +112,34 @@ class BookingServiceTest {
     }
 
     @Test
+    void createBooking_chargesHostPricingRules() {
+        LocalDateTime checkIn  = LocalDateTime.of(2025, 12, 30, 14, 0);
+        LocalDateTime checkOut = LocalDateTime.of(2026, 1, 1, 11, 0);
+        when(listingClient.checkAvailability(eq(listingId), any(), any())).thenReturn(availableResponse());
+        when(listingClient.getBasePricePaise(listingId)).thenReturn(280000L);
+        when(listingClient.getStayPrices(listingId, checkIn.toLocalDate(), checkOut.toLocalDate()))
+                .thenReturn(new StayPrices(532000L, Map.of()));   // 2 nights at 5% off
+        when(listingClient.getHostId(listingId)).thenReturn(hostId);
+        when(listingClient.getPricingUnit(listingId)).thenReturn("NIGHT");
+        when(bookingRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThat(bookingService.createBooking(guestId, request(checkIn, checkOut)).baseAmountPaise()).isEqualTo(532000L);
+    }
+
+    @Test
+    void createBooking_monthlyRentIgnoresPricingRules() {
+        LocalDateTime checkIn  = LocalDateTime.of(2026, 1, 1, 14, 0);
+        when(listingClient.checkAvailability(eq(listingId), any(), any())).thenReturn(availableResponse());
+        when(listingClient.getBasePricePaise(listingId)).thenReturn(5500000L);
+        when(listingClient.getHostId(listingId)).thenReturn(hostId);
+        when(listingClient.getPricingUnit(listingId)).thenReturn("MONTH");
+        when(bookingRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThat(bookingService.createBooking(guestId, request(checkIn, checkIn.plusDays(30))).baseAmountPaise()).isEqualTo(5500000L);
+        verify(listingClient, never()).getStayPrices(any(), any(), any());
+    }
+
+    @Test
     void createBooking_unavailableProperty_throws() {
         LocalDateTime checkIn  = LocalDateTime.of(2025, 12, 20, 14, 0);
         LocalDateTime checkOut = LocalDateTime.of(2025, 12, 25, 14, 0);

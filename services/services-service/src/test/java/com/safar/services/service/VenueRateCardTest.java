@@ -65,6 +65,27 @@ class VenueRateCardTest {
     }
 
     @Test
+    void extrasAddTentAndDecorationCost() {
+        Map<String, Object> m = card();
+        m.put("extras", List.of(
+                Map.of("id", "tent", "name", "Waterproof tent", "pricePaise", 60_000_00, "includes", "40x60 ft"),
+                Map.of("name", "Stage & decoration", "pricePaise", 25_000_00)));
+        VenueRateCard.Card c = VenueRateCard.parse(m);
+        assertEquals("x2", c.extras().get(1).id());
+        assertEquals(c, VenueRateCard.parse(VenueRateCard.toMap(c)));
+
+        VenueRateCard.Estimate e = VenueRateCard.estimate(c, "DINNER", 100, "p1", List.of("tent", "x2", "tent"));
+        assertEquals(85_000_00L, e.extrasPaise());                         // a repeated id is charged once
+        assertEquals(100 * 900_00L + 75_000_00L + 85_000_00L, e.total());
+        assertEquals(0, VenueRateCard.estimate(c, "DINNER", 100, "p1", null).extrasPaise());
+        assertThrows(IllegalArgumentException.class, () -> VenueRateCard.estimate(c, "DINNER", 100, "p1", List.of("gone")));
+
+        assertTrue(VenueRateCard.parse(card()).extras().isEmpty());        // cards saved before extras existed
+        m.put("extras", List.of(Map.of("name", "Tent", "pricePaise", 0)));
+        assertThrows(IllegalArgumentException.class, () -> VenueRateCard.parse(m));
+    }
+
+    @Test
     void venueOnlyWhenCateringOptional() {
         Map<String, Object> m = card();
         m.put("cateringOptional", true);

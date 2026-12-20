@@ -56,6 +56,26 @@ public class ListingServiceClientImpl implements ListingServiceClient {
         return 0L;
     }
 
+    @Override
+    @SuppressWarnings("unchecked")
+    public StayPrices getStayPrices(UUID listingId, LocalDate checkIn, LocalDate checkOut) {
+        // No fallback to the base price: the guest was shown the rule price, so charging another
+        // amount would be wrong. Better to ask them to retry.
+        try {
+            Map<String, Object> body = restTemplate.getForObject(
+                    listingServiceUrl + "/api/v1/listings/" + listingId
+                            + "/pricing-rules/stay-price?checkIn=" + checkIn + "&checkOut=" + checkOut, Map.class);
+            Map<UUID, Long> rooms = new java.util.HashMap<>();
+            ((Map<String, Map<String, Object>>) body.get("roomTypes"))
+                    .forEach((id, price) -> rooms.put(UUID.fromString(id), ((Number) price.get("totalPaise")).longValue()));
+            long listingTotal = ((Number) ((Map<String, Object>) body.get("listing")).get("totalPaise")).longValue();
+            return new StayPrices(listingTotal, rooms);
+        } catch (RuntimeException e) {
+            log.error("Could not get stay prices for listing {} {}..{}: {}", listingId, checkIn, checkOut, e.getMessage());
+            throw new IllegalStateException("We couldn't confirm the price for these dates. Please try again.");
+        }
+    }
+
     public long getBasePricePaiseFallback(UUID listingId, Throwable t) {
         log.warn("Could not get price for listing {}: {}", listingId, t.getMessage());
         return 0L;

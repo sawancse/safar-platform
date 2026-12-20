@@ -2,8 +2,7 @@ package com.safar.listing.controller;
 
 import com.safar.listing.dto.PricingRuleRequest;
 import com.safar.listing.dto.PricingRuleResponse;
-import com.safar.listing.entity.Listing;
-import com.safar.listing.repository.ListingRepository;
+import com.safar.listing.dto.StayPriceResponse;
 import com.safar.listing.service.PricingRuleService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -16,7 +15,6 @@ import org.springframework.web.bind.annotation.*;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.UUID;
 
 @RestController
@@ -25,14 +23,13 @@ import java.util.UUID;
 public class PricingRuleController {
 
     private final PricingRuleService pricingRuleService;
-    private final ListingRepository listingRepository;
 
     @PostMapping
     public ResponseEntity<PricingRuleResponse> createRule(Authentication auth,
                                                            @PathVariable UUID listingId,
                                                            @Valid @RequestBody PricingRuleRequest req) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(pricingRuleService.createRule(listingId, req));
+                .body(pricingRuleService.createRule(listingId, UUID.fromString(auth.getName()), req));
     }
 
     @GetMapping
@@ -45,14 +42,14 @@ public class PricingRuleController {
                                                            @PathVariable UUID listingId,
                                                            @PathVariable UUID ruleId,
                                                            @Valid @RequestBody PricingRuleRequest req) {
-        return ResponseEntity.ok(pricingRuleService.updateRule(listingId, ruleId, req));
+        return ResponseEntity.ok(pricingRuleService.updateRule(listingId, ruleId, UUID.fromString(auth.getName()), req));
     }
 
     @DeleteMapping("/{ruleId}")
     public ResponseEntity<Void> deleteRule(Authentication auth,
                                             @PathVariable UUID listingId,
                                             @PathVariable UUID ruleId) {
-        pricingRuleService.deleteRule(listingId, ruleId);
+        pricingRuleService.deleteRule(listingId, ruleId, UUID.fromString(auth.getName()));
         return ResponseEntity.noContent().build();
     }
 
@@ -61,17 +58,24 @@ public class PricingRuleController {
             @PathVariable UUID listingId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(required = false) UUID roomTypeId) {
-        Listing listing = listingRepository.findById(listingId)
-                .orElseThrow(() -> new NoSuchElementException("Listing not found: " + listingId));
-
-        Long basePricePaise = listing.getBasePricePaise();
-        Long effectivePrice = pricingRuleService.calculateEffectivePrice(listingId, roomTypeId, date, basePricePaise);
+        StayPriceResponse.Price price = pricingRuleService.previewNight(listingId, roomTypeId, date);
+        String ruleName = price.nights().get(0).ruleName();
 
         return ResponseEntity.ok(Map.of(
                 "date", date.toString(),
-                "basePricePaise", basePricePaise,
-                "effectivePricePaise", effectivePrice,
+                "basePricePaise", price.basePricePaise(),
+                "effectivePricePaise", price.totalPaise(),
+                "rulesApplied", ruleName == null ? List.of() : List.of(ruleName),
                 "listingId", listingId.toString()
         ));
+    }
+
+    /** Public: what each night costs after pricing rules. Used by the website and by booking-service. */
+    @GetMapping("/stay-price")
+    public ResponseEntity<StayPriceResponse> stayPrice(
+            @PathVariable UUID listingId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkIn,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut) {
+        return ResponseEntity.ok(pricingRuleService.stayPrice(listingId, checkIn, checkOut));
     }
 }

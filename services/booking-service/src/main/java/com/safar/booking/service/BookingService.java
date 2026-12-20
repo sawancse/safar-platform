@@ -249,6 +249,10 @@ public class BookingService {
         }
 
         // ── Calculate base amount based on pricing unit ──
+        // Host pricing rules (seasonal, weekend, …) apply to nightly and hourly stays, not monthly rent.
+        StayPrices stayPrices = "MONTH".equals(pricingUnit) ? null
+                : listingClient.getStayPrices(req.listingId(), checkInDate,
+                        "HOUR".equals(pricingUnit) ? checkInDate.plusDays(1) : checkOutDate);
         long basePaise;
 
         // Multi-room-type pricing: sum each room type's price × count × duration
@@ -270,9 +274,9 @@ public class BookingService {
                         long hours = req.hours() != null ? req.hours()
                                 : ChronoUnit.HOURS.between(req.checkIn(), req.checkOut());
                         if (hours <= 0) hours = 1;
-                        basePaise += rtPrice * hours * sel.count();
+                        basePaise += StayPrices.hourly(stayPrices, sel.roomTypeId(), rtPrice, hours) * sel.count();
                     }
-                    default -> basePaise += rtPrice * nights * sel.count();
+                    default -> basePaise += StayPrices.nightly(stayPrices, sel.roomTypeId(), rtPrice, nights) * sel.count();
                 }
             }
             // Update rooms count to total of all selections
@@ -292,9 +296,9 @@ public class BookingService {
                     long hours = req.hours() != null ? req.hours()
                             : ChronoUnit.HOURS.between(req.checkIn(), req.checkOut());
                     if (hours <= 0) hours = 1;
-                    basePaise = baseRate * hours * rooms;
+                    basePaise = StayPrices.hourly(stayPrices, req.roomTypeId(), baseRate, hours) * rooms;
                 }
-                default -> basePaise = baseRate * nights * rooms;
+                default -> basePaise = StayPrices.nightly(stayPrices, req.roomTypeId(), baseRate, nights) * rooms;
             }
         }
         // PG/Co-living: charge only 1 month rent upfront (remaining months via monthly invoices)
@@ -634,6 +638,7 @@ public class BookingService {
                 String rtName = listingClient.getRoomTypeName(req.listingId(), sel.roomTypeId());
                 if (rtPrice <= 0) rtPrice = baseRate;
                 long selTotal;
+                long unitPrice = rtPrice;   // with pricing rules: the average per night / the day's hourly rate
                 switch (pricingUnit) {
                     case "MONTH" -> {
                         long fm = nights / 30;
@@ -646,16 +651,21 @@ public class BookingService {
                         long hrs = req.hours() != null ? req.hours()
                                 : ChronoUnit.HOURS.between(req.checkIn(), req.checkOut());
                         if (hrs <= 0) hrs = 1;
-                        selTotal = rtPrice * hrs * sel.count();
+                        unitPrice = StayPrices.hourly(stayPrices, sel.roomTypeId(), rtPrice, 1);
+                        selTotal = unitPrice * hrs * sel.count();
                     }
-                    default -> selTotal = rtPrice * sel.count() * nights;
+                    default -> {
+                        long perRoom = StayPrices.nightly(stayPrices, sel.roomTypeId(), rtPrice, nights);
+                        unitPrice = Math.round((double) perRoom / nights);
+                        selTotal = perRoom * sel.count();
+                    }
                 }
                 roomSelectionRepo.save(BookingRoomSelection.builder()
                         .bookingId(saved.getId())
                         .roomTypeId(sel.roomTypeId())
                         .roomTypeName(rtName != null ? rtName : "Room")
                         .count(sel.count())
-                        .pricePerUnitPaise(rtPrice)
+                        .pricePerUnitPaise(unitPrice)
                         .totalPaise(selTotal)
                         .build());
                 // Inventory is reserved on payment confirmation (holdInventory), NOT at
