@@ -207,6 +207,8 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
         // WhatsApp opt-in / opt-out form (no login)
         if (HttpMethod.POST.equals(method) && (path.equals("/api/v1/services/whatsapp/opt-in")
                 || path.equals("/api/v1/services/whatsapp/opt-out"))) return true;
+        // Meta WhatsApp webhook (GET check, POST events): signature-verified inside services-service
+        if (path.equals("/api/v1/services/whatsapp/webhook")) return true;
         // Services-leg storefront — public GET reads only (mirrors services-service SecurityConfig).
         // Vendor-owned reads (/me, /kyc-documents) and all writes still require auth and are NOT matched here.
         if (HttpMethod.GET.equals(method) && path.startsWith("/api/v1/services/")) {

@@ -107,6 +107,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/qr/scan").permitAll()
                         // WhatsApp opt-in / opt-out form (no login)
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/whatsapp/opt-in", "/api/v1/services/whatsapp/opt-out").permitAll()
+                        // Meta WhatsApp webhook: checked by signature / verify token in the controller
+                        .requestMatchers("/api/v1/services/whatsapp/webhook").permitAll()
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(e -> e

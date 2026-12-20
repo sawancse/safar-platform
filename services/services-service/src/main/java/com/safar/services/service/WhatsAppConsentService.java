@@ -70,7 +70,7 @@ public class WhatsAppConsentService {
             insert(phone, "OPT_OUT", null, null, null, null, source(source));
         }
         jdbc.update("update services.vendor_leads set status = 'NOT_INTERESTED', "
-                + "status_note = 'Asked to stop WhatsApp messages (web form)', updated_at = now() "
+                + "status_note = 'Asked to stop WhatsApp messages', updated_at = now() "
                 + "where phone = ? and status in ('NEW', 'INVITED')", phone);
     }
 

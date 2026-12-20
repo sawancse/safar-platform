@@ -92,3 +92,8 @@ springdoc:
 google:
   places:
     api-key: ${GOOGLE_PLACES_API_KEY:}
+
+# Meta WhatsApp Cloud API webhook. Empty = every webhook call is refused.
+whatsapp:
+  verify-token: ${WHATSAPP_VERIFY_TOKEN:}
+  app-secret: ${WHATSAPP_APP_SECRET:}
