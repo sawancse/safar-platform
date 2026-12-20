@@ -48,6 +48,7 @@ public class EventBookingService {
     private final EventBookingVendorRepository eventBookingVendorRepo;
     private final PaymentClient paymentClient;
     private final VenueCalendar venueCalendar;
+    private final ReviewMediaPolicy reviewMediaPolicy;
     /** Lazy: DepositService publishes through this service. */
     private final org.springframework.beans.factory.ObjectProvider<DepositService> depositServiceProvider;
 
@@ -626,13 +627,14 @@ public class EventBookingService {
 
     @Transactional
     public EventBooking rateEvent(UUID customerId, UUID eventId, int rating, String comment) {
-        return rateEvent(customerId, eventId, rating, comment, null, null, null);
+        return rateEvent(customerId, eventId, rating, comment, null, null, null, null);
     }
 
-    /** Overall stars + optional comment and aspect stars (quality / punctuality / value for money). */
+    /** Overall stars + optional comment, aspect stars (quality / punctuality / value for money), photos and videos. */
     @Transactional
     public EventBooking rateEvent(UUID customerId, UUID eventId, int rating, String comment,
-                                  Integer quality, Integer punctuality, Integer value) {
+                                  Integer quality, Integer punctuality, Integer value,
+                                  com.safar.services.dto.ReviewMediaRequest media) {
         for (Integer a : new Integer[]{quality, punctuality, value}) {
             if (a != null && (a < 1 || a > 5)) throw new IllegalArgumentException("Each star rating must be between 1 and 5");
         }
@@ -671,6 +673,10 @@ public class EventBookingService {
 
         event.setRatingGiven(rating);
         event.setReviewComment(comment == null || comment.isBlank() ? null : comment.trim());
+        if (media != null) {
+            event.setReviewPhotoUrls(reviewMediaPolicy.photos(customerId, media.photoUrls()));
+            event.setReviewVideoUrls(reviewMediaPolicy.videos(customerId, media.videoUrls()));
+        }
         event.setRatingQuality(quality);
         event.setRatingPunctuality(punctuality);
         event.setRatingValue(value);

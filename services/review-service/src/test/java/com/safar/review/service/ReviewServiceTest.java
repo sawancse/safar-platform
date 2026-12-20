@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -33,6 +34,8 @@ class ReviewServiceTest {
     @Mock BookingServiceClient bookingClient;
     @Mock KafkaTemplate<String, String> kafka;
 
+    @Spy ReviewMediaPolicy mediaPolicy = new ReviewMediaPolicy("api.bhramankaro.com,localhost");
+
     @InjectMocks ReviewService reviewService;
 
     private final UUID guestId    = UUID.randomUUID();
@@ -43,13 +46,13 @@ class ReviewServiceTest {
     private CreateReviewRequest simpleReq(UUID bookingId, short rating, String comment) {
         return new CreateReviewRequest(bookingId, rating, comment, null,
                 null, null, null, null, null, null,
-                null, null, null, null, null);
+                null, null, null, null, null, null);
     }
 
     private CreateReviewRequest fullReq(UUID bookingId, short rating, String comment) {
         return new CreateReviewRequest(bookingId, rating, comment, null,
                 (short) 5, (short) 4, (short) 4, (short) 5, (short) 5, (short) 4,
-                (short) 5, (short) 4, (short) 5, (short) 3, null);
+                (short) 5, (short) 4, (short) 5, (short) 3, null, null);
     }
 
     @Test
@@ -94,6 +97,27 @@ class ReviewServiceTest {
 
         assertThat(resp.ratingCleanliness()).isEqualTo((short) 5);
         assertThat(resp.ratingLocation()).isEqualTo((short) 4);
+    }
+
+    @Test
+    void createReview_withPhotosAndVideo_returnsThem() {
+        when(bookingClient.isConfirmedBookingOwner(bookingId, guestId)).thenReturn(true);
+        when(bookingClient.getHostIdForBooking(bookingId)).thenReturn(hostId);
+        when(bookingClient.getListingIdForBooking(bookingId)).thenReturn(listingId);
+        when(reviewRepo.save(any())).thenAnswer(inv -> {
+            Review r = inv.getArgument(0);
+            r.setId(UUID.randomUUID());
+            return r;
+        });
+        String base = "https://api.bhramankaro.com/api/v1/media/files/reviews/" + guestId + "/";
+
+        ReviewResponse resp = reviewService.createReview(guestId, new CreateReviewRequest(
+                bookingId, (short) 5, "Nice", List.of(base + "1-a.jpeg", base + "2-b.jpeg"),
+                null, null, null, null, null, null, null, null, null, null, null,
+                List.of(base + "3-c.mp4")));
+
+        assertThat(resp.guestPhotoUrls()).containsExactly(base + "1-a.jpeg", base + "2-b.jpeg");
+        assertThat(resp.guestVideoUrls()).containsExactly(base + "3-c.mp4");
     }
 
     @Test

@@ -6,3 +6,6 @@ pytest==8.2.0
 pytest-asyncio==0.23.6
 numpy==1.26.4
 python-dateutil==2.9.0
+anthropic==2.22.0
+redis==5.0.8
+tzdata==2024.1

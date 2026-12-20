@@ -123,9 +123,10 @@ public class ChefBookingController {
     public ResponseEntity<ChefBooking> rateBooking(Authentication auth,
                                                     @PathVariable UUID id,
                                                     @RequestParam int rating,
-                                                    @RequestParam(required = false) String comment) {
+                                                    @RequestParam(required = false) String comment,
+                                                    @RequestBody(required = false) com.safar.services.dto.ReviewMediaRequest media) {
         UUID customerId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(chefBookingService.rateBooking(customerId, id, rating, comment));
+        return ResponseEntity.ok(chefBookingService.rateBooking(customerId, id, rating, comment, media));
     }
 
     @PutMapping("/{id}")

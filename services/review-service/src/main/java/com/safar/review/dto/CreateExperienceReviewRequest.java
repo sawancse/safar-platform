@@ -16,5 +16,6 @@ public record CreateExperienceReviewRequest(
         List<String> guestPhotoUrls,
         @Min(1) @Max(5) Short ratingValue,
         @Min(1) @Max(5) Short ratingCommunication,
-        @Min(1) @Max(5) Short ratingAccuracy
+        @Min(1) @Max(5) Short ratingAccuracy,
+        List<String> guestVideoUrls
 ) {}

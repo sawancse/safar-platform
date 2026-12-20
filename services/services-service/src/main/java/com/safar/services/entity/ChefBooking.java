@@ -141,6 +141,13 @@ public class ChefBooking {
     @Column(name = "review_comment", columnDefinition = "TEXT")
     private String reviewComment;
 
+    /** Photos / videos attached to the review, comma-separated (V48). */
+    @Column(name = "review_photo_urls", columnDefinition = "TEXT")
+    private String reviewPhotoUrls;
+
+    @Column(name = "review_video_urls", columnDefinition = "TEXT")
+    private String reviewVideoUrls;
+
     @Column(name = "reminder_sent")
     @Builder.Default
     private Boolean reminderSent = false;

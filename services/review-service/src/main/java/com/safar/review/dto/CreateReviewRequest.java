@@ -23,5 +23,6 @@ public record CreateReviewRequest(
         @Min(1) @Max(5) Short ratingComfort,
         @Min(1) @Max(5) Short ratingFreeWifi,
         // Per-category text comments as JSON string: {"cleanliness":"...", "location":"..."}
-        String categoryComments
+        String categoryComments,
+        List<String> guestVideoUrls
 ) {}

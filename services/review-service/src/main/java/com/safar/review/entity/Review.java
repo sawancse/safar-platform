@@ -59,6 +59,9 @@ public class Review {
     @Column(name = "guest_photo_urls", columnDefinition = "TEXT")
     private String guestPhotoUrls;
 
+    @Column(name = "guest_video_urls", columnDefinition = "TEXT")
+    private String guestVideoUrls;
+
     @Column(name = "guest_name", length = 200)
     private String guestName;
 

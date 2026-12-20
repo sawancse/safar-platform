@@ -1,6 +1,9 @@
 package com.safar.services.dto;
 
 import com.safar.services.entity.EventBooking;
+import com.safar.services.service.ReviewMediaPolicy;
+
+import java.util.List;
 
 /**
  * A single public review for a vendor's storefront — the customer's rating +
@@ -18,7 +21,9 @@ public record StorefrontReviewResponse(
         Integer punctuality,
         Integer value,
         String vendorReply,
-        String vendorRepliedAt
+        String vendorRepliedAt,
+        List<String> photoUrls,
+        List<String> videoUrls
 ) {
     public static StorefrontReviewResponse from(EventBooking e) {
         return new StorefrontReviewResponse(
@@ -32,7 +37,9 @@ public record StorefrontReviewResponse(
                 e.getRatingPunctuality(),
                 e.getRatingValue(),
                 e.getVendorReply(),
-                e.getVendorRepliedAt() != null ? e.getVendorRepliedAt().toLocalDate().toString() : null
+                e.getVendorRepliedAt() != null ? e.getVendorRepliedAt().toLocalDate().toString() : null,
+                ReviewMediaPolicy.split(e.getReviewPhotoUrls()),
+                ReviewMediaPolicy.split(e.getReviewVideoUrls())
         );
     }
 

@@ -45,6 +45,8 @@ public class ChefProfileController {
                     m.put("customerName", b.getCustomerName());
                     m.put("rating", b.getRatingGiven());
                     m.put("comment", b.getReviewComment());
+                    m.put("photoUrls", com.safar.services.service.ReviewMediaPolicy.split(b.getReviewPhotoUrls()));
+                    m.put("videoUrls", com.safar.services.service.ReviewMediaPolicy.split(b.getReviewVideoUrls()));
                     m.put("serviceDate", b.getServiceDate());
                     m.put("createdAt", b.getUpdatedAt());
                     return m;
@@ -59,6 +61,8 @@ public class ChefProfileController {
                     m.put("customerName", e.getCustomerName());
                     m.put("rating", e.getRatingGiven());
                     m.put("comment", e.getReviewComment());
+                    m.put("photoUrls", com.safar.services.service.ReviewMediaPolicy.split(e.getReviewPhotoUrls()));
+                    m.put("videoUrls", com.safar.services.service.ReviewMediaPolicy.split(e.getReviewVideoUrls()));
                     m.put("serviceDate", e.getEventDate());
                     m.put("createdAt", e.getUpdatedAt());
                     return m;

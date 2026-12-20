@@ -124,4 +124,24 @@ class MediaServiceTest {
         verify(kafka).send(eq("media.uploaded"), eq(listingId.toString()),
                 argThat(event -> event.contains("APPROVED")));
     }
+
+    @Test
+    void uploadGeneric_reviews_acceptsPhotosAndVideosOnly() throws Exception {
+        UUID user = UUID.randomUUID();
+        var photo = new org.springframework.mock.web.MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[]{1});
+        var video = new org.springframework.mock.web.MockMultipartFile("file", "a.mov", "video/quicktime", new byte[]{1});
+        var html = new org.springframework.mock.web.MockMultipartFile("file", "a.html", "text/html", new byte[]{1});
+
+        assertThat(mediaService.uploadGeneric("reviews", photo, user)).contains("/reviews/" + user + "/").endsWith(".jpeg");
+        assertThat(mediaService.uploadGeneric("reviews", video, user)).endsWith(".mov");
+        assertThatThrownBy(() -> mediaService.uploadGeneric("reviews", html, user))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void uploadGeneric_sameMomentUploadsGetDifferentNames() throws Exception {
+        UUID user = UUID.randomUUID();
+        var f = new org.springframework.mock.web.MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[]{1});
+        assertThat(mediaService.uploadGeneric("reviews", f, user)).isNotEqualTo(mediaService.uploadGeneric("reviews", f, user));
+    }
 }
