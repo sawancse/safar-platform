@@ -348,7 +348,12 @@ final class LiteApiMapper {
     static String errorMessage(JsonNode root) {
         JsonNode e = root == null ? null : root.path("error");
         if (e == null || e.isMissingNode()) return null;
-        return e.path("message").asText(e.path("description").asText(null));
+        String message = e.path("message").asText(null);
+        String description = e.path("description").asText(null);
+        // The short message is often generic ("unable to process request"); the description says why.
+        if (message == null || message.isBlank()) return description;
+        if (description == null || description.isBlank() || description.equalsIgnoreCase(message)) return message;
+        return message + " (" + description + ")";
     }
 
     // ── helpers ─────────────────────────────────────────────────────────────

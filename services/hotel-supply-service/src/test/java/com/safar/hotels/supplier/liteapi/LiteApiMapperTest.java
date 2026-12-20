@@ -165,6 +165,9 @@ class LiteApiMapperTest {
         assertEquals("4005", LiteApiMapper.errorCode(err));
         assertEquals("duplicate", LiteApiMapper.errorMessage(err));
         assertNull(LiteApiMapper.errorCode(json("{'data':{}}")));
+        assertEquals("no availability found (provider price exceeds locked selling price)", LiteApiMapper.errorMessage(
+                json("{'error':{'code':2001,'message':'no availability found','description':'provider price exceeds locked selling price'}}")));
+        assertEquals("only description", LiteApiMapper.errorMessage(json("{'error':{'code':5000,'description':'only description'}}")));
     }
 
     @Test
