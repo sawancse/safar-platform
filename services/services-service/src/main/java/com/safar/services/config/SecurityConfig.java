@@ -105,6 +105,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/listings/*").permitAll()
                         // "Scan to book" QR: recording a scan is public (web /q redirect); stats need login
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/qr/scan").permitAll()
+                        // WhatsApp opt-in / opt-out form (no login)
+                        .requestMatchers(HttpMethod.POST, "/api/v1/services/whatsapp/opt-in", "/api/v1/services/whatsapp/opt-out").permitAll()
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(e -> e

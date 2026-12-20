@@ -772,6 +772,9 @@ export const adminApi = {
   listVendorLeads(token: string) {
     return axios.get(`${BASE}/services/admin/leads`, { headers: authHeaders(token) }).then(r => r.data);
   },
+  listWhatsAppConsents(token: string) {
+    return axios.get(`${BASE}/services/admin/whatsapp-consents`, { headers: authHeaders(token) }).then(r => r.data);
+  },
   importVendorLeads(body: { text: string; source: string; serviceType?: string; city?: string }, token: string) {
     return axios.post(`${BASE}/services/admin/leads/import`, body, { headers: authHeaders(token) }).then(r => r.data);
   },

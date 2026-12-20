@@ -3,7 +3,7 @@ import {
   Table, Tag, Typography, Button, Input, Select, message, Space, Tabs, Card, Row, Col, Statistic,
   Alert, Upload, Popconfirm, Tooltip, List,
 } from 'antd';
-import { WhatsAppOutlined, SearchOutlined, UploadOutlined, StopOutlined, ReloadOutlined } from '@ant-design/icons';
+import { WhatsAppOutlined, SearchOutlined, UploadOutlined, StopOutlined, ReloadOutlined, DownloadOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { adminApi } from '../lib/api';
 
@@ -225,6 +225,7 @@ export default function VendorLeadsPage() {
         { key: 'queue', label: 'Invite queue', children: queueTab },
         { key: 'google', label: 'Find on Google', children: <GoogleSearch token={token} onInvited={() => { setInvitedToday(n => n + 1); load(); }} /> },
         { key: 'import', label: 'Import numbers', children: <ImportBox token={token} onImported={load} /> },
+        { key: 'optins', label: 'WhatsApp opt-ins', children: <WhatsAppOptIns token={token} /> },
       ]} />
     </div>
   );
@@ -398,5 +399,50 @@ function ImportBox({ token, onImported }: { token: string; onImported: () => voi
         )}
       </Col>
     </Row>
+  );
+}
+
+type Consent = { phone: string; action: 'OPT_IN' | 'OPT_OUT'; name?: string; category?: string; city?: string; source: string; at: string };
+
+/** CSV cell; a leading = + - @ is neutralised so a spreadsheet never runs text typed into the public form. */
+const csvCell = (v?: string) => `"${(/^[=+\-@]/.test(v ?? '') ? "'" : '') + (v ?? '').replace(/"/g, '""')}"`;
+
+/** Everyone who used the form at bhramankaro.com/whatsapp. The CSV is read by the bulk sender (wa_bulk.py sync). */
+function WhatsAppOptIns({ token }: { token: string }) {
+  const [rows, setRows] = useState<Consent[]>([]);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    adminApi.listWhatsAppConsents(token).then(setRows).catch(e => message.error(errMsg(e, 'Could not load opt-ins')))
+      .finally(() => setLoading(false));
+  }, [token]);
+
+  const download = () => {
+    const lines = ['phone,action,name,category,city,source,at',
+      ...rows.map(r => [r.phone.replace('+', ''), r.action, r.name, r.category, r.city, r.source, r.at].map(csvCell).join(','))];
+    const url = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = `whatsapp-optins-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+    URL.revokeObjectURL(url);
+  };
+  const optedIn = rows.filter(r => r.action === 'OPT_IN').length;
+
+  return (
+    <>
+      <Space wrap style={{ marginBottom: 12 }}>
+        <Text strong>{optedIn} opted in · {rows.length - optedIn} stopped</Text>
+        <Button icon={<DownloadOutlined />} disabled={rows.length === 0} onClick={download}>Download CSV</Button>
+        <Text type="secondary">Share this link to collect opt-ins:</Text>
+        <Text copyable>https://bhramankaro.com/whatsapp</Text>
+      </Space>
+      <Table<Consent> rowKey="phone" size="small" loading={loading} dataSource={rows} scroll={{ x: true }} columns={[
+        { title: 'Name', dataIndex: 'name', render: v => v || '—' },
+        { title: 'Phone', dataIndex: 'phone', render: v => <Text copyable>{v}</Text> },
+        { title: 'Business', dataIndex: 'category', render: v => v || '—' },
+        { title: 'City', dataIndex: 'city', render: v => v || '—' },
+        { title: 'Status', dataIndex: 'action', render: v => v === 'OPT_IN' ? <Tag color="green">Opted in</Tag> : <Tag color="red">Stopped</Tag> },
+        { title: 'From', dataIndex: 'source' },
+        { title: 'When', dataIndex: 'at', render: v => new Date(v).toLocaleString('en-IN') },
+      ]} />
+    </>
   );
 }
