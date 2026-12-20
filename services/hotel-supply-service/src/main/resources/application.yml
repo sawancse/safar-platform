@@ -71,6 +71,7 @@ hotels:
     payment-method: ${LITEAPI_PAYMENT_METHOD:ACC_CREDIT_CARD}   # ACC_CREDIT_CARD | WALLET | CREDIT
     timeout-seconds: ${LITEAPI_TIMEOUT_SECONDS:20}
     max-rates-per-hotel: 5
+    margin: ${LITEAPI_MARGIN:3}                     # % LiteAPI adds to its price; 0 is refused at prebook
   tbo:
     enabled: ${TBO_HOTEL_ENABLED:false}
     username: ${TBO_HOTEL_USERNAME:}

@@ -43,6 +43,9 @@ public class HotelsProperties {
         private String paymentMethod = "ACC_CREDIT_CARD";
         private int timeoutSeconds = 20;
         private int maxRatesPerHotel = 5;
+        /** LiteAPI's own margin in % on search prices. 0 is refused at prebook (code 2001,
+         *  "provider price exceeds locked selling price", seen 2026-12-21); 1+ works. Our markup comes on top. */
+        private double margin = 3;
     }
 
     @Data

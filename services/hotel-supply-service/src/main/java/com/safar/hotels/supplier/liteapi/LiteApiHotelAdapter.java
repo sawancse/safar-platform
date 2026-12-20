@@ -26,7 +26,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * LiteAPI (Nuitée) v3.0. Search/data on {@code api.liteapi.travel}, prebook/book/cancel on
  * {@code book.liteapi.travel}. Auth header {@code X-API-Key}.
  *
- * We fetch NET rates ({@code margin: 0}); our MarkupService adds the margin. We are merchant
+ * Search asks for LiteAPI's price with {@code hotels.liteapi.margin} (default 3%; 0 is refused at
+ * prebook), then our MarkupService adds our own margin on top. We are merchant
  * of record, so booking pays LiteAPI with {@code hotels.liteapi.payment-method}
  * (default ACC_CREDIT_CARD = the company card saved in the LiteAPI dashboard).
  */
@@ -130,7 +131,7 @@ public class LiteApiHotelAdapter implements HotelSupplyAdapter {
             ArrayNode s = body.putArray("starRating");
             q.stars().forEach(s::add);
         }
-        body.put("margin", 0);                       // net rates; markup is ours
+        body.put("margin", cfg().getMargin());       // must be > 0 or prebook fails; our markup comes on top
         body.put("maxRatesPerHotel", cfg().getMaxRatesPerHotel());
         boolean pinFilter = q.pinPrefixes() != null && !q.pinPrefixes().isEmpty();
         // A state's bounding box spills into its neighbours; ask for more so the filter leaves enough.
