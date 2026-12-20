@@ -24,7 +24,7 @@ public class WhatsAppConsentService {
                     + "on this number. I can stop any time by replying STOP.");
 
     static final Set<String> CATEGORIES = Set.of("pg", "stay", "venue", "tent", "decorate", "mehndi", "makeup",
-            "cook", "photo", "rental", "other");
+            "cook", "photo", "driver", "rental", "other");
 
     private static final int MAX_PER_PHONE_PER_DAY = 5;
     private static final int MAX_OPT_INS_PER_HOUR = 300;   // the form needs no login, so cap a flood of fake sign-ups

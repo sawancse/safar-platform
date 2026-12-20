@@ -21,6 +21,13 @@ class WhatsAppConsentServiceTest {
     }
 
     @Test
+    void acceptsDrivers() {
+        service.optIn(new OptIn("9876543210", "Ravi", "driver", null, null, "v1", null));
+        verify(jdbc).update(startsWith("insert"), eq("+919876543210"), eq("OPT_IN"), eq("Ravi"), eq("driver"),
+                isNull(), isNull(), any(), eq("web"));
+    }
+
+    @Test
     void refusesWithoutConsentOrWithBadDetails() {
         assertThatThrownBy(() -> service.optIn(new OptIn("9876543210", "Sai", "pg", null, null, null, null))).hasMessageContaining("tick the box");
         assertThatThrownBy(() -> service.optIn(new OptIn("04012345678", "Sai", "pg", null, null, "v1", null))).hasMessageContaining("mobile number");
