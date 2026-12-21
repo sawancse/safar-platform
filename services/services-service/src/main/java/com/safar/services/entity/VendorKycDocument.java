@@ -51,6 +51,25 @@ public class VendorKycDocument {
     @Column(name = "rejection_reason", columnDefinition = "TEXT")
     private String rejectionReason;
 
+    // Automatic check at upload (PAN, driving licence): VALID | INVALID | UNAVAILABLE | SKIPPED
+    @Column(name = "check_outcome", length = 15)
+    private String checkOutcome;
+
+    @Column(name = "check_provider", length = 30)
+    private String checkProvider;
+
+    @Column(name = "check_message", length = 300)
+    private String checkMessage;
+
+    @Column(name = "check_name_on_record", length = 200)
+    private String checkNameOnRecord;
+
+    @Column(name = "check_name_matches")
+    private Boolean checkNameMatches;
+
+    @Column(name = "checked_at")
+    private OffsetDateTime checkedAt;
+
     @CreationTimestamp
     @Column(name = "uploaded_at", nullable = false, updatable = false)
     private OffsetDateTime uploadedAt;

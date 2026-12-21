@@ -51,5 +51,14 @@ public record HostKycDto(
         OffsetDateTime verifiedAt,
         OffsetDateTime rejectedAt,
         String rejectionReason,
-        int completionPercent
+        int completionPercent,
+        // Automatic checks: provider null = old flow (marked verified without any check)
+        String verificationProvider,
+        boolean aadhaarOtpPending,
+        String panNameOnRecord,
+        String aadhaarNameOnRecord,
+        String bankNameOnRecord,
+        String gstNameOnRecord,
+        Double faceMatchScore,
+        String checkNotes
 ) {}

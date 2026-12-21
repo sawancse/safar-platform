@@ -131,6 +131,45 @@ public class HostKyc {
     @Column(name = "business_type", length = 50)
     private String businessType;
 
+    // Automatic identity checks (V36). verificationProvider null = checked by the old
+    // flow, which marked everything verified without checking.
+    @Column(name = "verification_provider", length = 30)
+    private String verificationProvider;
+
+    @Column(name = "pan_name_on_record", length = 200)
+    private String panNameOnRecord;
+
+    @Column(name = "pan_verified_at")
+    private OffsetDateTime panVerifiedAt;
+
+    @Column(name = "aadhaar_otp_ref", length = 100)
+    private String aadhaarOtpRef;
+
+    @Column(name = "aadhaar_otp_sent_at")
+    private OffsetDateTime aadhaarOtpSentAt;
+
+    @Column(name = "aadhaar_name_on_record", length = 200)
+    private String aadhaarNameOnRecord;
+
+    @Column(name = "aadhaar_verified_at")
+    private OffsetDateTime aadhaarVerifiedAt;
+
+    @Column(name = "bank_name_on_record", length = 200)
+    private String bankNameOnRecord;
+
+    @Column(name = "bank_verified_at")
+    private OffsetDateTime bankVerifiedAt;
+
+    @Column(name = "gst_name_on_record", length = 200)
+    private String gstNameOnRecord;
+
+    @Column(name = "face_match_score")
+    private Double faceMatchScore;
+
+    /** Short notes from the checks for our team, e.g. "Bank: name at bank differs". */
+    @Column(name = "check_notes", length = 1000)
+    private String checkNotes;
+
     // Meta
     @Column(name = "submitted_at")
     private OffsetDateTime submittedAt;

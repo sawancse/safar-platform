@@ -5,6 +5,8 @@ import com.safar.user.entity.HostKyc;
 import com.safar.user.entity.enums.KycStatus;
 import com.safar.user.repository.HostKycRepository;
 import com.safar.user.repository.ProfileRepository;
+import com.safar.user.verification.IdVerificationService;
+import com.safar.user.verification.IdVerificationService.Verdict;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -12,7 +14,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -24,6 +29,10 @@ public class HostKycService {
     private final FraudCheckService fraudCheckService;
     private final TrustScoreService trustScoreService;
     private final ProfileRepository profileRepository;
+    private final IdVerificationService idChecks;
+
+    /** Minimum gap between two Aadhaar OTP requests. */
+    static final int OTP_RESEND_SECONDS = 30;
 
     public HostKycDto getKyc(UUID userId) {
         HostKyc kyc = kycRepository.findByUserId(userId)
@@ -49,13 +58,46 @@ public class HostKycService {
         });
 
         HostKyc kyc = getOrCreate(userId);
-        kyc.setFullLegalName(req.fullLegalName());
+        String name = req.fullLegalName().trim();
+        boolean nameChanged = !name.equals(kyc.getFullLegalName());
+        boolean panChanged = nameChanged || !req.panNumber().equals(kyc.getPanNumber())
+                || !Objects.equals(req.dateOfBirth(), kyc.getDateOfBirth());
+        boolean aadhaarChanged = nameChanged || !req.aadhaarNumber().equals(kyc.getAadhaarNumber());
+        checkDocumentsEditable(kyc, (panChanged || aadhaarChanged) && kyc.getFullLegalName() != null, false);
+
+        kyc.setFullLegalName(name);
         kyc.setDateOfBirth(req.dateOfBirth());
         kyc.setAadhaarNumber(req.aadhaarNumber());
         kyc.setPanNumber(req.panNumber());
-        // Auto-verify in dev mode (replace with actual API verification in prod)
-        kyc.setAadhaarVerified(true);
-        kyc.setPanVerified(true);
+
+        // PAN: checked now; a PAN that doesn't exist or belongs to someone else is refused.
+        if (panChanged || !Boolean.TRUE.equals(kyc.getPanVerified())) {
+            Verdict v = idChecks.pan(userId, req.panNumber(), name, req.dateOfBirth());
+            kyc.setVerificationProvider(v.provider());
+            if (v.refused()) {
+                throw new IllegalArgumentException("We couldn't verify this PAN: " + v.result().message());
+            }
+            if (Boolean.FALSE.equals(v.nameMatches())) {
+                throw new IllegalArgumentException("The name on this PAN doesn't match the name you entered. "
+                        + "Enter your full name exactly as it appears on your PAN card.");
+            }
+            kyc.setPanVerified(v.passed());
+            kyc.setPanVerifiedAt(v.passed() ? OffsetDateTime.now() : null);
+            kyc.setPanNameOnRecord(v.result().nameOnRecord());
+            note(kyc, "PAN", v.unavailable() ? "not checked automatically (" + v.result().message() + ")" : null);
+        }
+
+        // Aadhaar: confirmed by an OTP to the Aadhaar-linked mobile (confirmAadhaarOtp).
+        if (aadhaarChanged) {
+            kyc.setAadhaarVerified(false);
+            kyc.setAadhaarVerifiedAt(null);
+            kyc.setAadhaarNameOnRecord(null);
+            kyc.setAadhaarOtpRef(null);
+            kyc.setAadhaarOtpSentAt(null);
+        }
+        if (!Boolean.TRUE.equals(kyc.getAadhaarVerified()) && !otpRecentlySent(kyc)) {
+            startAadhaarOtp(userId, kyc);
+        }
         recomputeStatus(kyc);
         HostKycDto dto = toDto(kycRepository.save(kyc));
         // Recalculate trust score after identity update
@@ -90,12 +132,29 @@ public class HostKycService {
         });
 
         HostKyc kyc = getOrCreate(userId);
+        boolean changed = !req.bankAccountNumber().equals(kyc.getBankAccountNumber())
+                || !req.bankIfsc().equals(kyc.getBankIfsc())
+                || !req.bankAccountName().equals(kyc.getBankAccountName());
         kyc.setBankAccountName(req.bankAccountName());
         kyc.setBankAccountNumber(req.bankAccountNumber());
         kyc.setBankIfsc(req.bankIfsc());
         kyc.setBankName(req.bankName());
-        // Auto-verify in dev mode
-        kyc.setBankVerified(true);
+        if (changed || !Boolean.TRUE.equals(kyc.getBankVerified())) {
+            Verdict v = idChecks.bank(userId, req.bankAccountNumber(), req.bankIfsc(), req.bankAccountName(),
+                    kyc.getFullLegalName(), kyc.getBusinessName());
+            kyc.setVerificationProvider(v.provider());
+            if (v.refused()) {
+                throw new IllegalArgumentException("We couldn't verify this bank account: " + v.result().message()
+                        + ". Please check the account number and IFSC.");
+            }
+            // Payouts need bankVerified; a name that differs (joint or business account) waits for our team.
+            kyc.setBankVerified(v.passed());
+            kyc.setBankVerifiedAt(v.passed() ? OffsetDateTime.now() : null);
+            kyc.setBankNameOnRecord(v.result().nameOnRecord());
+            note(kyc, "Bank", Boolean.FALSE.equals(v.nameMatches())
+                    ? "the account holder's name at the bank differs from your KYC name; our team will check it"
+                    : v.unavailable() ? "not checked automatically (" + v.result().message() + ")" : null);
+        }
         recomputeStatus(kyc);
         HostKycDto dto = toDto(kycRepository.save(kyc));
         // Recalculate trust score after bank update
@@ -106,11 +165,25 @@ public class HostKycService {
     @Transactional
     public HostKycDto updateBusiness(UUID userId, UpdateKycBusinessRequest req) {
         HostKyc kyc = getOrCreate(userId);
-        kyc.setGstin(req.gstin());
+        String gstin = req.gstin() == null || req.gstin().isBlank() ? null : req.gstin().trim().toUpperCase();
+        boolean changed = !Objects.equals(gstin, kyc.getGstin());
+        kyc.setGstin(gstin);
         kyc.setBusinessName(req.businessName());
         kyc.setBusinessType(req.businessType());
-        if (req.gstin() != null && !req.gstin().isBlank()) {
-            kyc.setGstVerified(true); // auto-verify in dev
+        if (gstin == null) {
+            kyc.setGstVerified(false);
+            kyc.setGstNameOnRecord(null);
+            note(kyc, "GST", null);
+        } else if (changed || !Boolean.TRUE.equals(kyc.getGstVerified())) {
+            if (!gstin.matches("[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]")) {
+                throw new IllegalArgumentException("Please enter a valid 15-character GSTIN");
+            }
+            Verdict v = idChecks.gstin(userId, gstin);
+            kyc.setVerificationProvider(v.provider());
+            if (v.refused()) throw new IllegalArgumentException("We couldn't verify this GSTIN: " + v.result().message());
+            kyc.setGstVerified(v.passed());
+            kyc.setGstNameOnRecord(v.result().nameOnRecord());
+            note(kyc, "GST", v.unavailable() ? "not checked automatically (" + v.result().message() + ")" : null);
         }
         return toDto(kycRepository.save(kyc));
     }
@@ -135,6 +208,7 @@ public class HostKycService {
             kyc.setFaceVideoReviewedBy(null);
             kyc.setFaceVideoRejectReason(null);
         }
+        if (selfieUrl != null || aadhaarFrontUrl != null) runFaceMatch(userId, kyc);
         log.info("Host KYC documents updated for user {}", userId);
         return toDto(kycRepository.save(kyc));
     }
@@ -162,6 +236,88 @@ public class HostKycService {
                     ? "Your face video is already approved and can't be replaced. Contact support if it needs to change."
                     : "Your face video is being reviewed by our team. You can record a new one if they ask for it.");
         }
+    }
+
+    /** Sends (again) the Aadhaar OTP for the number already saved. */
+    @Transactional
+    public HostKycDto sendAadhaarOtp(UUID userId) {
+        HostKyc kyc = getOrCreate(userId);
+        if (kyc.getAadhaarNumber() == null) throw new IllegalStateException("Save your Aadhaar number first");
+        if (Boolean.TRUE.equals(kyc.getAadhaarVerified())) throw new IllegalStateException("Your Aadhaar is already verified");
+        if (otpRecentlySent(kyc)) {
+            throw new IllegalStateException("Please wait " + OTP_RESEND_SECONDS + " seconds before asking for another OTP");
+        }
+        startAadhaarOtp(userId, kyc);
+        return toDto(kycRepository.save(kyc));
+    }
+
+    @Transactional
+    public HostKycDto confirmAadhaarOtp(UUID userId, String otp) {
+        HostKyc kyc = getOrCreate(userId);
+        if (Boolean.TRUE.equals(kyc.getAadhaarVerified())) return toDto(kyc);
+        if (otp == null || !otp.trim().matches("\\d{4,8}")) throw new IllegalArgumentException("Enter the OTP sent to your mobile");
+        if (kyc.getAadhaarOtpRef() == null) throw new IllegalStateException("Ask for an OTP first");
+        Verdict v = idChecks.confirmAadhaarOtp(userId, kyc.getAadhaarOtpRef(), otp.trim(), kyc.getFullLegalName());
+        kyc.setVerificationProvider(v.provider());
+        if (v.unavailable()) {
+            throw new IllegalStateException("We couldn't reach the Aadhaar service. Please try again in a few minutes.");
+        }
+        if (v.refused()) throw new IllegalArgumentException(v.result().message());
+        if (Boolean.FALSE.equals(v.nameMatches())) {
+            throw new IllegalArgumentException("The name on your Aadhaar doesn't match the name you entered. "
+                    + "Correct your name to match your Aadhaar, then verify again.");
+        }
+        kyc.setAadhaarVerified(true);
+        kyc.setAadhaarVerifiedAt(OffsetDateTime.now());
+        kyc.setAadhaarNameOnRecord(v.result().nameOnRecord());
+        kyc.setAadhaarOtpRef(null);
+        note(kyc, "Aadhaar", null);
+        runFaceMatch(userId, kyc);
+        recomputeStatus(kyc);
+        HostKycDto dto = toDto(kycRepository.save(kyc));
+        trustScoreService.calculateTrustScore(userId);
+        return dto;
+    }
+
+    private void startAadhaarOtp(UUID userId, HostKyc kyc) {
+        Verdict v = idChecks.startAadhaarOtp(userId, kyc.getAadhaarNumber());
+        kyc.setVerificationProvider(v.provider());
+        if (v.refused()) throw new IllegalArgumentException(v.result().message());
+        if (v.unavailable()) {
+            kyc.setAadhaarOtpRef(null);
+            note(kyc, "Aadhaar", "not checked automatically (" + v.result().message() + ")");
+            return;
+        }
+        kyc.setAadhaarOtpRef(v.result().reference());
+        kyc.setAadhaarOtpSentAt(OffsetDateTime.now());
+    }
+
+    private static boolean otpRecentlySent(HostKyc kyc) {
+        return kyc.getAadhaarOtpRef() != null && kyc.getAadhaarOtpSentAt() != null
+                && kyc.getAadhaarOtpSentAt().isAfter(OffsetDateTime.now().minusSeconds(OTP_RESEND_SECONDS));
+    }
+
+    /** Selfie vs the photo on the Aadhaar card. Never blocks; a low score is a note for our team. */
+    private void runFaceMatch(UUID userId, HostKyc kyc) {
+        if (kyc.getSelfieUrl() == null || kyc.getAadhaarFrontUrl() == null) return;
+        Verdict v = idChecks.faceMatch(userId, kyc.getSelfieUrl(), kyc.getAadhaarFrontUrl());
+        kyc.setFaceMatchScore(v.result().score());
+        note(kyc, "Face", v.refused() ? "the selfie doesn't seem to match the Aadhaar photo" : null);
+    }
+
+    /** One line per check ("Bank: ..."); null text removes that check's line. */
+    static void note(HostKyc kyc, String key, String text) {
+        Map<String, String> lines = new LinkedHashMap<>();
+        if (kyc.getCheckNotes() != null) {
+            for (String l : kyc.getCheckNotes().split("\n")) {
+                int i = l.indexOf(": ");
+                if (i > 0) lines.put(l.substring(0, i), l.substring(i + 2));
+            }
+        }
+        if (text == null) lines.remove(key); else lines.put(key, text);
+        String joined = lines.entrySet().stream().map(e -> e.getKey() + ": " + e.getValue())
+                .reduce((a, b) -> a + "\n" + b).orElse(null);
+        kyc.setCheckNotes(joined != null && joined.length() > 1000 ? joined.substring(0, 1000) : joined);
     }
 
     @Transactional
@@ -205,11 +361,13 @@ public class HostKycService {
         if (kyc.getStatus() == KycStatus.VERIFIED || kyc.getStatus() == KycStatus.REJECTED) {
             return;
         }
-        boolean identityDone = Boolean.TRUE.equals(kyc.getAadhaarVerified())
-                && Boolean.TRUE.equals(kyc.getPanVerified());
+        // Steps count as done once the details are in. The *Verified flags only come from
+        // real checks, and our team approves the KYC with those results in front of them.
+        boolean identityDone = kyc.getFullLegalName() != null && kyc.getAadhaarNumber() != null
+                && kyc.getPanNumber() != null;
         boolean addressDone = kyc.getAddressLine1() != null && kyc.getCity() != null
                 && kyc.getPincode() != null;
-        boolean bankDone = Boolean.TRUE.equals(kyc.getBankVerified());
+        boolean bankDone = kyc.getBankAccountNumber() != null && kyc.getBankIfsc() != null;
 
         KycStatus next;
         if (identityDone && addressDone && bankDone) {
@@ -392,7 +550,11 @@ public class HostKycService {
                 k.getGstin(), k.getGstVerified(),
                 k.getBusinessName(), k.getBusinessType(),
                 k.getSubmittedAt(), k.getVerifiedAt(), k.getRejectedAt(),
-                k.getRejectionReason(), calcCompletion(k)
+                k.getRejectionReason(), calcCompletion(k),
+                k.getVerificationProvider(),
+                k.getAadhaarOtpRef() != null && !Boolean.TRUE.equals(k.getAadhaarVerified()),
+                k.getPanNameOnRecord(), k.getAadhaarNameOnRecord(), k.getBankNameOnRecord(),
+                k.getGstNameOnRecord(), k.getFaceMatchScore(), k.getCheckNotes()
         );
     }
 }

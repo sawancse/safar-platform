@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.safar.services.entity.enums.KycDocumentType;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -38,6 +39,8 @@ public class KycDocumentService {
 
     private final VendorKycDocumentRepository kycRepo;
     private final ServiceListingRepository listingRepo;
+    private final IdCheckClient idChecks;
+    private final UserClient userClient;
 
     @Transactional
     public VendorKycDocument upload(UUID listingId, UploadKycDocumentRequest req, UUID vendorUserId) {
@@ -60,20 +63,78 @@ public class KycDocumentService {
                         .allMatch(l -> l.getStatus() == ServiceListingStatus.DRAFT)
                 : listing.getStatus() == ServiceListingStatus.DRAFT;
         existing.forEach(d -> checkReplaceable(d, inDraft));
+
+        // Check the number before the old document is replaced, so a refused one changes nothing.
+        String number = req.documentNumber() == null ? null : req.documentNumber().trim();
+        IdCheckClient.Result check = autoCheck(req.documentType(), number, req, vendorUserId);
         existing.forEach(d -> kycRepo.deleteById(d.getId()));
 
+        LocalDate expires = req.expiresAt();
+        if (expires == null && check != null && check.validTill() != null) {
+            try { expires = LocalDate.parse(check.validTill()); } catch (Exception ignored) { /* keep null */ }
+        }
         VendorKycDocument doc = VendorKycDocument.builder()
                 .serviceListingId(listingId)
                 .documentType(req.documentType())
                 .documentUrl(req.documentUrl())
-                .documentNumber(req.documentNumber())
+                .documentNumber(number == null || number.isEmpty() ? null : number)
                 .verificationStatus(KycVerificationStatus.PENDING)
-                .expiresAt(req.expiresAt())
+                .expiresAt(expires)
                 .build();
+        if (check != null) {
+            doc.setCheckOutcome(check.outcome());
+            doc.setCheckProvider(check.provider());
+            doc.setCheckMessage(Boolean.FALSE.equals(check.nameMatches())
+                    ? "Name on record differs from the vendor's name" : check.message());
+            doc.setCheckNameOnRecord(check.nameOnRecord());
+            doc.setCheckNameMatches(check.nameMatches());
+            doc.setCheckedAt(OffsetDateTime.now());
+        }
 
         VendorKycDocument saved = kycRepo.save(doc);
         log.info("KYC doc uploaded: listing={} type={} status=PENDING", listingId, req.documentType());
         return saved;
+    }
+
+    /**
+     * PAN and driving licence numbers are checked as they are uploaded. A number the
+     * issuer says doesn't exist (or an expired licence) is refused with a clear message.
+     * Anything else (passed, name differs, service down, no number given) is saved with
+     * the result for our team, who still approve every document.
+     * Returns null for document types that have no automatic check.
+     */
+    IdCheckClient.Result autoCheck(KycDocumentType type, String number, UploadKycDocumentRequest req, UUID vendorUserId) {
+        if (type != KycDocumentType.PAN && type != KycDocumentType.DRIVING_LICENSE) return null;
+        if (number == null || number.isEmpty()) {
+            return new IdCheckClient.Result("SKIPPED", false, null, null, "No number given, so it was not checked", null, null);
+        }
+        String name = req.holderName() != null && !req.holderName().isBlank() ? req.holderName().trim() : vendorName(vendorUserId);
+        IdCheckClient.Result r;
+        if (type == KycDocumentType.PAN) {
+            String pan = number.toUpperCase(java.util.Locale.ROOT);
+            if (!pan.matches("[A-Z]{5}[0-9]{4}[A-Z]")) throw new IllegalArgumentException("Please enter a valid 10-character PAN, like ABCDE1234F");
+            r = idChecks.pan(vendorUserId, pan, name);
+            if (r.refused()) throw new IllegalArgumentException("We couldn't verify this PAN: " + r.message());
+        } else {
+            String dl = number.toUpperCase(java.util.Locale.ROOT).replaceAll("[\\s-]", "");
+            if (!dl.matches("[A-Z]{2}[0-9]{2}[0-9A-Z]{7,14}")) {
+                throw new IllegalArgumentException("Please enter your driving licence number as printed, like KA0120190001234");
+            }
+            if (req.dateOfBirth() == null) {
+                return new IdCheckClient.Result("SKIPPED", false, null, null,
+                        "No date of birth given, so the licence was not checked", null, null);
+            }
+            r = idChecks.drivingLicence(vendorUserId, dl, req.dateOfBirth(), name);
+            if (r.refused()) throw new IllegalArgumentException("We couldn't verify this driving licence: " + r.message());
+        }
+        log.info("KYC {} auto-check for vendor {}: {}{}", type, vendorUserId, r.outcome(),
+                Boolean.FALSE.equals(r.nameMatches()) ? " (name differs)" : "");
+        return r;
+    }
+
+    private String vendorName(UUID vendorUserId) {
+        UserClient.UserInfo u = userClient.getUser(vendorUserId);
+        return u == null || u.name() == null || u.name().isBlank() ? null : u.name();
     }
 
     /**
@@ -156,7 +217,8 @@ public class KycDocumentService {
             rows.add(new AdminKycDocRow(d.getId(), l.getId(), l.getVendorUserId(), l.getBusinessName(),
                     l.getVendorSlug(), l.getServiceType(), l.getStatus().name(),
                     d.getDocumentType().name(), d.getDocumentUrl(), d.getDocumentNumber(),
-                    d.getVerificationStatus().name(), d.getRejectionReason(), d.getUploadedAt()));
+                    d.getVerificationStatus().name(), d.getRejectionReason(), d.getUploadedAt(),
+                    d.getCheckOutcome(), d.getCheckProvider(), d.getCheckMessage()));
         }
         return rows;
     }
@@ -165,7 +227,8 @@ public class KycDocumentService {
                                  String vendorSlug, String serviceType, String listingStatus,
                                  String documentType, String documentUrl, String documentNumber,
                                  String verificationStatus, String rejectionReason,
-                                 OffsetDateTime uploadedAt) {}
+                                 OffsetDateTime uploadedAt,
+                                 String checkOutcome, String checkProvider, String checkMessage) {}
 
     @Transactional(readOnly = true)
     public List<VendorKycDocument> listForListing(UUID listingId, UUID requesterUserId, boolean isAdmin) {

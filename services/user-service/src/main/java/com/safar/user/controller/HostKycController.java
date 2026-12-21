@@ -31,6 +31,20 @@ public class HostKycController {
         return ResponseEntity.ok(kycService.updateIdentity(userId, req));
     }
 
+    /** Sends (again) an OTP to the mobile linked to the saved Aadhaar. */
+    @PostMapping("/aadhaar-otp")
+    public ResponseEntity<HostKycDto> sendAadhaarOtp(Authentication auth) {
+        UUID userId = UUID.fromString(auth.getName());
+        return ResponseEntity.ok(kycService.sendAadhaarOtp(userId));
+    }
+
+    @PostMapping("/aadhaar-otp/verify")
+    public ResponseEntity<HostKycDto> verifyAadhaarOtp(Authentication auth,
+                                                        @RequestBody java.util.Map<String, String> body) {
+        UUID userId = UUID.fromString(auth.getName());
+        return ResponseEntity.ok(kycService.confirmAadhaarOtp(userId, body.get("otp")));
+    }
+
     @PutMapping("/address")
     public ResponseEntity<HostKycDto> updateAddress(Authentication auth,
                                                      @Valid @RequestBody UpdateKycAddressRequest req) {

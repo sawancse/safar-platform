@@ -84,6 +84,13 @@ encryption:
 jwt:
   secret: ${JWT_SECRET:l0UNaBuoYCf7Y/G8G1bihPxkUI7NZuPaZdzTbbEYqzM=}
 
+kyc:
+  verification:
+    # sandbox = test provider (fixed test values, no real check) | none = no automatic checks.
+    # A real vendor (Cashfree/Surepass/HyperVerge/Digio) is added as another provider.
+    provider: ${KYC_VERIFICATION_PROVIDER:sandbox}
+    daily-limit: ${KYC_VERIFICATION_DAILY_LIMIT:10}   # checks per person per check type per 24 h
+
 management:
   endpoint:
     health:
