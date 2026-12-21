@@ -131,4 +131,14 @@ public interface EventBookingRepository extends JpaRepository<EventBooking, UUID
                     THEN eb.menu_description::jsonb ->> 'type' END) = 'VENUE'
         """, nativeQuery = true)
     List<EventBooking> findUnpaidVenueHolds(@Param("before") java.time.OffsetDateTime before);
+
+    /** Bookings still waiting on the vendor or on the advance whose service date is today or earlier. */
+    @Query("""
+        SELECT e FROM EventBooking e
+        WHERE e.status IN :statuses
+          AND e.advanceRazorpayPaymentId IS NULL
+          AND e.eventDate <= :lastDate
+        """)
+    List<EventBooking> findUnpaidDueBy(@Param("statuses") java.util.Collection<EventBookingStatus> statuses,
+                                       @Param("lastDate") LocalDate lastDate);
 }

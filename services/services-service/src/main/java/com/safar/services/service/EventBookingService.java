@@ -843,6 +843,46 @@ public class EventBookingService {
         return saved;
     }
 
+    /**
+     * Closes a booking whose service time has passed while it still waited on the vendor
+     * (INQUIRY / QUOTED) or on the customer's advance (CONFIRMED). Re-checked here, so a
+     * booking paid or cancelled in the meantime is left alone (returns null). Open vendor
+     * assignments are cancelled too, so it leaves the vendor's to-do list.
+     *
+     * @param notify false for old backlog rows, so customers aren't messaged about long-past dates
+     */
+    @Transactional
+    public EventBooking expireUnpaid(UUID eventId, String reason, boolean notify) {
+        EventBooking event = eventRepo.findById(eventId).orElse(null);
+        if (event == null) return null;
+        EventBookingStatus st = event.getStatus();
+        if (st != EventBookingStatus.INQUIRY && st != EventBookingStatus.QUOTED && st != EventBookingStatus.CONFIRMED) return null;
+        if (event.getAdvanceRazorpayPaymentId() != null) return null;
+
+        event.setStatus(EventBookingStatus.CANCELLED);
+        event.setCancellationReason(reason);
+        event.setCancelledAt(OffsetDateTime.now());
+        EventBooking saved = eventRepo.save(event);
+        for (EventBookingVendor v : eventBookingVendorRepo.findByEventBookingIdOrderByCreatedAtDesc(eventId)) {
+            if (v.getStatus() == VendorAssignmentStatus.ASSIGNED || v.getStatus() == VendorAssignmentStatus.CONFIRMED) {
+                v.setStatus(VendorAssignmentStatus.CANCELLED);
+                v.setCancelledAt(OffsetDateTime.now());
+                v.setCancelReason(reason);
+                v.setRespondBy(null);
+                eventBookingVendorRepo.save(v);
+            }
+        }
+        releaseCalendarHold(saved);
+        refundDepositOnCancel(saved);
+        withdrawRatingOnCancel(saved);
+        log.info("Event booking {} expired ({}): {}", saved.getBookingRef(), st, reason);
+        if (notify) {
+            try { kafka.send("event.booking.cancelled", saved.getId().toString(), buildEventJson(saved)); }
+            catch (Exception e) { log.warn("Kafka event.booking.cancelled failed: {}", e.getMessage()); }
+        }
+        return saved;
+    }
+
     @Transactional
     public EventBooking adminCompleteEvent(UUID eventId) {
         EventBooking event = eventRepo.findById(eventId)

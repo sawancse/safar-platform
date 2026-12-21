@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button, Modal, Space, Tag, Typography } from 'antd';
 import { adminApi } from '../lib/api';
+import Logo from './Logo';
 
 const { Text } = Typography;
 
@@ -47,7 +48,10 @@ export default function PartnerAgreementStatus({ userId, token }: { userId: stri
       <Modal open={!!view} onCancel={() => setView(null)} footer={null} width={760} title={view?.row.referenceNo}>
         {view && (
           <>
-            <div style={{ maxHeight: 480, overflowY: 'auto', border: '1px solid #eee', padding: 16, borderRadius: 8 }}
+            <div style={{ border: '1px solid #eee', borderBottom: '2px solid #EA580C', borderRadius: '8px 8px 0 0', padding: '10px 16px' }}>
+              <Logo size={28} fontSize={18} />
+            </div>
+            <div style={{ maxHeight: 480, overflowY: 'auto', border: '1px solid #eee', borderTop: 0, padding: 16, borderRadius: '0 0 8px 8px' }}
               dangerouslySetInnerHTML={{ __html: view.html }} />
             <div style={{ fontSize: 12, color: '#6b7280', marginTop: 12, wordBreak: 'break-all' }}>
               Version {view.row.templateVersion} · created {when(view.row.createdAt)}

@@ -89,6 +89,28 @@ public class PaymentClient {
         return out;
     }
 
+    /**
+     * Booking ids with a captured payment recorded by payment-service, or null when payment-service
+     * could not be asked (callers that cancel must then do nothing, not assume "unpaid").
+     */
+    public java.util.Set<UUID> bookingsWithCapturedPayment(java.util.Collection<UUID> bookingIds) {
+        java.util.Set<UUID> out = new java.util.HashSet<>();
+        if (bookingIds == null || bookingIds.isEmpty()) return out;
+        HttpHeaders h = new HttpHeaders();
+        h.setContentType(MediaType.APPLICATION_JSON);
+        try {
+            String json = restTemplate.postForObject(paymentServiceUrl + "/api/v1/internal/payments/captured-for-bookings",
+                    new HttpEntity<>(Map.of("bookingIds", bookingIds), h), String.class);
+            for (JsonNode n : objectMapper.readTree(json == null ? "[]" : json)) {
+                out.add(UUID.fromString(n.path("bookingId").asText()));
+            }
+            return out;
+        } catch (Exception e) {
+            log.warn("Captured-payments lookup failed: {}", e.getMessage());
+            return null;
+        }
+    }
+
     private String errorOf(String json) {
         try {
             JsonNode n = objectMapper.readTree(json);
