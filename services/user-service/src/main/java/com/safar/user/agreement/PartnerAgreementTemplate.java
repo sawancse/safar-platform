@@ -31,7 +31,7 @@ public class PartnerAgreementTemplate {
     private final String jurisdiction;
 
     public PartnerAgreementTemplate(
-            @Value("${partner-agreement.company.legal-name:BhramanKaro}") String companyName,
+            @Value("${partner-agreement.company.legal-name:BhramanTech}") String companyName,
             @Value("${partner-agreement.company.address:}") String companyAddress,
             @Value("${partner-agreement.jurisdiction:}") String jurisdiction) {
         this.companyName = companyName;

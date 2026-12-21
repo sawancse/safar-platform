@@ -94,10 +94,10 @@ kyc:
 partner-agreement:
   company:
     # The company's registered legal name and address, printed on every partner agreement.
-    legal-name: ${AGREEMENT_COMPANY_LEGAL_NAME:BhramanKaro}
-    address: ${AGREEMENT_COMPANY_ADDRESS:}
+    legal-name: ${AGREEMENT_COMPANY_LEGAL_NAME:BhramanTech}
+    address: ${AGREEMENT_COMPANY_ADDRESS:Bangalore, Karnataka}
   # City whose courts handle disputes; blank = "the place of the Company's registered office".
-  jurisdiction: ${AGREEMENT_JURISDICTION:}
+  jurisdiction: ${AGREEMENT_JURISDICTION:Bangalore}
 
 management:
   endpoint:
