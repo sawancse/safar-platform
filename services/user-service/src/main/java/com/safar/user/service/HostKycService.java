@@ -5,9 +5,6 @@ import com.safar.user.entity.HostKyc;
 import com.safar.user.entity.enums.KycStatus;
 import com.safar.user.repository.HostKycRepository;
 import com.safar.user.repository.ProfileRepository;
-import com.safar.user.agreement.PartnerAgreement;
-import com.safar.user.agreement.PartnerAgreementService;
-import com.safar.user.agreement.PartnerAgreementTemplate;
 import com.safar.user.verification.IdVerificationService;
 import com.safar.user.verification.IdVerificationService.Verdict;
 import lombok.RequiredArgsConstructor;
@@ -33,7 +30,6 @@ public class HostKycService {
     private final TrustScoreService trustScoreService;
     private final ProfileRepository profileRepository;
     private final IdVerificationService idChecks;
-    private final PartnerAgreementService agreements;
 
     /** Minimum gap between two Aadhaar OTP requests. */
     static final int OTP_RESEND_SECONDS = 30;
@@ -347,7 +343,6 @@ public class HostKycService {
         }
         kyc.setStatus(KycStatus.SUBMITTED);
         kyc.setSubmittedAt(OffsetDateTime.now());
-        ensureHostAgreement(kyc);
         log.info("Host KYC submitted for user {}", userId);
         return toDto(kycRepository.save(kyc));
     }
@@ -384,36 +379,10 @@ public class HostKycService {
         } else {
             next = KycStatus.NOT_STARTED;
         }
-        KycStatus before = kyc.getStatus();
         kyc.setStatus(next);
         if (next == KycStatus.SUBMITTED && kyc.getSubmittedAt() == null) {
             kyc.setSubmittedAt(OffsetDateTime.now());
         }
-        if (next == KycStatus.SUBMITTED && before != KycStatus.SUBMITTED) ensureHostAgreement(kyc);
-    }
-
-    /**
-     * The host partner agreement is created automatically once KYC is submitted, filled
-     * in from the KYC details. Hosts who submitted earlier get theirs the first time they
-     * open their agreements.
-     */
-    @Transactional
-    public void ensureHostAgreementIfDue(UUID userId) {
-        kycRepository.findByUserId(userId)
-                .filter(k -> k.getStatus() == KycStatus.SUBMITTED || k.getStatus() == KycStatus.VERIFIED)
-                .ifPresent(this::ensureHostAgreement);
-    }
-
-    private void ensureHostAgreement(HostKyc k) {
-        if (k.getFullLegalName() == null || k.getFullLegalName().isBlank()) return;
-        var profile = profileRepository.findByUserId(k.getUserId()).orElse(null);
-        String pan = k.getPanNumber();
-        String panMasked = pan != null && pan.length() == 10 ? "XXXXXX" + pan.substring(6) : null;
-        String address = java.util.stream.Stream.of(k.getAddressLine1(), k.getAddressLine2(), k.getCity(), k.getState(), k.getPincode())
-                .filter(x -> x != null && !x.isBlank()).reduce((a, b) -> a + ", " + b).orElse(null);
-        agreements.ensure(k.getUserId(), PartnerAgreement.PartnerType.HOST, new PartnerAgreementTemplate.Details(
-                k.getFullLegalName(), k.getBusinessName(), panMasked, address,
-                profile != null ? profile.getPhone() : null, profile != null ? profile.getEmail() : null, null), null);
     }
 
     // Admin endpoints

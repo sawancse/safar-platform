@@ -44,8 +44,7 @@ class HostKycVerificationTest {
                 .thenReturn(new FraudCheckService.FraudCheckResult(0, List.of(), false));
         IdVerificationService ids = new IdVerificationService(new SandboxIdVerificationProvider(),
                 mock(IdVerificationCheckRepository.class), 10, null);
-        service = new HostKycService(kycRepo, fraud, trust, profiles, ids,
-                mock(com.safar.user.agreement.PartnerAgreementService.class));
+        service = new HostKycService(kycRepo, fraud, trust, profiles, ids);
     }
 
     private UpdateKycIdentityRequest identity(String name, String pan, String aadhaar) {
