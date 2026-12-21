@@ -5,7 +5,7 @@ import {
 } from 'antd';
 import { CheckOutlined, CloseOutlined, EyeOutlined, StopOutlined, RedoOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
-import { adminApi } from '../lib/api';
+import { adminApi, type UserContact } from '../lib/api';
 import PartnerAgreementStatus from '../components/PartnerAgreementStatus';
 
 const { Title, Text, Paragraph } = Typography;
@@ -142,11 +142,59 @@ function AutoCheck({ outcome, provider, message }: { outcome?: string; provider?
   );
 }
 
+/** Listing owner's account: name, phone (tap to call / WhatsApp), email. */
+function CreatorCell({ c, full }: { c?: UserContact; full?: boolean }) {
+  if (!c) return <Text type="secondary" style={{ fontSize: 12 }}>Loading…</Text>;
+  if (!c.name && !c.phone && !c.email) return <Text type="secondary" style={{ fontSize: 12 }}>No profile found</Text>;
+  const wa = c.phone ? c.phone.replace(/\D/g, '') : '';
+  return (
+    <div style={{ fontSize: 12, lineHeight: 1.5 }}>
+      {c.name && <div style={{ fontWeight: 600 }}>{c.name}</div>}
+      {c.phone && (
+        <div>
+          <a href={`tel:${c.phone}`}>{c.phone}</a>
+          {wa && <> · <a href={`https://wa.me/${wa}`} target="_blank" rel="noopener noreferrer">WhatsApp</a></>}
+        </div>
+      )}
+      {c.email && <div><a href={`mailto:${c.email}`}>{c.email}</a></div>}
+      {full && <Text type="secondary" style={{ fontSize: 11 }}>Account {c.accountStatus || 'ACTIVE'}{c.role ? ` · ${c.role}` : ''} · id {c.userId}</Text>}
+    </div>
+  );
+}
+
 export default function ServiceListingsPage() {
   const token = localStorage.getItem('admin_token') ?? '';
   const [tab, setTab] = useState<string>('PENDING_REVIEW');
   const [rows, setRows] = useState<ListingRow[]>([]);
   const [loading, setLoading] = useState(true);
+  // Who created each listing (vendor's account): userId → name / phone / email.
+  const [contacts, setContacts] = useState<Record<string, UserContact>>({});
+  const [search, setSearch] = useState('');
+
+  useEffect(() => {
+    const missing = Array.from(new Set(rows.map(r => r.vendorUserId).filter(id => id && !contacts[id])));
+    if (!missing.length) return;
+    adminApi.getUserContacts(missing, token)
+      .then(list => setContacts(prev => {
+        const next = { ...prev };
+        for (const c of list || []) next[c.userId] = c;
+        // ids with no profile: remember them so we don't ask again
+        for (const id of missing) if (!next[id]) next[id] = { userId: id };
+        return next;
+      }))
+      .catch(() => {});
+  }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const shownRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return rows;
+    const digits = q.replace(/\D/g, '');
+    return rows.filter(r => {
+      const c = contacts[r.vendorUserId];
+      return [r.businessName, r.vendorSlug, r.homeCity, c?.name, c?.email].some(v => v && v.toLowerCase().includes(q))
+        || (digits.length >= 3 && !!c?.phone && c.phone.replace(/\D/g, '').includes(digits));
+    });
+  }, [rows, contacts, search]);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [active, setActive] = useState<ListingRow | null>(null);
@@ -354,6 +402,10 @@ export default function ServiceListingsPage() {
         </Space>
       ),
     },
+    {
+      title: 'Created by', key: 'createdBy',
+      render: (_: unknown, row) => <CreatorCell c={contacts[row.vendorUserId]} />,
+    },
     { title: 'Type', dataIndex: 'serviceType', key: 'serviceType',
       render: (t: string) => <Tag>{t}</Tag>,
       filters: Object.keys(SERVICE_TYPE_ICON).map(k => ({ text: k, value: k })),
@@ -396,7 +448,7 @@ export default function ServiceListingsPage() {
         </Space>
       ),
     },
-  ], [/* eslint-disable-line */]);
+  ], [contacts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div>
@@ -477,14 +529,18 @@ export default function ServiceListingsPage() {
           />
         </>
       ) : (
+      <>
+      <Input.Search allowClear placeholder="Search by vendor, owner name, phone or email"
+        value={search} onChange={e => setSearch(e.target.value)} style={{ maxWidth: 420, marginBottom: 12 }} />
       <Table
         rowKey="id"
         loading={loading}
-        dataSource={rows}
+        dataSource={shownRows}
         columns={columns}
         size="middle"
         locale={{ emptyText: <Empty description={`No ${tab.replace('_',' ').toLowerCase()} listings`} /> }}
       />
+      </>
       )}
 
       <Drawer
@@ -527,6 +583,7 @@ export default function ServiceListingsPage() {
                   <Tag>{active.serviceType}</Tag>
                 </Space>
               </Descriptions.Item>
+              <Descriptions.Item label="Created by"><CreatorCell c={contacts[active.vendorUserId]} full /></Descriptions.Item>
               <Descriptions.Item label="Slug">/{active.vendorSlug}</Descriptions.Item>
               {active.tagline && <Descriptions.Item label="Tagline">{active.tagline}</Descriptions.Item>}
               <Descriptions.Item label="Status">

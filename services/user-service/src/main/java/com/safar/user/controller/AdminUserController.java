@@ -250,6 +250,36 @@ public class AdminUserController {
         return ResponseEntity.ok(result);
     }
 
+    /**
+     * Admin: name, phone and email for a set of user ids (e.g. who created each vendor listing).
+     * Body: {"userIds": ["…", …]} (max 500). Unknown ids are left out.
+     */
+    @PostMapping("/users/contacts")
+    public ResponseEntity<List<Map<String, Object>>> userContacts(Authentication auth,
+                                                                 @RequestBody Map<String, List<String>> body) {
+        requireAdmin(auth);
+        Set<UUID> ids = new LinkedHashSet<>();
+        for (String id : body == null ? List.<String>of() : body.getOrDefault("userIds", List.of())) {
+            try { ids.add(UUID.fromString(id)); } catch (Exception ignored) { }
+            if (ids.size() >= 500) break;
+        }
+        if (ids.isEmpty()) return ResponseEntity.ok(List.of());
+        Specification<UserProfile> spec = (root, q, cb) -> root.get("userId").in(ids);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (UserProfile p : profileRepository.findAll(spec)) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("userId", p.getUserId());
+            m.put("name", p.getName());
+            m.put("phone", p.getPhone());
+            m.put("email", p.getEmail());
+            m.put("role", p.getRole());
+            m.put("accountStatus", p.getAccountStatus() != null ? p.getAccountStatus() : "ACTIVE");
+            m.put("createdAt", p.getCreatedAt());
+            out.add(m);
+        }
+        return ResponseEntity.ok(out);
+    }
+
     // ── User Stats for Dashboard ─────────────────────────
 
     @GetMapping("/users/stats")

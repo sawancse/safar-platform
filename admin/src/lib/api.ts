@@ -58,6 +58,11 @@ function url(path: string) {
   return path.startsWith('/api/v1') ? path.replace(/^\/api\/v1/, BASE) : `${BASE}${path}`;
 }
 
+export type UserContact = {
+  userId: string; name?: string | null; phone?: string | null; email?: string | null;
+  role?: string | null; accountStatus?: string | null; createdAt?: string | null;
+};
+
 export const adminApi = {
   // Generic verbs — auto-attach admin bearer token from localStorage. Use these
   // when a page just needs a quick REST call without a dedicated typed wrapper.
@@ -701,6 +706,10 @@ export const adminApi = {
   // Vendors self-onboard via /vendor/onboard/{type} on safar-web; admin only
   // approves/rejects here. Replaces the manual partner-vendor onboarding flow
   // for new vendors going forward.
+  /** Name / phone / email for user ids (who created a listing etc.). */
+  getUserContacts(userIds: string[], token: string) {
+    return axios.post<UserContact[]>(`${BASE}/admin/users/contacts`, { userIds }, { headers: authHeaders(token) }).then(r => r.data);
+  },
   listServiceListings(token: string, status: string = 'PENDING_REVIEW') {
     return axios.get(`${BASE}/services/admin/listings?status=${status}`, { headers: authHeaders(token) }).then(r => r.data);
   },
