@@ -6,6 +6,7 @@ import {
 import { CheckOutlined, CloseOutlined, EyeOutlined, StopOutlined, RedoOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { adminApi } from '../lib/api';
+import PartnerAgreementStatus from '../components/PartnerAgreementStatus';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -668,6 +669,9 @@ export default function ServiceListingsPage() {
                 ]}
               />
             )}
+
+            <Title level={5} style={{ marginTop: 24 }}>Partner agreement</Title>
+            <PartnerAgreementStatus userId={active.vendorUserId} token={token} />
 
             <Title level={5} style={{ marginTop: 24 }}>Payout bank account</Title>
             {activeBank === undefined ? (
