@@ -48,6 +48,9 @@ type QueueDocRow = {
   verificationStatus: string;
   rejectionReason?: string;
   uploadedAt?: string;
+  checkOutcome?: string;
+  checkProvider?: string;
+  checkMessage?: string;
 };
 
 type KycDocRow = {
@@ -57,6 +60,9 @@ type KycDocRow = {
   documentNumber?: string;
   verificationStatus: 'PENDING' | 'VERIFIED' | 'REJECTED';
   expiresAt?: string;
+  checkOutcome?: string;
+  checkProvider?: string;
+  checkMessage?: string;
   rejectionReason?: string;
   uploadedAt: string;
 };
@@ -119,6 +125,21 @@ const TRUST_TIER_COLOR: Record<string, string> = {
   SAFAR_VERIFIED: 'blue',
   TOP_RATED: 'gold',
 };
+
+/** Result of the automatic PAN / driving licence check made at upload. */
+function AutoCheck({ outcome, provider, message }: { outcome?: string; provider?: string; message?: string }) {
+  if (!outcome) return <>—</>;
+  const color = outcome === 'VALID' ? (message ? 'gold' : provider === 'sandbox' ? 'orange' : 'green')
+    : outcome === 'INVALID' ? 'red' : 'default';
+  const label = outcome === 'VALID' ? (provider === 'sandbox' ? 'Test check passed' : 'Checked')
+    : outcome === 'SKIPPED' ? 'Not checked' : outcome === 'UNAVAILABLE' ? 'Check failed to run' : outcome;
+  return (
+    <span>
+      <Tag color={color}>{label}</Tag>
+      {message && <div style={{ fontSize: 11, color: '#6b7280' }}>{message}</div>}
+    </span>
+  );
+}
 
 export default function ServiceListingsPage() {
   const token = localStorage.getItem('admin_token') ?? '';
@@ -422,6 +443,7 @@ export default function ServiceListingsPage() {
               },
               { title: 'Document', dataIndex: 'documentType', key: 'documentType', render: (t: string) => <Tag>{t}</Tag> },
               { title: 'Number / code', dataIndex: 'documentNumber', key: 'documentNumber', render: (n?: string) => n || '—' },
+              { title: 'Auto check', key: 'autoCheck', render: (_: unknown, d: any) => <AutoCheck outcome={d.checkOutcome} provider={d.checkProvider} message={d.checkMessage} /> },
               {
                 title: 'Uploaded', dataIndex: 'uploadedAt', key: 'uploadedAt',
                 render: (iso?: string) => iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—',
@@ -605,6 +627,7 @@ export default function ServiceListingsPage() {
                 columns={[
                   { title: 'Type', dataIndex: 'documentType', key: 'documentType', render: (t: string) => <Tag>{t}</Tag> },
                   { title: 'Number', dataIndex: 'documentNumber', key: 'documentNumber', render: (n?: string) => n || '—' },
+                  { title: 'Auto check', key: 'autoCheck', render: (_: unknown, d: any) => <AutoCheck outcome={d.checkOutcome} provider={d.checkProvider} message={d.checkMessage} /> },
                   {
                     title: 'Status', dataIndex: 'verificationStatus', key: 'verificationStatus',
                     render: (s: string) => (

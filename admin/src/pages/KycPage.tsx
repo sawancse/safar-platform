@@ -62,6 +62,15 @@ interface KycRecord {
   rejectedAt: string;
   rejectionReason: string;
   verifiedBy: string;
+  // Automatic checks (null provider = old flow that marked things verified with no check)
+  verificationProvider?: string | null;
+  aadhaarOtpPending?: boolean;
+  panNameOnRecord?: string | null;
+  aadhaarNameOnRecord?: string | null;
+  bankNameOnRecord?: string | null;
+  gstNameOnRecord?: string | null;
+  faceMatchScore?: number | null;
+  checkNotes?: string | null;
   trustScore?: number;
   trustBadge?: string;
   verificationLevel?: string;
@@ -80,6 +89,14 @@ const STATUS_COLORS: Record<string, string> = {
   VERIFIED: 'success',
   REJECTED: 'error',
 };
+
+/** Verified flag + who set it: a test-provider check, a real check, or the old flow with no check. */
+function CheckTag({ ok, provider }: { ok?: boolean; provider?: string | null }) {
+  if (!ok) return <Tag>Not verified</Tag>;
+  if (!provider) return <Tag color="default" title="Saved before automatic checks existed; nothing was checked">Marked verified (no check)</Tag>;
+  if (provider === 'sandbox') return <Tag color="orange" title="Test provider: no real check was made">Test check passed</Tag>;
+  return <Tag color="green">Checked ({provider})</Tag>;
+}
 
 export default function KycPage() {
   const [kycs, setKycs] = useState<KycRecord[]>([]);
@@ -442,12 +459,35 @@ export default function KycPage() {
               <Descriptions.Item label="Full Name">{selectedKyc.fullLegalName}</Descriptions.Item>
               <Descriptions.Item label="Date of Birth">{selectedKyc.dateOfBirth}</Descriptions.Item>
               <Descriptions.Item label="Aadhaar">
-                {selectedKyc.aadhaarNumber} {selectedKyc.aadhaarVerified ? <Tag color="green">Verified</Tag> : <Tag>Pending</Tag>}
+                {selectedKyc.aadhaarNumber} <CheckTag ok={selectedKyc.aadhaarVerified} provider={selectedKyc.verificationProvider} />
+                {selectedKyc.aadhaarOtpPending && <Tag color="blue">OTP sent, not confirmed</Tag>}
               </Descriptions.Item>
               <Descriptions.Item label="PAN">
-                {selectedKyc.panNumber} {selectedKyc.panVerified ? <Tag color="green">Verified</Tag> : <Tag>Pending</Tag>}
+                {selectedKyc.panNumber} <CheckTag ok={selectedKyc.panVerified} provider={selectedKyc.verificationProvider} />
               </Descriptions.Item>
             </Descriptions>
+
+            {(selectedKyc.verificationProvider || selectedKyc.checkNotes) && (
+              <Descriptions title="Automatic checks" bordered size="small" column={2} style={{ marginBottom: 16 }}>
+                <Descriptions.Item label="Provider">
+                  {selectedKyc.verificationProvider === 'sandbox'
+                    ? <Tag color="orange">sandbox (test only, not a real check)</Tag>
+                    : selectedKyc.verificationProvider || '—'}
+                </Descriptions.Item>
+                <Descriptions.Item label="Face match (selfie vs Aadhaar)">
+                  {selectedKyc.faceMatchScore != null ? `${Math.round(selectedKyc.faceMatchScore * 100)}%` : '—'}
+                </Descriptions.Item>
+                <Descriptions.Item label="Name on PAN">{selectedKyc.panNameOnRecord || '—'}</Descriptions.Item>
+                <Descriptions.Item label="Name on Aadhaar">{selectedKyc.aadhaarNameOnRecord || '—'}</Descriptions.Item>
+                <Descriptions.Item label="Name at bank">{selectedKyc.bankNameOnRecord || '—'}</Descriptions.Item>
+                <Descriptions.Item label="Name on GST">{selectedKyc.gstNameOnRecord || '—'}</Descriptions.Item>
+                {selectedKyc.checkNotes && (
+                  <Descriptions.Item label="Notes" span={2}>
+                    <span style={{ whiteSpace: 'pre-line', color: '#b45309' }}>{selectedKyc.checkNotes}</span>
+                  </Descriptions.Item>
+                )}
+              </Descriptions>
+            )}
 
             {/* Document Images */}
             {(selectedKyc.aadhaarFrontUrl || selectedKyc.aadhaarBackUrl || selectedKyc.panUrl || selectedKyc.selfieUrl) ? (
@@ -485,7 +525,7 @@ export default function KycPage() {
               <Descriptions.Item label="Account No">{selectedKyc.bankAccountNumber}</Descriptions.Item>
               <Descriptions.Item label="IFSC">{selectedKyc.bankIfsc}</Descriptions.Item>
               <Descriptions.Item label="Bank">
-                {selectedKyc.bankName} {selectedKyc.bankVerified ? <Tag color="green">Verified</Tag> : <Tag>Pending</Tag>}
+                {selectedKyc.bankName} <CheckTag ok={selectedKyc.bankVerified} provider={selectedKyc.verificationProvider} />
               </Descriptions.Item>
             </Descriptions>
 
@@ -494,7 +534,7 @@ export default function KycPage() {
                 <Descriptions.Item label="Business Name">{selectedKyc.businessName || '-'}</Descriptions.Item>
                 <Descriptions.Item label="Type">{selectedKyc.businessType || '-'}</Descriptions.Item>
                 <Descriptions.Item label="GSTIN">
-                  {selectedKyc.gstin || '-'} {selectedKyc.gstVerified ? <Tag color="green">Verified</Tag> : <Tag>Pending</Tag>}
+                  {selectedKyc.gstin || '-'} <CheckTag ok={selectedKyc.gstVerified} provider={selectedKyc.verificationProvider} />
                 </Descriptions.Item>
               </Descriptions>
             )}
