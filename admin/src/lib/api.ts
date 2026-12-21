@@ -720,6 +720,14 @@ export const adminApi = {
     return axios.post(`${BASE}/services/admin/listings/${id}/restore`, {}, { headers: authHeaders(token) }).then(r => r.data);
   },
   /** Vendor payout bank account (full number, admin only). Resolves undefined if none added. */
+  listPartnerAgreements(userId: string, token: string) {
+    return axios.get(`${BASE}/admin/kyc/partner-agreements`, { params: { userId }, headers: authHeaders(token) })
+      .then(r => r.data);
+  },
+  getPartnerAgreement(id: string, token: string) {
+    return axios.get(`${BASE}/admin/kyc/partner-agreements/${id}`, { headers: authHeaders(token) })
+      .then(r => r.data);
+  },
   getVendorBankAccount(vendorUserId: string, token: string) {
     return axios.get(`${BASE}/services/admin/bank-accounts/${vendorUserId}`, { headers: authHeaders(token) })
       .then(r => (r.status === 204 ? undefined : r.data));

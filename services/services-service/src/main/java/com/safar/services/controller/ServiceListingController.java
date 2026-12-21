@@ -35,6 +35,7 @@ public class ServiceListingController {
     private final com.safar.services.service.VenueBookingService venueBookingService;
     private final com.safar.services.service.ServiceSearchService searchService;
     private final com.safar.services.service.ListingReviewService reviewService;
+    private final com.safar.services.service.PartnerAgreementClient partnerAgreements;
 
     private UUID userId(Authentication auth) {
         return UUID.fromString(auth.getName());
@@ -223,6 +224,7 @@ public class ServiceListingController {
         } catch (RuntimeException e) {
             log.warn("Couldn't mark invite submitted for listing {}: {}", id, e.getMessage());
         }
+        partnerAgreements.ensureFor(submitted);   // vendor/driver partner agreement, fail-soft
         return ResponseEntity.ok(ServiceListingResponse.from(submitted));
     }
 

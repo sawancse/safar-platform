@@ -9,6 +9,7 @@ import {
 } from '@ant-design/icons';
 import axios from 'axios';
 import { adminApi } from '../lib/api';
+import PartnerAgreementStatus from '../components/PartnerAgreementStatus';
 
 const API_BASE = (import.meta.env.VITE_API_URL || '') + '/api/v1';
 
@@ -519,6 +520,10 @@ export default function KycPage() {
               <Descriptions.Item label="State">{selectedKyc.state}</Descriptions.Item>
               <Descriptions.Item label="Pincode">{selectedKyc.pincode}</Descriptions.Item>
             </Descriptions>
+
+            <Card size="small" title="Partner agreement" style={{ marginBottom: 16 }}>
+              <PartnerAgreementStatus userId={selectedKyc.userId} token={token} />
+            </Card>
 
             <Descriptions title="Bank / Payout" bordered size="small" column={2} style={{ marginBottom: 16 }}>
               <Descriptions.Item label="Account Name">{selectedKyc.bankAccountName}</Descriptions.Item>
