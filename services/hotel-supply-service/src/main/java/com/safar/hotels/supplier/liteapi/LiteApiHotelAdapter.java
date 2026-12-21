@@ -298,8 +298,12 @@ public class LiteApiHotelAdapter implements HotelSupplyAdapter {
     public PrebookResult prebook(String supplierOfferId) {
         ObjectNode body = mapper.createObjectNode();
         body.put("offerId", supplierOfferId);
-        body.put("usePaymentSdk", false);           // we collect via Razorpay (merchant of record)
+        body.put("usePaymentSdk", cfg().isUsePaymentSdk());   // LITEAPI_USE_PAYMENT_SDK
         JsonNode root = call(HttpMethod.POST, cfg().getBookUrl() + "/rates/prebook", body);
+        JsonNode d = root.path("data");
+        log.info("LiteAPI prebook {} usePaymentSdk={} transactionId={} secretKey={}",
+                d.path("prebookId").asText(null), cfg().isUsePaymentSdk(),
+                d.path("transactionId").asText(null), d.hasNonNull("secretKey") ? "present" : "none");
         return LiteApiMapper.parsePrebook(root);
     }
 
