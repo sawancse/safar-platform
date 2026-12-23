@@ -24,7 +24,7 @@ The data is small (≈125 MB in total), so the copy itself takes minutes. Most o
 ## 2. Phase 0: prepare on Windows (no downtime)
 
 1. **Save all uncommitted work.** The platform repo has your own uncommitted edits (auth / media / payment / admin / StorefrontPricing / docker-compose) plus the Zopper doc edits. Either commit them to a WIP branch and push, or copy the whole working tree. Don't rely on `git clone` alone.
-2. Push both repos: `safar-platform` (`feat/scm-vendors-adapters`) and `safar-web` (`master`).
+2. Push both repos: `safar-platform` and `safar-web` (both `feat/kyc-id-verification`).
 3. Make a safety backup:
    `pg_dump -Fc -h localhost -U <DB_USER> safar > safar-2026-12-xx.dump`
 4. Collect into one folder on a USB drive (encrypted if possible):
@@ -36,13 +36,13 @@ The data is small (≈125 MB in total), so the copy itself takes minutes. Most o
 
 ## 3. Phase 1: set up the Mac (no downtime)
 
-**Shortcut:** `scripts/mac/setup-mac.sh` does the steps below: brew packages (incl. temurin@25, OrbStack), Postgres/Redis services, clones `safar-platform` (`feat/scm-vendors-adapters`) and `safar-web` (`master`), checks which secrets and upload folders are still missing, and creates the DB role from `.env`. Run it again after creating `.env`. All `run_*.sh` scripts and `safarStartScript.sh` now find their own folder (`SAFAR_HOME`), so they work from `~/safar-platform` without edits; `SAFAR_JVM_OPTS` overrides the 128 MB heap.
+**Shortcut:** `scripts/mac/setup-mac.sh` does the steps below: brew packages (incl. temurin@25, OrbStack), Postgres/Redis services, clones `safar-platform` and `safar-web` (both `feat/kyc-id-verification`, the live branch), checks which secrets and upload folders are still missing, and creates the DB role from `.env`. Run it again after creating `.env`. All `run_*.sh` scripts and `safarStartScript.sh` now find their own folder (`SAFAR_HOME`), so they work from `~/safar-platform` without edits; `SAFAR_JVM_OPTS` overrides the 128 MB heap.
 
 ```bash
 # Basics
 xcode-select --install
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-brew install git maven node@20 python@3.12 postgresql@18 redis cloudflared jq dos2unix
+brew install git maven node@24 python@3.12 postgresql@18 redis cloudflared jq dos2unix   # Homebrew disabled node@20 on 2026-10-28
 brew install --cask temurin@25 orbstack        # Java 25 LTS (see §4a); OrbStack = light Docker for Apple Silicon
 brew services start postgresql@18
 brew services start redis
@@ -56,9 +56,9 @@ sudo pmset -a sleep 0 disksleep 0 displaysleep 10 autorestart 1 womp 1
 
   ```bash
   # All backend services, admin/ and the mobile app (frontend/mobile)
-  git clone -b feat/scm-vendors-adapters https://github.com/sawancse/safar-platform.git ~/safar-platform
+  git clone -b feat/kyc-id-verification https://github.com/sawancse/safar-platform.git ~/safar-platform
   # Website
-  git clone -b master https://github.com/sawancse/safar-web.git ~/safar-web
+  git clone -b feat/kyc-id-verification https://github.com/sawancse/safar-web.git ~/safar-web
   # Optional: old standalone mobile app (private, needs a GitHub login)
   git clone -b master https://github.com/sawancse/safar-mobile.git ~/safar-mobile
   ```
@@ -72,16 +72,16 @@ sudo pmset -a sleep 0 disksleep 0 displaysleep 10 autorestart 1 womp 1
 | App | Branch | Change | `npm audit` |
 |---|---|---|---|
 | Admin | `feat/scm-vendors-adapters` (merged) | Vite 5 → 6.4.6, React Router 6 → 7, small package updates. Dev and preview listen on 127.0.0.1 only. | 14 → 0 |
-| Website | `fix/web-next-16` (**not merged into `master` yet**) | Next.js 14 → 16.5.3, React 18 → 19, react-leaflet 5, react-datepicker 7.6. `next-intl`, the lint setup and the image endpoint are gone. | 32 → 0 |
+| Website | `feat/kyc-id-verification` (merged there; **not in `master` yet**) | Next.js 14 → 16.5.3, React 18 → 19, react-leaflet 5, react-datepicker 7.6. `next-intl`, the lint setup and the image endpoint are gone. | 32 → 0 |
 | Mobile (`frontend/mobile`) | – | Not audited yet | – |
 
 Both were type-checked and built in a clean `node:20-slim` container. The website was also opened in a browser there (about 109 pages, live data, read-only).
 
-**Website: test the upgrade branch**
+**Website: test the live branch (it includes the upgrade)**
 
 ```bash
 cd ~/safar-web
-git fetch && git switch fix/web-next-16
+git fetch && git switch feat/kyc-id-verification
 npm ci && npm run build && npm start        # http://localhost:3000
 ```
 
@@ -96,7 +96,7 @@ Still to check by hand:
 When all of that works, merge the website (a push to `master` also starts an Amplify build, so first check that Amplify supports Next.js 16 or turn its auto-build off):
 
 ```bash
-git switch master && git merge --ff-only fix/web-next-16 && git push
+git switch master && git merge --ff-only origin/feat/kyc-id-verification && git push
 ```
 
 **`feat/review-media-and-assistant` (both repos)** does not have these upgrades. Merge them in before using it. In the website, any new page that calls `useSearchParams` needs a `<Suspense>` wrapper.

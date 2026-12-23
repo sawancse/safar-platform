@@ -7,7 +7,7 @@
 # Plan: _bmad-output/planning-artifacts/mac-studio-migration-plan.md
 #
 # Usage (on the Mac, in Terminal):
-#   curl -fsSL https://raw.githubusercontent.com/sawancse/safar-platform/feat/scm-vendors-adapters/scripts/mac/setup-mac.sh -o setup-mac.sh
+#   curl -fsSL https://raw.githubusercontent.com/sawancse/safar-platform/feat/kyc-id-verification/scripts/mac/setup-mac.sh -o setup-mac.sh
 #   bash setup-mac.sh            # repos go to ~/safar-platform and ~/safar-web
 #   SAFAR_DIR=~/code bash setup-mac.sh
 #   PLATFORM_BRANCH=feat/x WEB_BRANCH=feat/x bash setup-mac.sh   # other branches
@@ -23,9 +23,9 @@ set -euo pipefail
 
 SAFAR_DIR="${SAFAR_DIR:-$HOME}"
 PLATFORM_REPO="https://github.com/sawancse/safar-platform.git"
-PLATFORM_BRANCH="${PLATFORM_BRANCH:-feat/scm-vendors-adapters}"
+PLATFORM_BRANCH="${PLATFORM_BRANCH:-feat/kyc-id-verification}"
 WEB_REPO="https://github.com/sawancse/safar-web.git"
-WEB_BRANCH="${WEB_BRANCH:-master}"
+WEB_BRANCH="${WEB_BRANCH:-feat/kyc-id-verification}"
 MOBILE_REPO="https://github.com/sawancse/safar-mobile.git"
 
 say()  { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
@@ -43,9 +43,9 @@ if ! command -v brew >/dev/null 2>&1; then
 fi
 
 say "Installing packages"
-brew install git maven node@20 python@3.12 postgresql@18 redis cloudflared jq dos2unix
+brew install git maven node@24 python@3.12 postgresql@18 redis cloudflared jq dos2unix
 brew install --cask temurin@25 orbstack   # Java 25 LTS (plan 4a), OrbStack = Docker for Apple Silicon
-brew link --overwrite --force node@20 >/dev/null 2>&1 || true
+brew link --overwrite --force node@24 >/dev/null 2>&1 || true
 
 say "Starting Postgres and Redis (brew services)"
 brew services start postgresql@18
@@ -127,7 +127,7 @@ cat <<EOF
 Still to do by hand (see the plan):
   - Tunnel: "cloudflared tunnel login", create a NEW tunnel, write ~/.cloudflared/config.yml.
   - Website: cd safar-web && npm ci && npm run build && npm start
-    The Next.js 16 upgrade is on branch fix/web-next-16: test it first (plan 3a).
+    This branch already has the Next.js 16 upgrade; go through the checks in plan 3a.
   - Admin: cd safar-platform/admin && npm ci && npm run build && npm run preview
     Never put "npm run dev" on a public address.
   - Keep the Mac awake / restart after power cut:
