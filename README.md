@@ -5,7 +5,7 @@ Global property rental marketplace — India MVP.
 ## Quick Start
 
 ### Prerequisites
-- Java 17+
+- Java 25
 - Maven 3.9+
 - Docker Desktop
 

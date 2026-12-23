@@ -52,7 +52,7 @@ class ProfileServiceTest {
         when(profileRepository.findById(userId)).thenReturn(Optional.empty());
         when(profileRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        var dto = profileService.updateProfile(userId, new UpdateProfileRequest("Priya", null, null, null, "hi", null, null, null, null, null, null, null, null, null, null));
+        var dto = profileService.updateProfile(userId, new UpdateProfileRequest("Priya", null, null, null, null, null, "hi", null, null, null, null, null, null, null, null));
 
         assertThat(dto.name()).isEqualTo("Priya");
         assertThat(dto.language()).isEqualTo("hi");

@@ -2,8 +2,11 @@ package com.safar.auth.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.safar.auth.dto.*;
+import com.safar.auth.repository.UserRepository;
 import com.safar.auth.service.AuthService;
 import com.safar.auth.service.OtpService;
+import com.safar.auth.service.PasswordService;
+import com.safar.auth.service.PinService;
 import com.safar.auth.config.SecurityConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,12 +32,15 @@ class AuthControllerTest {
 
     @MockitoBean OtpService  otpService;
     @MockitoBean AuthService authService;
+    @MockitoBean PasswordService passwordService;
+    @MockitoBean PinService pinService;
+    @MockitoBean UserRepository userRepository;
 
     private static final String VALID_PHONE = "+919876543210";
 
     @Test
     void sendOtp_validPhone_returns200() throws Exception {
-        doNothing().when(otpService).sendOtp(VALID_PHONE);
+        when(otpService.sendOtp(VALID_PHONE)).thenReturn(true);
 
         mockMvc.perform(post("/api/v1/auth/otp/send")
                         .contentType(MediaType.APPLICATION_JSON)

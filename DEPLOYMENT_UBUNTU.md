@@ -9,8 +9,8 @@ sudo apt update && sudo apt upgrade -y
 # Install essentials
 sudo apt install -y curl wget git unzip software-properties-common apt-transport-https ca-certificates gnupg lsb-release
 
-# Java 17
-sudo apt install -y openjdk-17-jdk
+# Java 25
+sudo apt install -y openjdk-25-jdk
 java -version
 
 # Maven

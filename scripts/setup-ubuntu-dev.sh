@@ -29,12 +29,12 @@ sudo apt-get update -qq
 say "Installing base tools (curl, git, build-essential, ca-certificates)..."
 sudo apt-get install -y -qq curl git build-essential ca-certificates gnupg lsb-release software-properties-common unzip
 
-# ── 1. JDK 17 (Eclipse Temurin) ───────────────────────────────────────
-if have javac && javac -version 2>&1 | grep -q "17\."; then
-  say "JDK 17 already installed: $(javac -version 2>&1)"
+# ── 1. JDK 25 (Eclipse Temurin) ───────────────────────────────────────
+if have javac && javac -version 2>&1 | grep -q "25\."; then
+  say "JDK 25 already installed: $(javac -version 2>&1)"
 else
-  say "Installing OpenJDK 17..."
-  sudo apt-get install -y -qq openjdk-17-jdk
+  say "Installing OpenJDK 25..."
+  sudo apt-get install -y -qq openjdk-25-jdk
   java -version
 fi
 

@@ -7,7 +7,7 @@ End-to-end smoke test of the Sprint 1 + Sprint 2 slice: vendor self-onboards a c
 - Local Postgres on `:5432` with database `safar`, user `safar`, password `safar` (matches `application.yml`).
 - Local Redis on `:6379` (auth-service refresh tokens).
 - Local Kafka on `:9092` (chef-service publishes outbox events — non-blocking; service starts even if Kafka is down).
-- Java 17, Node 20, Maven 3.9+.
+- Java 25, Node 20, Maven 3.9+.
 
 ```bash
 docker-compose up -d   # brings up postgres + redis + kafka + zookeeper + elasticsearch

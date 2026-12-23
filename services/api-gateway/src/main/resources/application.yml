@@ -22,7 +22,7 @@ spring:
           max-wait: 2000ms
 
   cloud:
-    gateway:
+    gateway.server.webflux:
       httpclient:
         connect-timeout: 5000
         response-timeout: 15s

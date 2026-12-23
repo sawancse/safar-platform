@@ -189,7 +189,7 @@ Each Java service has an identical multi-stage Dockerfile:
 services/<service>/Dockerfile
 ```
 
-**Build stage:** Eclipse Temurin JDK 17 Alpine → `mvn clean package -DskipTests`
+**Build stage:** Eclipse Temurin JDK 25 Alpine → `mvn clean package -DskipTests`
 **Runtime stage:** Eclipse Temurin JRE 17 Alpine, non-root `safar` user, curl for health checks
 
 **JVM flags:**
@@ -534,17 +534,17 @@ aws sns subscribe \
 
 | Service | Port | Base Image |
 |---------|------|------------|
-| api-gateway | 8080 | eclipse-temurin:17-jre-alpine |
-| auth-service | 8888 | eclipse-temurin:17-jre-alpine |
-| user-service | 8092 | eclipse-temurin:17-jre-alpine |
-| listing-service | 8083 | eclipse-temurin:17-jre-alpine |
-| search-service | 8084 | eclipse-temurin:17-jre-alpine |
-| booking-service | 8095 | eclipse-temurin:17-jre-alpine |
-| payment-service | 8086 | eclipse-temurin:17-jre-alpine |
-| review-service | 8087 | eclipse-temurin:17-jre-alpine |
-| media-service | 8088 | eclipse-temurin:17-jre-alpine |
-| notification-service | 8089 | eclipse-temurin:17-jre-alpine |
-| messaging-service | 8091 | eclipse-temurin:17-jre-alpine |
+| api-gateway | 8080 | eclipse-temurin:25-jre-alpine |
+| auth-service | 8888 | eclipse-temurin:25-jre-alpine |
+| user-service | 8092 | eclipse-temurin:25-jre-alpine |
+| listing-service | 8083 | eclipse-temurin:25-jre-alpine |
+| search-service | 8084 | eclipse-temurin:25-jre-alpine |
+| booking-service | 8095 | eclipse-temurin:25-jre-alpine |
+| payment-service | 8086 | eclipse-temurin:25-jre-alpine |
+| review-service | 8087 | eclipse-temurin:25-jre-alpine |
+| media-service | 8088 | eclipse-temurin:25-jre-alpine |
+| notification-service | 8089 | eclipse-temurin:25-jre-alpine |
+| messaging-service | 8091 | eclipse-temurin:25-jre-alpine |
 | ai-service | 8090 | python:3.11-slim |
 | web frontend | 3000 | node:20-alpine |
 

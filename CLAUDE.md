@@ -101,7 +101,7 @@ com.safar.{service}/
 ```
 
 ### Key Technical Conventions
-- **Java 17**, Spring Boot 3.4.0, Lombok, MapStruct 1.6.0 for DTO mapping.
+- **Java 25**, Spring Boot 3.5.16, Lombok, MapStruct 1.6.0 for DTO mapping.
 - **Database**: PostgreSQL with Flyway migrations. `ddl-auto: validate` in prod — never `update`/`create`. Each service has its own schema.
 - **Monetary values**: All prices stored in **paise** (1 INR = 100 paise) as `Long`.
 - **API versioning**: All endpoints prefixed `/api/v1/`.

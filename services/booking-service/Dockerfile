@@ -1,4 +1,4 @@
-FROM eclipse-temurin:17-jdk-alpine AS build
+FROM eclipse-temurin:25-jdk-alpine AS build
 WORKDIR /app
 
 # Copy parent pom (strip modules to avoid missing-child errors)
@@ -13,7 +13,7 @@ RUN mvn -f services/booking-service/pom.xml dependency:go-offline -B -q 2>/dev/n
 COPY services/booking-service/src ./services/booking-service/src
 RUN mvn -f services/booking-service/pom.xml clean package -DskipTests -q
 
-FROM eclipse-temurin:17-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 WORKDIR /app
 RUN addgroup -S safar && adduser -S safar -G safar && apk add --no-cache curl
 USER safar
