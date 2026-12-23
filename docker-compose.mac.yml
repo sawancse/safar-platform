@@ -158,6 +158,7 @@ services:
       <<: *healthcheck
       test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8888/actuator/health"]
     mem_limit: 768m
+    networks: { default: { ipv4_address: 172.30.0.10 } }
 
   user-service:
     <<: *java
@@ -174,6 +175,7 @@ services:
       <<: *healthcheck
       test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8092/actuator/health"]
     mem_limit: 768m
+    networks: { default: { ipv4_address: 172.30.0.11 } }
 
   listing-service:
     <<: *java
@@ -194,6 +196,7 @@ services:
       <<: *healthcheck
       test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8083/actuator/health"]
     mem_limit: 1g
+    networks: { default: { ipv4_address: 172.30.0.12 } }
 
   booking-service:
     <<: *java
@@ -210,6 +213,7 @@ services:
       <<: *healthcheck
       test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8095/actuator/health"]
     mem_limit: 1g
+    networks: { default: { ipv4_address: 172.30.0.13 } }
 
   payment-service:
     <<: *java
@@ -226,6 +230,7 @@ services:
       <<: *healthcheck
       test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8086/actuator/health"]
     mem_limit: 768m
+    networks: { default: { ipv4_address: 172.30.0.14 } }
 
   review-service:
     <<: *java
@@ -242,6 +247,7 @@ services:
       <<: *healthcheck
       test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8087/actuator/health"]
     mem_limit: 768m
+    networks: { default: { ipv4_address: 172.30.0.15 } }
 
   media-service:
     <<: *java
@@ -260,6 +266,7 @@ services:
       <<: *healthcheck
       test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8088/actuator/health"]
     mem_limit: 768m
+    networks: { default: { ipv4_address: 172.30.0.16 } }
 
   search-service:
     <<: *java
@@ -280,6 +287,7 @@ services:
       <<: *healthcheck
       test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8084/actuator/health"]
     mem_limit: 768m
+    networks: { default: { ipv4_address: 172.30.0.17 } }
 
   notification-service:
     <<: *java
@@ -298,6 +306,7 @@ services:
       <<: *healthcheck
       test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8089/actuator/health"]
     mem_limit: 768m
+    networks: { default: { ipv4_address: 172.30.0.18 } }
 
   services-service:
     <<: *java
@@ -314,6 +323,7 @@ services:
       <<: *healthcheck
       test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8093/actuator/health"]
     mem_limit: 1g
+    networks: { default: { ipv4_address: 172.30.0.19 } }
 
   hotel-supply-service:
     <<: *java
@@ -330,6 +340,7 @@ services:
       <<: *healthcheck
       test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8098/actuator/health"]
     mem_limit: 768m
+    networks: { default: { ipv4_address: 172.30.0.20 } }
 
   messaging-service:
     <<: *java
@@ -347,6 +358,7 @@ services:
       <<: *healthcheck
       test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8091/actuator/health"]
     mem_limit: 768m
+    networks: { default: { ipv4_address: 172.30.0.21 } }
 
   flight-service:
     <<: *java
@@ -364,6 +376,7 @@ services:
       <<: *healthcheck
       test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8094/actuator/health"]
     mem_limit: 768m
+    networks: { default: { ipv4_address: 172.30.0.22 } }
 
   supply-service:
     <<: *java
@@ -381,6 +394,7 @@ services:
       <<: *healthcheck
       test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8096/actuator/health"]
     mem_limit: 768m
+    networks: { default: { ipv4_address: 172.30.0.23 } }
 
   insurance-service:
     <<: *java
@@ -398,6 +412,7 @@ services:
       <<: *healthcheck
       test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8097/actuator/health"]
     mem_limit: 768m
+    networks: { default: { ipv4_address: 172.30.0.24 } }
 
   api-gateway:
     <<: *java
@@ -424,6 +439,7 @@ services:
       <<: *healthcheck
       test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8080/actuator/health"]
     mem_limit: 1g
+    networks: { default: { ipv4_address: 172.30.0.25 } }
 
   ai-service:
     restart: unless-stopped
@@ -434,6 +450,16 @@ services:
     ports: ["127.0.0.1:8090:8090"]
     mem_limit: 1g
     logging: *logging
+    networks: { default: { ipv4_address: 172.30.0.26 } }
+
+# Fixed addresses for the services: HTTP clients (gateway, WebClient) remember an
+# address for up to 10 minutes, so a redeployed container must keep the same one.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          ip_range: 172.30.0.128/25 # containers without a fixed address
 
 volumes:
   zookeeper_data:
