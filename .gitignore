@@ -60,3 +60,7 @@ services/*/uploads/
 pic/
 docs/nuite
 *.dump
+
+# Uploaded photos and documents (customer data): never commit
+services/*/uploads/
+/pic/

@@ -1,0 +1,442 @@
+# BhramanKaro stack on the Mac (migration plan 4b).
+#
+#   ./scripts/mac/deploy.sh                    build everything and start it
+#   ./scripts/mac/deploy.sh booking-service    ship one service
+#   docker compose -f docker-compose.mac.yml ps
+#   docker compose -f docker-compose.mac.yml logs -f booking-service
+#
+# Postgres and Redis run on the Mac itself (brew services), not here.
+# Services in the "extra" profile are not part of the live site today; start them
+# with: docker compose -f docker-compose.mac.yml --profile extra up -d
+# Every port is bound to 127.0.0.1, so nothing is reachable from the network.
+name: safar
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 20m, max-file: "5" }
+
+x-java: &java
+  restart: unless-stopped
+  env_file: .env
+  logging: *logging
+
+x-healthcheck: &healthcheck
+  interval: 15s
+  timeout: 10s
+  retries: 5
+  start_period: 120s
+
+x-needs-kafka: &needs-kafka
+  kafka: { condition: service_healthy }
+
+x-env: &env
+  SPRING_DATASOURCE_USERNAME: ${DB_USER:?set DB_USER in .env}
+  SPRING_DATASOURCE_PASSWORD: ${DB_PASS:?set DB_PASS in .env}
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+  ENCRYPTION_AES_KEY: ${ENCRYPTION_AES_KEY:?set ENCRYPTION_AES_KEY in .env}
+  REDIS_HOST: host.docker.internal
+  SPRING_DATA_REDIS_HOST: host.docker.internal
+  # The services read three different names for the same setting.
+  KAFKA_BOOTSTRAP: kafka:29092
+  KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+  SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+  # X_SERVICE_URL is read by application.yml; SERVICES_X_SERVICE_URL covers the
+  # @Value("${services.x-service.url:http://localhost...}") defaults in the code.
+  AUTH_SERVICE_URL: http://auth-service:8888
+  SERVICES_AUTH_SERVICE_URL: http://auth-service:8888
+  USER_SERVICE_URL: http://user-service:8092
+  SERVICES_USER_SERVICE_URL: http://user-service:8092
+  LISTING_SERVICE_URL: http://listing-service:8083
+  SERVICES_LISTING_SERVICE_URL: http://listing-service:8083
+  BOOKING_SERVICE_URL: http://booking-service:8095
+  SERVICES_BOOKING_SERVICE_URL: http://booking-service:8095
+  PAYMENT_SERVICE_URL: http://payment-service:8086
+  SERVICES_PAYMENT_SERVICE_URL: http://payment-service:8086
+  REVIEW_SERVICE_URL: http://review-service:8087
+  SERVICES_REVIEW_SERVICE_URL: http://review-service:8087
+  MEDIA_SERVICE_URL: http://media-service:8088
+  SERVICES_MEDIA_SERVICE_URL: http://media-service:8088
+  SEARCH_SERVICE_URL: http://search-service:8084
+  SERVICES_SEARCH_SERVICE_URL: http://search-service:8084
+  NOTIFICATION_SERVICE_URL: http://notification-service:8089
+  SERVICES_NOTIFICATION_SERVICE_URL: http://notification-service:8089
+  CHEF_SERVICE_URL: http://services-service:8093
+  SERVICES_SERVICES_SERVICE_URL: http://services-service:8093
+  HOTEL_SERVICE_URL: http://hotel-supply-service:8098
+  SERVICES_HOTEL_SUPPLY_SERVICE_URL: http://hotel-supply-service:8098
+  MESSAGING_SERVICE_URL: http://messaging-service:8091
+  SERVICES_MESSAGING_SERVICE_URL: http://messaging-service:8091
+  FLIGHT_SERVICE_URL: http://flight-service:8094
+  SERVICES_FLIGHT_SERVICE_URL: http://flight-service:8094
+  SUPPLY_SERVICE_URL: http://supply-service:8096
+  SERVICES_SUPPLY_SERVICE_URL: http://supply-service:8096
+  INSURANCE_SERVICE_URL: http://insurance-service:8097
+  SERVICES_INSURANCE_SERVICE_URL: http://insurance-service:8097
+  AI_SERVICE_URL: http://ai-service:8090
+
+services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.0
+    restart: unless-stopped
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+      KAFKA_HEAP_OPTS: -Xms128m -Xmx256m
+    volumes:
+      - zookeeper_data:/var/lib/zookeeper/data
+      - zookeeper_log:/var/lib/zookeeper/log
+    healthcheck:
+      test: ["CMD", "cub", "zk-ready", "localhost:2181", "5"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+    mem_limit: 512m
+    logging: *logging
+
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0
+    restart: unless-stopped
+    depends_on:
+      zookeeper: { condition: service_healthy }
+    ports: ["127.0.0.1:9092:9092"]
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      # Containers use kafka:29092; tools on the Mac use localhost:9092.
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,PLAINTEXT_HOST://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 15s
+      timeout: 15s
+      retries: 10
+    mem_limit: 1g
+    logging: *logging
+
+  # Same version as the client in Spring Boot 3.5. The index is rebuilt from Postgres.
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.18.8
+    restart: unless-stopped
+    ports: ["127.0.0.1:9200:9200"]
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms1g -Xmx1g
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 18
+    mem_limit: 2g
+    logging: *logging
+
+  auth-service:
+    <<: *java
+    image: safar/auth-service
+    build:
+      context: ./services/auth-service/target
+      dockerfile: ../../../docker/java-service.Dockerfile
+    ports: ["127.0.0.1:8888:8888"]
+    environment:
+      <<: *env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=auth
+      # An outage at the mail provider must not mark this service as down.
+      MANAGEMENT_HEALTH_MAIL_ENABLED: "false"
+    depends_on: *needs-kafka
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8888/actuator/health"]
+    mem_limit: 768m
+
+  user-service:
+    <<: *java
+    image: safar/user-service
+    build:
+      context: ./services/user-service/target
+      dockerfile: ../../../docker/java-service.Dockerfile
+    ports: ["127.0.0.1:8092:8092"]
+    environment:
+      <<: *env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=users
+    depends_on: *needs-kafka
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8092/actuator/health"]
+    mem_limit: 768m
+
+  listing-service:
+    <<: *java
+    image: safar/listing-service
+    build:
+      context: ./services/listing-service/target
+      dockerfile: ../../../docker/java-service.Dockerfile
+    ports: ["127.0.0.1:8083:8083"]
+    environment:
+      <<: *env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=listings
+      MEDIA_UPLOAD_DIR: /app/pic
+    volumes:
+      - ./services/listing-service/uploads:/app/uploads
+      - ./pic:/app/pic
+    depends_on: *needs-kafka
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8083/actuator/health"]
+    mem_limit: 1g
+
+  booking-service:
+    <<: *java
+    image: safar/booking-service
+    build:
+      context: ./services/booking-service/target
+      dockerfile: ../../../docker/java-service.Dockerfile
+    ports: ["127.0.0.1:8095:8095"]
+    environment:
+      <<: *env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=bookings
+    depends_on: *needs-kafka
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8095/actuator/health"]
+    mem_limit: 1g
+
+  payment-service:
+    <<: *java
+    image: safar/payment-service
+    build:
+      context: ./services/payment-service/target
+      dockerfile: ../../../docker/java-service.Dockerfile
+    ports: ["127.0.0.1:8086:8086"]
+    environment:
+      <<: *env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=payments
+    depends_on: *needs-kafka
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8086/actuator/health"]
+    mem_limit: 768m
+
+  review-service:
+    <<: *java
+    image: safar/review-service
+    build:
+      context: ./services/review-service/target
+      dockerfile: ../../../docker/java-service.Dockerfile
+    ports: ["127.0.0.1:8087:8087"]
+    environment:
+      <<: *env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=reviews
+    depends_on: *needs-kafka
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8087/actuator/health"]
+    mem_limit: 768m
+
+  media-service:
+    <<: *java
+    image: safar/media-service
+    build:
+      context: ./services/media-service/target
+      dockerfile: ../../../docker/java-service.Dockerfile
+    ports: ["127.0.0.1:8088:8088"]
+    environment:
+      <<: *env
+      MEDIA_LOCAL_DIR: /app/uploads/media
+    volumes:
+      - ./services/media-service/uploads:/app/uploads
+    depends_on: *needs-kafka
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8088/actuator/health"]
+    mem_limit: 768m
+
+  search-service:
+    <<: *java
+    image: safar/search-service
+    build:
+      context: ./services/search-service/target
+      dockerfile: ../../../docker/java-service.Dockerfile
+    ports: ["127.0.0.1:8084:8084"]
+    environment:
+      <<: *env
+      ELASTICSEARCH_URI: http://elasticsearch:9200
+      SPRING_ELASTICSEARCH_URIS: http://elasticsearch:9200
+    depends_on:
+      <<: *needs-kafka
+      elasticsearch: { condition: service_healthy }
+      listing-service: { condition: service_healthy } # builds its index from listings at startup
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8084/actuator/health"]
+    mem_limit: 768m
+
+  notification-service:
+    <<: *java
+    image: safar/notification-service
+    build:
+      context: ./services/notification-service/target
+      dockerfile: ../../../docker/java-service.Dockerfile
+    ports: ["127.0.0.1:8089:8089"]
+    environment:
+      <<: *env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=notifications
+      # An outage at the mail provider must not mark this service as down.
+      MANAGEMENT_HEALTH_MAIL_ENABLED: "false"
+    depends_on: *needs-kafka
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8089/actuator/health"]
+    mem_limit: 768m
+
+  services-service:
+    <<: *java
+    image: safar/services-service
+    build:
+      context: ./services/services-service/target
+      dockerfile: ../../../docker/java-service.Dockerfile
+    ports: ["127.0.0.1:8093:8093"]
+    environment:
+      <<: *env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=chefs
+    depends_on: *needs-kafka
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8093/actuator/health"]
+    mem_limit: 1g
+
+  hotel-supply-service:
+    <<: *java
+    image: safar/hotel-supply-service
+    build:
+      context: ./services/hotel-supply-service/target
+      dockerfile: ../../../docker/java-service.Dockerfile
+    ports: ["127.0.0.1:8098:8098"]
+    environment:
+      <<: *env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=hotels
+    depends_on: *needs-kafka
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8098/actuator/health"]
+    mem_limit: 768m
+
+  messaging-service:
+    <<: *java
+    profiles: [extra]
+    image: safar/messaging-service
+    build:
+      context: ./services/messaging-service/target
+      dockerfile: ../../../docker/java-service.Dockerfile
+    ports: ["127.0.0.1:8091:8091"]
+    environment:
+      <<: *env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=messages
+    depends_on: *needs-kafka
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8091/actuator/health"]
+    mem_limit: 768m
+
+  flight-service:
+    <<: *java
+    profiles: [extra]
+    image: safar/flight-service
+    build:
+      context: ./services/flight-service/target
+      dockerfile: ../../../docker/java-service.Dockerfile
+    ports: ["127.0.0.1:8094:8094"]
+    environment:
+      <<: *env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=flights
+    depends_on: *needs-kafka
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8094/actuator/health"]
+    mem_limit: 768m
+
+  supply-service:
+    <<: *java
+    profiles: [extra]
+    image: safar/supply-service
+    build:
+      context: ./services/supply-service/target
+      dockerfile: ../../../docker/java-service.Dockerfile
+    ports: ["127.0.0.1:8096:8096"]
+    environment:
+      <<: *env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=supply
+    depends_on: *needs-kafka
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8096/actuator/health"]
+    mem_limit: 768m
+
+  insurance-service:
+    <<: *java
+    profiles: [extra]
+    image: safar/insurance-service
+    build:
+      context: ./services/insurance-service/target
+      dockerfile: ../../../docker/java-service.Dockerfile
+    ports: ["127.0.0.1:8097:8097"]
+    environment:
+      <<: *env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=insurance
+    depends_on: *needs-kafka
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8097/actuator/health"]
+    mem_limit: 768m
+
+  api-gateway:
+    <<: *java
+    image: safar/api-gateway
+    build:
+      context: ./services/api-gateway/target
+      dockerfile: ../../../docker/java-service.Dockerfile
+    ports: ["127.0.0.1:8080:8080"]
+    environment:
+      <<: *env
+    depends_on:
+      auth-service: { condition: service_healthy }
+      user-service: { condition: service_healthy }
+      listing-service: { condition: service_healthy }
+      booking-service: { condition: service_healthy }
+      payment-service: { condition: service_healthy }
+      review-service: { condition: service_healthy }
+      media-service: { condition: service_healthy }
+      search-service: { condition: service_healthy }
+      notification-service: { condition: service_healthy }
+      services-service: { condition: service_healthy }
+      hotel-supply-service: { condition: service_healthy }
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8080/actuator/health"]
+    mem_limit: 1g
+
+  ai-service:
+    restart: unless-stopped
+    profiles: [extra]
+    image: safar/ai-service
+    build: ./services/ai-service
+    env_file: .env
+    ports: ["127.0.0.1:8090:8090"]
+    mem_limit: 1g
+    logging: *logging
+
+volumes:
+  zookeeper_data:
+  zookeeper_log:
+  kafka_data:
+  es_data:

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Build the JARs on the Mac, then build and (re)start the containers.
+#   scripts/mac/deploy.sh                    every live service
+#   scripts/mac/deploy.sh booking-service    one or more services
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home -v 25)}"
+[ -f .env ] || { echo "No .env here: create it first (see .env.example)."; exit 1; }
+
+if [ $# -eq 0 ]; then
+  mvn -B -ntp -q -T 4 -DskipTests clean package
+else
+  modules=""
+  for s in "$@"; do
+    [ -f "services/$s/pom.xml" ] || { echo "No Java service called $s"; exit 1; }
+    modules="${modules:+$modules,}services/$s"
+  done
+  mvn -B -ntp -q -DskipTests -pl "$modules" clean package
+fi
+if [ $# -eq 0 ]; then
+  docker compose -f docker-compose.mac.yml up -d --build
+else
+  # Only the named services: leave everything they depend on alone.
+  docker compose -f docker-compose.mac.yml build "$@"
+  docker compose -f docker-compose.mac.yml up -d --no-deps "$@"
+fi
+docker compose -f docker-compose.mac.yml ps
