@@ -119,7 +119,11 @@ public class PropertyInquiryService {
                 .map(this::toResponseWithProperty);
     }
 
-    public Page<InquiryResponse> getPropertyInquiries(UUID salePropertyId, Pageable pageable) {
+    public Page<InquiryResponse> getPropertyInquiries(UUID salePropertyId, UUID viewerId, boolean admin, Pageable pageable) {
+        // Buyers' names and phone numbers: only for the seller of this property, or an admin.
+        boolean seller = viewerId != null && salePropertyRepository.findById(salePropertyId)
+                .map(p -> viewerId.equals(p.getSellerId())).orElse(false);
+        if (!seller && !admin) throw new java.util.NoSuchElementException("Property not found");
         return inquiryRepository.findBySalePropertyIdOrderByCreatedAtDesc(salePropertyId, pageable)
                 .map(this::toResponseWithProperty);
     }

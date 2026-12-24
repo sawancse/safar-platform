@@ -47,6 +47,8 @@ public class ChefProfileService {
             });
         }
 
+        com.safar.services.privacy.PublicText.check("name", req.name(), null);
+        com.safar.services.privacy.PublicText.check("bio", req.bio(), null);
         ChefProfile profile = ChefProfile.builder()
                 .userId(userId)
                 .name(req.name())
@@ -177,6 +179,8 @@ public class ChefProfileService {
                     "Your chef account is suspended. Contact support to restore it.");
         }
 
+        com.safar.services.privacy.PublicText.check("name", req.name(), profile.getName());
+        com.safar.services.privacy.PublicText.check("bio", req.bio(), profile.getBio());
         if (req.name() != null) profile.setName(req.name());
         if (req.phone() != null && !req.phone().equals(profile.getPhone())) {
             chefProfileRepo.findByPhone(req.phone()).ifPresent(other -> {

@@ -44,7 +44,7 @@ public class BrokerController {
 
     @GetMapping("/{id}")
     public ResponseEntity<BrokerProfileResponse> getById(@PathVariable UUID id) {
-        return ResponseEntity.ok(brokerService.getProfileById(id));
+        return ResponseEntity.ok(brokerService.getProfileById(id).withoutContact());
     }
 
     @GetMapping("/search")
@@ -55,19 +55,29 @@ public class BrokerController {
             @RequestParam(defaultValue = "20") int size) {
         return ResponseEntity.ok(
                 brokerService.searchBrokers(city, specialization,
-                        PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"))));
+                        PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt")))
+                        .map(BrokerProfileResponse::withoutContact));
     }
 
     @GetMapping("/admin/list")
     public ResponseEntity<Page<BrokerProfileResponse>> adminList(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "20") int size,
+            Authentication auth) {
+        requireAdmin(auth);
         return ResponseEntity.ok(
                 brokerService.adminList(PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"))));
     }
 
     @PutMapping("/admin/{id}/verify")
-    public ResponseEntity<BrokerProfileResponse> adminVerify(@PathVariable UUID id) {
+    public ResponseEntity<BrokerProfileResponse> adminVerify(@PathVariable UUID id, Authentication auth) {
+        requireAdmin(auth);
         return ResponseEntity.ok(brokerService.adminVerify(id));
+    }
+
+    private static void requireAdmin(Authentication auth) {
+        if (auth == null || auth.getAuthorities().stream().noneMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()))) {
+            throw new org.springframework.security.access.AccessDeniedException("Admin access required");
+        }
     }
 }

@@ -29,4 +29,11 @@ public record BrokerProfileResponse(
         String avatarUrl,
         OffsetDateTime createdAt,
         OffsetDateTime updatedAt
-) {}
+) {
+    /** For the public pages: people write to the broker through BhramanKaro. */
+    public BrokerProfileResponse withoutContact() {
+        return new BrokerProfileResponse(id, userId, companyName, reraAgentId, reraVerified, operatingCities,
+                specialization, experienceYears, totalDealsCount, bio, null, null, officeCity, officeState,
+                null, subscriptionTier, verified, active, userName, null, null, avatarUrl, createdAt, updatedAt);
+    }
+}

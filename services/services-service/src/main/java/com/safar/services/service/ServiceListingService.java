@@ -88,6 +88,7 @@ public class ServiceListingService {
         combined.put("completedBookingsCount", 0);
         if (req.typeAttributes() != null) combined.putAll(req.typeAttributes());
         combined.remove("rateCard");   // set via updateDriverRates only
+        com.safar.services.privacy.PublicText.checkListing(combined, null);
 
         ServiceListing entity = objectMapper.convertValue(combined, entityClassFor(type));
         // Tent houses quote each job (site, size, days), so they start as request-first;
@@ -142,6 +143,7 @@ public class ServiceListingService {
         // The driver rate card has its own validated endpoint (updateDriverRates); a generic
         // Jackson merge would append to the cars list instead of replacing it.
         patch.remove("rateCard");
+        com.safar.services.privacy.PublicText.checkListing(patch, existing);
 
         // VERIFIED + PAUSED listings: split patch into material (re-review)
         // and non-material (apply silently).

@@ -39,8 +39,7 @@ public class BookingController {
 
     @GetMapping("/{id}")
     public ResponseEntity<BookingResponse> get(Authentication auth, @PathVariable UUID id) {
-        bookingService.requireParticipant(id, auth);
-        return ResponseEntity.ok(bookingService.getBooking(id));
+        return ResponseEntity.ok(bookingService.getBookingFor(id, auth));
     }
 
     @GetMapping("/me")
@@ -99,7 +98,8 @@ public class BookingController {
                                                    @PathVariable UUID id,
                                                    @RequestParam(required = false) String reason) {
         UUID userId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(bookingService.cancelBooking(id, userId, reason));
+        bookingService.cancelBooking(id, userId, reason);
+        return ResponseEntity.ok(bookingService.getBookingFor(id, auth));
     }
 
     @PostMapping("/{id}/check-in")
@@ -117,7 +117,8 @@ public class BookingController {
     @PostMapping("/{id}/no-show")
     public ResponseEntity<BookingResponse> noShow(Authentication auth, @PathVariable UUID id) {
         UUID hostId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(bookingService.markNoShow(id, hostId));
+        bookingService.markNoShow(id, hostId);
+        return ResponseEntity.ok(bookingService.getBookingFor(id, auth));
     }
 
     /** Refund security deposit (full or partial). Host initiates after checkout. */

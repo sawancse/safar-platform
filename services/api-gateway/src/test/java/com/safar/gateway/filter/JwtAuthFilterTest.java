@@ -80,7 +80,9 @@ class JwtAuthFilterTest {
     @Test
     void serviceBookings_needLogin_exceptCreatingARequest() {
         for (String path : java.util.List.of("/api/v1/chef-events", "/api/v1/chef-events/" + USER_ID,
-                "/api/v1/chef-events/" + USER_ID + "/invoice", "/api/v1/chef-events/vendor/my")) {
+                "/api/v1/chef-events/" + USER_ID + "/invoice", "/api/v1/chef-events/vendor/my",
+                "/api/v1/chef-bookings/" + USER_ID, "/api/v1/chef-bookings/" + USER_ID + "/tracking",
+                "/api/v1/chef-bookings/" + USER_ID + "/invoice")) {
             MockServerWebExchange read = MockServerWebExchange.from(MockServerHttpRequest.get(path).build());
             filter.filter(read, ex -> Mono.empty()).block();
             assertThat(read.getResponse().getStatusCode()).as(path).isEqualTo(HttpStatus.UNAUTHORIZED);

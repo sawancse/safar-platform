@@ -35,6 +35,10 @@ public class ChefProfileController {
     private final ChefBookingRepository bookingRepository;
     private final EventBookingRepository eventRepository;
 
+    /** Off once masked calling is live: then nobody gets the cook's real number. */
+    @org.springframework.beans.factory.annotation.Value("${contact.show-number-after-payment:true}")
+    private boolean showNumberAfterPayment = true;
+
     /** Public reviews feed for a chef profile — concatenates rated bookings + events. */
     @GetMapping("/{chefId}/reviews")
     public ResponseEntity<List<Map<String, Object>>> getReviews(@PathVariable UUID chefId) {
@@ -132,9 +136,11 @@ public class ChefProfileController {
         if (auth == null || auth instanceof AnonymousAuthenticationToken) return false;
         if (auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()))) return true;
         UUID userId = UUID.fromString(auth.getName());
-        return userId.equals(chef.getUserId())
-                || bookingRepository.existsPaidBooking(chef.getId(), userId)
-                || eventRepository.existsPaidCookBooking(chef.getId(), userId);
+        if (userId.equals(chef.getUserId())) return true;
+        if (!showNumberAfterPayment) return false;
+        java.time.OffsetDateTime since = java.time.OffsetDateTime.now().minusHours(48);
+        return bookingRepository.existsPaidBooking(chef.getId(), userId, since)
+                || eventRepository.existsPaidCookBooking(chef.getId(), userId, since);
     }
 
     @GetMapping("/search")

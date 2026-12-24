@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.safar.services.dto.ServiceItemRequest;
 import com.safar.services.entity.ServiceItem;
 import com.safar.services.entity.ServiceListing;
+import com.safar.services.privacy.PublicText;
 import com.safar.services.repository.ServiceItemRepository;
 import com.safar.services.repository.ServiceListingRepository;
 import lombok.RequiredArgsConstructor;
@@ -50,6 +51,7 @@ public class ServiceItemService {
     public ServiceItem create(UUID listingId, ServiceItemRequest req, UUID vendorUserId) {
         ServiceListing listing = mustOwn(listingId, vendorUserId);
         validate(req);
+        checkText(req, null);
         Long deposit = depositFor(listing, req.depositPaise());
         ServiceItem item = ServiceItem.builder()
                 .serviceListingId(listing.getId())
@@ -84,6 +86,7 @@ public class ServiceItemService {
             throw new IllegalArgumentException("title cannot be blank");
         if (req.basePricePaise() != null && req.basePricePaise() < 0)
             throw new IllegalArgumentException("basePricePaise must be non-negative");
+        checkText(req, item);
 
         if (req.title() != null) item.setTitle(req.title());
         // null = unchanged; blank string = clear (e.g. vendor removed the photo)
@@ -132,6 +135,12 @@ public class ServiceItemService {
             throw new AccessDeniedException("Listing belongs to another vendor");
         }
         return listing;
+    }
+
+    private static void checkText(ServiceItemRequest req, ServiceItem now) {
+        PublicText.check("title", req.title(), now == null ? null : now.getTitle());
+        PublicText.check("description", req.descriptionMd(), now == null ? null : now.getDescriptionMd());
+        PublicText.checkJson("item details", req.options(), now == null ? null : now.getOptionsJson());
     }
 
     private void validate(ServiceItemRequest req) {

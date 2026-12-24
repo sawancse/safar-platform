@@ -65,13 +65,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/chefs", "/api/v1/chefs/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/chefs/menus/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/chef-events").permitAll()
-                        // Public: chef photos, calendar, cuisine pricing (read), tracking, invoices
+                        // Public: chef photos, calendar, cuisine pricing (read)
                         .requestMatchers(HttpMethod.GET, "/api/v1/chefs/photos/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/chefs/availability/*/calendar").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/chefs/cuisine-pricing/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/chef-bookings/*/tracking").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/chef-bookings/*/invoice").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/chef-events/*/invoice").permitAll()
                         // Services-leg listings: admin queue + lifecycle (admin)
                         .requestMatchers("/api/v1/services/admin/**").authenticated()
                         // Services-leg listings: vendor-owned ops

@@ -142,22 +142,34 @@ public class BuilderProjectController {
             @RequestParam(required = false) Boolean verified,
             @RequestParam(required = false) String dateFrom,
             @RequestParam(required = false) String dateTo,
-            Pageable pageable) {
+            Pageable pageable,
+            org.springframework.security.core.Authentication auth) {
+        requireAdmin(auth);
         return ResponseEntity.ok(projectService.adminList(status, city, state, locality, search, verified, dateFrom, dateTo, pageable));
     }
 
     @PostMapping("/{id}/verify")
-    public ResponseEntity<BuilderProjectResponse> adminVerify(@PathVariable UUID id) {
+    public ResponseEntity<BuilderProjectResponse> adminVerify(@PathVariable UUID id,
+            org.springframework.security.core.Authentication auth) {
+        requireAdmin(auth);
         return ResponseEntity.ok(projectService.adminVerify(id));
     }
 
     @PostMapping("/{id}/verify-rera")
-    public ResponseEntity<BuilderProjectResponse> adminVerifyRera(@PathVariable UUID id) {
+    public ResponseEntity<BuilderProjectResponse> adminVerifyRera(@PathVariable UUID id,
+            org.springframework.security.core.Authentication auth) {
+        requireAdmin(auth);
         return ResponseEntity.ok(projectService.adminVerifyRera(id));
     }
 
     @PostMapping("/admin/reindex")
     public ResponseEntity<Integer> adminReindex() {
         return ResponseEntity.ok(projectService.reindexAll());
+    }
+
+    private static void requireAdmin(org.springframework.security.core.Authentication auth) {
+        if (auth == null || auth.getAuthorities().stream().noneMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()))) {
+            throw new org.springframework.security.access.AccessDeniedException("Admin access required");
+        }
     }
 }

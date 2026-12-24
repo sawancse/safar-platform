@@ -229,9 +229,6 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
         if (path.startsWith("/api/v1/chef-events")) {
             return HttpMethod.POST.equals(method) && path.equals("/api/v1/chef-events");
         }
-        // Chef bookings — public read for single booking detail, tracking & invoices
-        if (HttpMethod.GET.equals(method) && path.startsWith("/api/v1/chef-bookings/")
-                && !path.contains("/my") && !path.contains("/chef")) return true;
         // Experience reviews — public read
         if (HttpMethod.GET.equals(method) && path.startsWith("/api/v1/reviews/experience")) return true;
         // Broker profiles — public search and view (exclude /me and /admin)

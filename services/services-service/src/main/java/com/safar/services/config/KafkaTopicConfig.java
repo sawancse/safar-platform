@@ -89,6 +89,12 @@ public class KafkaTopicConfig {
         return new NewTopic("event.booking.visit.scheduled", 1, (short) 1);
     }
 
+    /** Service-booking reminders (V52). */
+    @Bean
+    public NewTopic eventBookingReminderTopic() {
+        return new NewTopic("event.booking.reminder", 1, (short) 1);
+    }
+
     @Bean
     public NewTopic eventBookingConfirmedTopic() {
         return new NewTopic("event.booking.confirmed", 1, (short) 1);

@@ -30,6 +30,7 @@ public class StorefrontBookingController {
     private final StorefrontBookingService storefrontBookingService;
     private final com.safar.services.service.DriverBookingService driverBookingService;
     private final com.safar.services.service.VenueBookingService venueBookingService;
+    private final com.safar.services.privacy.ContactAccess contact;
 
     private static UUID userId(Authentication auth) {
         return UUID.fromString(auth.getName());
@@ -78,7 +79,7 @@ public class StorefrontBookingController {
         java.time.LocalDate date = d == null || d.toString().isBlank() ? null : parseDate(d.toString(), "date");
         String time = body == null || body.get("time") == null ? null : body.get("time").toString();
         String note = body == null || body.get("note") == null ? null : body.get("note").toString();
-        return ResponseEntity.ok(storefrontBookingService.scheduleVisit(userId(auth), id, date, time, note));
+        return ResponseEntity.ok(contact.partnerView(storefrontBookingService.scheduleVisit(userId(auth), id, date, time, note)));
     }
 
     private static java.time.LocalDate parseDate(String s, String field) {
@@ -107,7 +108,7 @@ public class StorefrontBookingController {
     @PostMapping("/chef-events/{id}/driver-settle")
     public ResponseEntity<EventBooking> driverSettle(Authentication auth, @PathVariable UUID id,
                                                      @RequestBody com.safar.services.service.DriverBookingService.Settlement body) {
-        return ResponseEntity.ok(driverBookingService.settle(userId(auth), id, body));
+        return ResponseEntity.ok(contact.partnerView(driverBookingService.settle(userId(auth), id, body)));
     }
 
     @PostMapping("/chef-events/{id}/vendor-decline")

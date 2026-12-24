@@ -22,6 +22,7 @@ import java.util.UUID;
 public class ChefSubscriptionController {
 
     private final ChefSubscriptionService subscriptionService;
+    private final com.safar.services.privacy.ContactAccess contact;
 
     private void requireAdmin(Authentication auth) {
         boolean isAdmin = auth.getAuthorities().stream()
@@ -76,7 +77,7 @@ public class ChefSubscriptionController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<ChefSubscription> get(@PathVariable UUID id) {
-        return ResponseEntity.ok(subscriptionService.getSubscription(id));
+    public ResponseEntity<ChefSubscription> get(@PathVariable UUID id, Authentication auth) {
+        return ResponseEntity.ok(contact.view(subscriptionService.getSubscription(id), auth));
     }
 }

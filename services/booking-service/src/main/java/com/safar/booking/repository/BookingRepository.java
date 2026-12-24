@@ -53,4 +53,15 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, JpaSpec
                 com.safar.booking.entity.enums.BookingStatus.COMPLETED)
             """)
     long sumRealizedRevenuePaise();
+
+    @org.springframework.data.jpa.repository.Query("""
+        SELECT COUNT(b) > 0 FROM Booking b
+        WHERE ((b.guestId = :a AND b.hostId = :b) OR (b.guestId = :b AND b.hostId = :a))
+          AND (b.status IN :live OR (b.status = :done AND (b.completedAt IS NULL OR b.completedAt > :since)))
+        """)
+    boolean contactOpenBetween(@org.springframework.data.repository.query.Param("a") java.util.UUID a,
+                               @org.springframework.data.repository.query.Param("b") java.util.UUID b,
+                               @org.springframework.data.repository.query.Param("live") java.util.Collection<com.safar.booking.entity.enums.BookingStatus> live,
+                               @org.springframework.data.repository.query.Param("done") com.safar.booking.entity.enums.BookingStatus done,
+                               @org.springframework.data.repository.query.Param("since") java.time.OffsetDateTime since);
 }

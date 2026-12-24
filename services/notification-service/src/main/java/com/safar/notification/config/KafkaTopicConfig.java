@@ -17,6 +17,8 @@ public class KafkaTopicConfig {
     @Bean public NewTopic bookingCashDeclined() { return new NewTopic("booking.cash.declined", 1, (short) 1); }
     @Bean public NewTopic bookingExpired() { return new NewTopic("booking.expired", 1, (short) 1); }
 
+    @Bean public NewTopic eventBookingReminder() { return new NewTopic("event.booking.reminder", 1, (short) 1); }
+
     // Payment events consumed
     @Bean public NewTopic paymentCaptured() { return new NewTopic("payment.captured", 1, (short) 1); }
     @Bean public NewTopic paymentFailed() { return new NewTopic("payment.failed", 1, (short) 1); }

@@ -45,6 +45,14 @@ public class InternalBookingController {
                 "revenuePaise", revenuePaise));
     }
 
+    /** Chat filter: do these two people have a confirmed stay together that is still open for contact? */
+    @GetMapping("/contact-open")
+    public ResponseEntity<Map<String, Boolean>> contactOpen(@RequestParam UUID a, @RequestParam UUID b) {
+        return ResponseEntity.ok(Map.of("open", bookingRepository.contactOpenBetween(a, b,
+                List.of(BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN), BookingStatus.COMPLETED,
+                java.time.OffsetDateTime.now().minusHours(48))));
+    }
+
     /** Amounts payment-service may charge online for this booking now (404 = not a stay booking). */
     @GetMapping("/{id}/online-payment-due")
     public ResponseEntity<Map<String, Object>> onlinePaymentDue(@PathVariable UUID id) {

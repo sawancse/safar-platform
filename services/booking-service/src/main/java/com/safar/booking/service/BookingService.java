@@ -1121,7 +1121,19 @@ public class BookingService {
 
     public List<BookingResponse> getHostBookings(UUID hostId) {
         return bookingRepo.findByHostId(hostId).stream()
-                .map(this::toResponse).toList();
+                .map(this::toHostResponse).toList();
+    }
+
+    /** The booking for this person: "not found" for outsiders, the host view for the host. */
+    public BookingResponse getBookingFor(UUID bookingId, org.springframework.security.core.Authentication auth) {
+        requireParticipant(bookingId, auth);
+        Booking b = getBookingById(bookingId);
+        return isHostOnly(b, auth) ? toHostResponse(b) : toResponse(b);
+    }
+
+    private static boolean isHostOnly(Booking b, org.springframework.security.core.Authentication auth) {
+        return auth.getAuthorities().stream().noneMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()))
+                && !UUID.fromString(auth.getName()).equals(b.getGuestId());
     }
 
     @Transactional
@@ -1466,9 +1478,10 @@ public class BookingService {
         if (!booking.getGuestId().equals(userId) && !booking.getHostId().equals(userId)) {
             throw new IllegalArgumentException("You do not have permission to view guests for this booking");
         }
+        boolean contact = booking.getGuestId().equals(userId) || contactOpen(booking);
         return guestRepo.findByBookingId(bookingId).stream()
-                .map(g -> new BookingGuestResponse(g.getId(), g.getFullName(), g.getEmail(),
-                        g.getPhone(), g.getAge(), g.getIdType(), g.getIdNumber(),
+                .map(g -> new BookingGuestResponse(g.getId(), g.getFullName(), contact ? g.getEmail() : null,
+                        contact ? g.getPhone() : null, g.getAge(), g.getIdType(), contact ? g.getIdNumber() : null,
                         g.getRoomAssignment(), g.getIsPrimary()))
                 .toList();
     }
@@ -1591,7 +1604,29 @@ public class BookingService {
         return sb.toString();
     }
 
+    /**
+     * Guest contact details open to the host once the stay is confirmed (paid, or cash the host accepted)
+     * and close 48 hours after checkout, or at once when it is cancelled.
+     */
+    static boolean contactOpen(Booking b) {
+        return switch (b.getStatus()) {
+            case CONFIRMED, CHECKED_IN -> true;
+            case COMPLETED -> b.getCompletedAt() == null
+                    || b.getCompletedAt().isAfter(java.time.OffsetDateTime.now().minusHours(48));
+            default -> false;
+        };
+    }
+
+    /** The booking as the host may see it. */
+    private BookingResponse toHostResponse(Booking b) {
+        return toResponse(b, contactOpen(b));
+    }
+
     private BookingResponse toResponse(Booking b) {
+        return toResponse(b, true);
+    }
+
+    private BookingResponse toResponse(Booking b, boolean contact) {
         List<BookingInclusionResponse> inclusions = inclusionRepo.findByBookingId(b.getId()).stream()
                 .map(i -> new BookingInclusionResponse(
                         i.getId(), i.getInclusionId(), i.getCategory(), i.getName(),
@@ -1608,8 +1643,8 @@ public class BookingService {
 
         List<BookingGuestResponse> guests = guestRepo.findByBookingId(b.getId()).stream()
                 .map(g -> new BookingGuestResponse(
-                        g.getId(), g.getFullName(), g.getEmail(), g.getPhone(),
-                        g.getAge(), g.getIdType(), g.getIdNumber(),
+                        g.getId(), g.getFullName(), contact ? g.getEmail() : null, contact ? g.getPhone() : null,
+                        g.getAge(), g.getIdType(), contact ? g.getIdNumber() : null,
                         g.getRoomAssignment(), g.getIsPrimary()))
                 .toList();
 
@@ -1626,9 +1661,10 @@ public class BookingService {
                 b.getBaseAmountPaise(), b.getInsuranceAmountPaise(),
                 b.getGstAmountPaise(), b.getTotalAmountPaise(), b.getHostPayoutPaise(),
                 b.getGuestFirstName(), b.getGuestLastName(),
-                b.getGuestEmail(), b.getGuestPhone(),
+                contact ? b.getGuestEmail() : null, contact ? b.getGuestPhone() : null,
                 b.getBookingFor(), b.getTravelForWork(),
-                b.getAirportShuttle(), b.getSpecialRequests(),
+                b.getAirportShuttle(),
+                contact ? b.getSpecialRequests() : com.safar.booking.privacy.ContactText.hide(b.getSpecialRequests()),
                 b.getArrivalTime(),
                 b.getCancellationReason(),
                 b.getCreatedAt(), b.getUpdatedAt(),
@@ -1697,7 +1733,7 @@ public class BookingService {
             ));
         }
 
-        return bookingRepo.findAll(spec, pageable).map(this::toResponse);
+        return bookingRepo.findAll(spec, pageable).map(this::toHostResponse);
     }
 
     private static Specification<Booking> hasHostId(UUID hostId) {

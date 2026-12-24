@@ -23,6 +23,7 @@ import java.util.UUID;
 public class ChefBookingController {
 
     private final ChefBookingService chefBookingService;
+    private final com.safar.services.privacy.ContactAccess contact;
 
     private void requireAdmin(Authentication auth) {
         boolean isAdmin = auth.getAuthorities().stream()
@@ -83,7 +84,7 @@ public class ChefBookingController {
     public ResponseEntity<ChefBooking> confirmBooking(Authentication auth,
                                                        @PathVariable UUID id) {
         UUID chefId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(chefBookingService.confirmBooking(chefId, id));
+        return ResponseEntity.ok(contact.partnerView(chefBookingService.confirmBooking(chefId, id)));
     }
 
     @PostMapping("/{id}/cancel")
@@ -91,14 +92,14 @@ public class ChefBookingController {
                                                       @PathVariable UUID id,
                                                       @RequestParam(required = false) String reason) {
         UUID userId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(chefBookingService.cancelBooking(userId, id, reason));
+        return ResponseEntity.ok(contact.view(chefBookingService.cancelBooking(userId, id, reason), auth));
     }
 
     @PostMapping("/{id}/complete")
     public ResponseEntity<ChefBooking> completeBooking(Authentication auth,
                                                         @PathVariable UUID id) {
         UUID chefId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(chefBookingService.completeBooking(chefId, id));
+        return ResponseEntity.ok(contact.partnerView(chefBookingService.completeBooking(chefId, id)));
     }
 
     @PostMapping("/{id}/start-job")
@@ -106,7 +107,7 @@ public class ChefBookingController {
                                                  @PathVariable UUID id,
                                                  @RequestParam String otp) {
         UUID chefId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(chefBookingService.startJob(chefId, id, otp));
+        return ResponseEntity.ok(contact.partnerView(chefBookingService.startJob(chefId, id, otp)));
     }
 
     @PostMapping("/{id}/pay-balance")
@@ -146,7 +147,7 @@ public class ChefBookingController {
     @GetMapping("/chef")
     public ResponseEntity<List<ChefBooking>> getChefBookings(Authentication auth) {
         UUID chefId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(chefBookingService.getChefBookings(chefId));
+        return ResponseEntity.ok(chefBookingService.getChefBookings(chefId).stream().map(contact::partnerView).toList());
     }
 
     @PostMapping("/{id}/rebook")
@@ -160,7 +161,7 @@ public class ChefBookingController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<ChefBooking> getBooking(@PathVariable UUID id) {
-        return ResponseEntity.ok(chefBookingService.getBooking(id));
+    public ResponseEntity<ChefBooking> getBooking(@PathVariable UUID id, Authentication auth) {
+        return ResponseEntity.ok(contact.view(contact.cookBooking(id), auth));
     }
 }

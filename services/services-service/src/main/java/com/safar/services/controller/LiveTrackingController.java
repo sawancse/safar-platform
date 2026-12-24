@@ -16,6 +16,7 @@ import java.util.UUID;
 public class LiveTrackingController {
 
     private final LiveTrackingService trackingService;
+    private final com.safar.services.privacy.ContactAccess contact;
 
     @PostMapping("/{id}/location")
     public ResponseEntity<ChefBooking> updateLocation(Authentication auth,
@@ -24,7 +25,7 @@ public class LiveTrackingController {
                                                        @RequestParam Double lng,
                                                        @RequestParam(required = false) Integer etaMinutes) {
         UUID chefUserId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(trackingService.updateLocation(chefUserId, id, lat, lng, etaMinutes));
+        return ResponseEntity.ok(contact.partnerView(trackingService.updateLocation(chefUserId, id, lat, lng, etaMinutes)));
     }
 
     /**
@@ -37,11 +38,12 @@ public class LiveTrackingController {
                                                             @RequestParam Double lng,
                                                             @RequestParam(required = false) Integer etaMinutes) {
         UUID chefUserId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(trackingService.shareLocationInChat(chefUserId, id, lat, lng, etaMinutes));
+        return ResponseEntity.ok(contact.partnerView(trackingService.shareLocationInChat(chefUserId, id, lat, lng, etaMinutes)));
     }
 
     @GetMapping("/{id}/tracking")
-    public ResponseEntity<Map<String, Object>> getTracking(@PathVariable UUID id) {
+    public ResponseEntity<Map<String, Object>> getTracking(@PathVariable UUID id, Authentication auth) {
+        contact.roleOn(contact.cookBooking(id), auth);
         return ResponseEntity.ok(trackingService.getTrackingInfo(id));
     }
 }

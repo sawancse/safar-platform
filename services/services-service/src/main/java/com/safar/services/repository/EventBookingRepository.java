@@ -18,14 +18,53 @@ public interface EventBookingRepository extends JpaRepository<EventBooking, UUID
 
     List<EventBooking> findByStatus(EventBookingStatus status);
 
-    /** Has this customer paid this cook for an event that still stands? */
+    /** Has this customer paid this cook for an event that still stands and isn't long finished? */
     @Query("""
         SELECT COUNT(b) > 0 FROM EventBooking b
         WHERE b.chefId = :chefId AND b.customerId = :customerId
           AND b.advanceRazorpayPaymentId IS NOT NULL
           AND b.status <> com.safar.services.entity.enums.EventBookingStatus.CANCELLED
+          AND (b.completedAt IS NULL OR b.completedAt > :since)
         """)
-    boolean existsPaidCookBooking(@Param("chefId") UUID chefId, @Param("customerId") UUID customerId);
+    boolean existsPaidCookBooking(@Param("chefId") UUID chefId, @Param("customerId") UUID customerId,
+                                  @Param("since") java.time.OffsetDateTime since);
+
+    /** Reminder job: open requests, jobs in the next days, and jobs just finished with a balance due. */
+    @Query("""
+        SELECT e FROM EventBooking e
+        WHERE (e.status IN (com.safar.services.entity.enums.EventBookingStatus.INQUIRY,
+                            com.safar.services.entity.enums.EventBookingStatus.QUOTED,
+                            com.safar.services.entity.enums.EventBookingStatus.CONFIRMED)
+               AND (e.eventDate IS NULL OR e.eventDate >= :today))
+           OR (e.status = com.safar.services.entity.enums.EventBookingStatus.ADVANCE_PAID
+               AND e.eventDate BETWEEN :today AND :until)
+           OR (e.status = com.safar.services.entity.enums.EventBookingStatus.COMPLETED
+               AND e.balancePaidAt IS NULL AND e.completedAt > :completedAfter)
+        """)
+    List<EventBooking> findForReminders(@Param("today") LocalDate today, @Param("until") LocalDate until,
+                                        @Param("completedAfter") java.time.OffsetDateTime completedAfter);
+
+    /** Do these two people have a paid service or cook booking together that is still open for contact? */
+    @Query(value = """
+        SELECT EXISTS (
+            SELECT 1 FROM chefs.event_bookings eb
+            LEFT JOIN chefs.chef_profiles cp ON cp.id = eb.chef_id
+            WHERE eb.customer_id IN (:a, :b) AND eb.status <> 'CANCELLED'
+              AND (eb.advance_razorpay_payment_id IS NOT NULL OR eb.balance_razorpay_payment_id IS NOT NULL)
+              AND (eb.completed_at IS NULL OR eb.completed_at > :since)
+              AND ((cp.user_id IN (:a, :b) AND cp.user_id <> eb.customer_id)
+                   OR EXISTS (SELECT 1 FROM chefs.event_booking_vendor v
+                              JOIN chefs.partner_vendors pv ON pv.id = v.vendor_id
+                              WHERE v.event_booking_id = eb.id AND v.status <> 'CANCELLED'
+                                AND pv.user_id IN (:a, :b) AND pv.user_id <> eb.customer_id))
+        ) OR EXISTS (
+            SELECT 1 FROM chefs.chef_bookings b JOIN chefs.chef_profiles cp ON cp.id = b.chef_id
+            WHERE b.customer_id IN (:a, :b) AND cp.user_id IN (:a, :b) AND cp.user_id <> b.customer_id
+              AND b.status <> 'CANCELLED' AND b.razorpay_payment_id IS NOT NULL
+              AND (b.completed_at IS NULL OR b.completed_at > :since)
+        )
+        """, nativeQuery = true)
+    boolean contactOpenBetween(@Param("a") UUID a, @Param("b") UUID b, @Param("since") java.time.OffsetDateTime since);
 
     List<EventBooking> findByChefIdAndEventDate(UUID chefId, LocalDate eventDate);
 

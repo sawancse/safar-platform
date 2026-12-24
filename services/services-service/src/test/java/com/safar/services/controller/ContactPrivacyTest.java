@@ -20,6 +20,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /** Phone numbers and other private details must not reach people who are not entitled to them. */
@@ -75,8 +76,8 @@ class ContactPrivacyTest {
     void paidCustomerCookAndAdmin_seePhoneButNotBank() {
         UUID paidCook = UUID.randomUUID();
         UUID paidEvent = UUID.randomUUID();
-        when(bookings.existsPaidBooking(chef.getId(), paidCook)).thenReturn(true);
-        when(events.existsPaidCookBooking(chef.getId(), paidEvent)).thenReturn(true);
+        when(bookings.existsPaidBooking(eq(chef.getId()), eq(paidCook), any())).thenReturn(true);
+        when(events.existsPaidCookBooking(eq(chef.getId()), eq(paidEvent), any())).thenReturn(true);
         for (Authentication a : List.of(login(paidCook, "ROLE_GUEST"), login(paidEvent, "ROLE_GUEST"),
                 login(cookUser, "ROLE_HOST"), login(UUID.randomUUID(), "ROLE_ADMIN"))) {
             ChefProfile p = controller.getProfile(chef.getId(), a).getBody();
@@ -88,7 +89,7 @@ class ContactPrivacyTest {
     @Test
     void allBookingsList_isAdminOnly() {
         EventBookingService service = mock(EventBookingService.class);
-        EventBookingController c = new EventBookingController(service, null, null, null, null, null, null);
+        EventBookingController c = new EventBookingController(service, null, null, null, null, null, null, null);
         assertThatThrownBy(() -> c.browse(PageRequest.of(0, 5), login(UUID.randomUUID(), "ROLE_GUEST")))
                 .isInstanceOf(AccessDeniedException.class);
         verifyNoInteractions(service);

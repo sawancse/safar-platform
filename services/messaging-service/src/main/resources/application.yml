@@ -51,6 +51,13 @@ spring:
         request.timeout.ms: 3000
         delivery.timeout.ms: 5000
 
+# Asked whether two people have a paid booking before contact details are allowed in chat.
+services:
+  booking-service:
+    url: ${BOOKING_SERVICE_URL:http://localhost:8095}
+  services-service:
+    url: ${CHEF_SERVICE_URL:http://localhost:8093}
+
 jwt:
   secret: ${JWT_SECRET:l0UNaBuoYCf7Y/G8G1bihPxkUI7NZuPaZdzTbbEYqzM=}
 

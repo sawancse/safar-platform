@@ -10,6 +10,7 @@ import com.safar.services.dto.VendorAssignmentResponse;
 import com.safar.services.entity.EventBooking;
 import com.safar.services.entity.EventBookingStaff;
 import com.safar.services.entity.EventBookingVendor;
+import com.safar.services.privacy.ContactAccess;
 import com.safar.services.repository.ChefProfileRepository;
 import com.safar.services.repository.EventBookingStaffRepository;
 import com.safar.services.service.EventBookingService;
@@ -40,6 +41,7 @@ public class EventBookingController {
     private final EventBookingVendorService eventBookingVendorService;
     private final ChefProfileRepository chefProfileRepo;
     private final EventBookingStaffRepository eventBookingStaffRepo;
+    private final ContactAccess contact;
 
     /** Every customer's booking, with names, phones and addresses: admins only. */
     @GetMapping
@@ -154,8 +156,12 @@ public class EventBookingController {
 
     // ── Staff assignment (chef assigns team members to a booking) ──────
     @GetMapping("/{id}/staff")
-    public ResponseEntity<List<com.safar.services.dto.EventStaffAssignmentResponse>> listStaff(@PathVariable UUID id) {
-        return ResponseEntity.ok(eventBookingStaffService.listAssignmentsEnriched(id));
+    public ResponseEntity<List<com.safar.services.dto.EventStaffAssignmentResponse>> listStaff(@PathVariable UUID id,
+                                                                                              Authentication auth) {
+        EventBooking booking = contact.event(id);
+        ContactAccess.Role role = contact.roleOn(booking, auth);
+        return ResponseEntity.ok(eventBookingStaffService.listAssignmentsEnriched(id).stream()
+                .map(s -> contact.view(s, booking, role)).toList());
     }
 
     @PostMapping("/{id}/assign-staff")
@@ -196,8 +202,10 @@ public class EventBookingController {
     // ── Vendor assignment (admin assigns external vendor to a bespoke booking) ──
 
     @GetMapping("/{id}/vendor")
-    public ResponseEntity<VendorAssignmentResponse> getActiveVendor(@PathVariable UUID id) {
-        VendorAssignmentResponse a = eventBookingVendorService.activeForBooking(id);
+    public ResponseEntity<VendorAssignmentResponse> getActiveVendor(@PathVariable UUID id, Authentication auth) {
+        EventBooking booking = contact.event(id);
+        ContactAccess.Role role = contact.roleOn(booking, auth);
+        VendorAssignmentResponse a = contact.view(eventBookingVendorService.activeForBooking(id), booking, role);
         if (a == null) return ResponseEntity.noContent().build();
         return ResponseEntity.ok(a);
     }
@@ -256,7 +264,7 @@ public class EventBookingController {
                                                     @PathVariable UUID id,
                                                     @RequestParam Long totalAmountPaise) {
         UUID chefId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(eventBookingService.quoteEvent(chefId, id, totalAmountPaise));
+        return ResponseEntity.ok(contact.partnerView(eventBookingService.quoteEvent(chefId, id, totalAmountPaise)));
     }
 
     @PostMapping("/{id}/confirm")
@@ -280,7 +288,7 @@ public class EventBookingController {
     public ResponseEntity<EventBooking> completeEvent(Authentication auth,
                                                        @PathVariable UUID id) {
         UUID chefId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(eventBookingService.completeEvent(chefId, id));
+        return ResponseEntity.ok(contact.partnerView(eventBookingService.completeEvent(chefId, id)));
     }
 
     @PostMapping("/{id}/start-job")
@@ -288,7 +296,7 @@ public class EventBookingController {
                                                   @PathVariable UUID id,
                                                   @RequestParam String otp) {
         UUID chefId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(eventBookingService.startJob(chefId, id, otp));
+        return ResponseEntity.ok(contact.partnerView(eventBookingService.startJob(chefId, id, otp)));
     }
 
     @PostMapping("/{id}/pay-balance")
@@ -306,7 +314,7 @@ public class EventBookingController {
                                                      @PathVariable UUID id,
                                                      @RequestParam(required = false) String reason) {
         UUID userId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(eventBookingService.cancelEvent(userId, id, reason));
+        return ResponseEntity.ok(contact.view(eventBookingService.cancelEvent(userId, id, reason), auth));
     }
 
     @PostMapping("/{id}/rate")
@@ -339,7 +347,7 @@ public class EventBookingController {
     @GetMapping("/chef")
     public ResponseEntity<List<EventBooking>> getChefEvents(Authentication auth) {
         UUID chefId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(eventBookingService.getChefEvents(chefId));
+        return ResponseEntity.ok(eventBookingService.getChefEvents(chefId).stream().map(contact::partnerView).toList());
     }
 
     // ── V28: vendor-facing endpoints (self-service ServiceListing vendors) ──
@@ -348,14 +356,16 @@ public class EventBookingController {
     @GetMapping("/vendor/my")
     public ResponseEntity<List<EventBooking>> getMyVendorBookings(Authentication auth) {
         UUID vendorUserId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(eventBookingService.getMyVendorBookings(vendorUserId));
+        return ResponseEntity.ok(eventBookingService.getMyVendorBookings(vendorUserId).stream()
+                .map(contact::partnerView).toList());
     }
 
     /** Open inquiries the authenticated vendor could claim (unassigned, type+city match). */
     @GetMapping("/vendor/inquiries")
     public ResponseEntity<List<EventBooking>> getOpenInquiries(Authentication auth) {
         UUID vendorUserId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(eventBookingService.getOpenInquiriesForVendor(vendorUserId));
+        return ResponseEntity.ok(eventBookingService.getOpenInquiriesForVendor(vendorUserId).stream()
+                .map(contact::openRequestView).toList());
     }
 
     /** Self-claim an open inquiry. Idempotent for the same vendor; rejects if already claimed by another. */
@@ -375,15 +385,15 @@ public class EventBookingController {
     public ResponseEntity<EventBooking> vendorDepositReturn(Authentication auth, @PathVariable UUID id,
                                                             @RequestBody(required = false) DepositReturnRequest req) {
         UUID vendorUserId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(depositService.vendorReturn(vendorUserId, id,
-                req == null ? null : req.keepPaise(), req == null ? null : req.reason(), req == null ? null : req.photoUrl()));
+        return ResponseEntity.ok(contact.partnerView(depositService.vendorReturn(vendorUserId, id,
+                req == null ? null : req.keepPaise(), req == null ? null : req.reason(), req == null ? null : req.photoUrl())));
     }
 
     /** V29 — Self-service vendor marks the booking complete (after job is done). */
     @PostMapping("/{id}/complete-as-vendor")
     public ResponseEntity<EventBooking> completeAsVendor(Authentication auth, @PathVariable UUID id) {
         UUID vendorUserId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(eventBookingService.completeAsVendor(vendorUserId, id));
+        return ResponseEntity.ok(contact.partnerView(eventBookingService.completeAsVendor(vendorUserId, id)));
     }
 
     /**
@@ -395,7 +405,7 @@ public class EventBookingController {
                                                           @PathVariable UUID id,
                                                           @RequestParam String otp) {
         UUID vendorUserId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(eventBookingService.startJobAsVendor(vendorUserId, id, otp));
+        return ResponseEntity.ok(contact.partnerView(eventBookingService.startJobAsVendor(vendorUserId, id, otp)));
     }
 
     /**
@@ -412,11 +422,11 @@ public class EventBookingController {
             @RequestParam(required = false) Integer etaMinutes) {
         UUID vendorUserId = UUID.fromString(auth.getName());
         return ResponseEntity.ok(
-                eventBookingService.updateVendorLocation(vendorUserId, id, lat, lng, etaMinutes));
+                contact.partnerView(eventBookingService.updateVendorLocation(vendorUserId, id, lat, lng, etaMinutes)));
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<EventBooking> get(@PathVariable UUID id) {
-        return ResponseEntity.ok(eventBookingService.getEvent(id));
+    public ResponseEntity<EventBooking> get(@PathVariable UUID id, Authentication auth) {
+        return ResponseEntity.ok(contact.view(contact.event(id), auth));
     }
 }

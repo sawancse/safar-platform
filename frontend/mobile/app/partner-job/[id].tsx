@@ -45,7 +45,7 @@ export default function PartnerJobScreen() {
     const token = await getAccessToken();
     try {
       const [b, a] = await Promise.all([
-        api.getEventBookingById(String(id)),
+        api.getEventBookingById(String(id), token ?? undefined),
         token ? api.getVendorAssignments(token).catch(() => []) : Promise.resolve([]),
       ]);
       setBooking(b);

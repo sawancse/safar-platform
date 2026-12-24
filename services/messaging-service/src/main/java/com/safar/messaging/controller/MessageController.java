@@ -27,6 +27,7 @@ import java.util.UUID;
 public class MessageController {
 
     private final MessagingService messagingService;
+    private final com.safar.messaging.privacy.ChatContactFilter contactFilter;
 
     @Value("${services.media-service.url:http://localhost:8088}")
     private String mediaServiceUrl;
@@ -36,7 +37,7 @@ public class MessageController {
     public MessageResponse sendMessage(@Valid @RequestBody SendMessageRequest req,
                                        Authentication auth) {
         UUID senderId = UUID.fromString(auth.getName());
-        return messagingService.sendMessage(senderId, req);
+        return messagingService.sendMessage(senderId, contactFilter.clean(senderId, req));
     }
 
     /**
@@ -99,7 +100,7 @@ public class MessageController {
     @ResponseStatus(HttpStatus.CREATED)
     public MessageResponse sendInternalMessage(@RequestBody SendMessageRequest req,
                                                 @RequestHeader("X-User-Id") UUID senderId) {
-        return messagingService.sendMessage(senderId, req);
+        return messagingService.sendMessage(senderId, contactFilter.clean(senderId, req));
     }
 
     @GetMapping("/conversations")

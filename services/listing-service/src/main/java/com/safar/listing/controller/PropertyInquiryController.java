@@ -47,8 +47,11 @@ public class PropertyInquiryController {
     @GetMapping("/property/{salePropertyId}")
     public ResponseEntity<Page<InquiryResponse>> getPropertyInquiries(
             @PathVariable UUID salePropertyId,
-            Pageable pageable) {
-        return ResponseEntity.ok(inquiryService.getPropertyInquiries(salePropertyId, pageable));
+            Pageable pageable,
+            org.springframework.security.core.Authentication auth) {
+        boolean admin = auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+        return ResponseEntity.ok(inquiryService.getPropertyInquiries(
+                salePropertyId, UUID.fromString(auth.getName()), admin, pageable));
     }
 
     @PatchMapping("/{id}/status")

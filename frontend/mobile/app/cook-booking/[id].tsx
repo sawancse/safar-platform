@@ -66,10 +66,10 @@ export default function CookBookingDetailScreen() {
     try {
       let b: any = null;
       if (isEvent) {
-        b = await api.getEventBookingById(id).catch(() => null);
+        b = await api.getEventBookingById(id, token ?? undefined).catch(() => null);
       } else {
-        b = await api.getChefBookingById(id).catch(() => null);
-        if (!b) b = await api.getEventBookingById(id).catch(() => null);
+        b = await api.getChefBookingById(id, token ?? undefined).catch(() => null);
+        if (!b) b = await api.getEventBookingById(id, token ?? undefined).catch(() => null);
       }
       setBooking(b);
       if (b?.chefId) api.getChef(b.chefId).then(setChef).catch(() => {});

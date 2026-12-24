@@ -97,3 +97,14 @@ google:
 whatsapp:
   verify-token: ${WHATSAPP_VERIFY_TOKEN:}
   app-secret: ${WHATSAPP_APP_SECRET:}
+
+# Private numbers. After payment both sides see the real number until masked calling is live;
+# then set this to false.
+contact:
+  show-number-after-payment: ${CONTACT_SHOW_NUMBER_AFTER_PAYMENT:true}
+
+# Service-booking reminders (reply, pay advance, visit, job tomorrow / today, balance). Off by default.
+event-reminders:
+  enabled: ${EVENT_REMINDERS_ENABLED:false}
+  # Bookings made before this moment only get visit, tomorrow and today reminders.
+  since: ${EVENT_REMINDERS_SINCE:}

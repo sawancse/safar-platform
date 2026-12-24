@@ -1435,11 +1435,11 @@ export const api = {
   getMyEventBookings(token: string) {
     return apiFetch<any[]>('/api/v1/chef-events/my', { headers: { Authorization: `Bearer ${token}` } });
   },
-  getChefBookingById(id: string) {
-    return apiFetch<any>(`/api/v1/chef-bookings/${id}`);
+  getChefBookingById(id: string, token?: string) {
+    return apiFetch<any>(`/api/v1/chef-bookings/${id}`, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined);
   },
-  getEventBookingById(id: string) {
-    return apiFetch<any>(`/api/v1/chef-events/${id}`);
+  getEventBookingById(id: string, token?: string) {
+    return apiFetch<any>(`/api/v1/chef-events/${id}`, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined);
   },
   getEventActiveVendor(eventId: string, token?: string) {
     return apiFetch<any>(`/api/v1/chef-events/${eventId}/vendor`,
