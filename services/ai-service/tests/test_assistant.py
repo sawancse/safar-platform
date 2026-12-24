@@ -9,6 +9,7 @@ import httpx
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from assistant import api
 from assistant.config import Settings
@@ -111,7 +112,7 @@ def test_stay_search_sends_paise_and_drops_insecure_images():
     run(box.run("search_stays", {"city": "Hyderabad", "stay_type": "PG", "max_price_rupees": 12000}))
     assert seen["priceMax"] == "1200000" and "query" not in seen
     card = box.cards["stay"][0]
-    assert (card.price, card.imageUrl) == ("₹10,000 / month", None)
+    assert (card.price, card.imageUrl, card.subtitle) == ("₹10,000 / month", None, "PG · Hyderabad")
 
 
 def test_calendar_never_passes_on_private_notes():
@@ -282,3 +283,32 @@ def test_today_is_sent_with_the_message_not_the_instructions():
     body = ai.requests[0][0]
     year = str((date.today() + timedelta(days=0)).year)
     assert year in body["messages"][0]["content"][0]["text"] and year not in json.dumps(body["system"])
+
+
+# ── Going live safely ────────────────────────────────────
+
+def test_enabled_without_a_key_stays_off(monkeypatch):
+    monkeypatch.setenv("ASSISTANT_ENABLED", "true")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    assert not Settings.load().enabled
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    assert Settings.load().enabled
+
+
+def test_redis_down_is_a_polite_503(web):
+    client = web(FakeAI())
+
+    class Down(MemoryStore):
+        async def hit(self, key, ttl):
+            raise RedisConnectionError("down")
+
+    app.dependency_overrides[api.get_store] = Down
+    r = client.post(URL, json={"message": "hi"})
+    assert (r.status_code, r.json()["detail"]) == (503, api.BUSY)
+
+
+@pytest.mark.parametrize("path", ["scout/generate-leads?city=Goa", "pricing/analytics/x?base_price_paise=1000&city=Goa",
+                                  "calendar/insights/x"])
+def test_made_up_figures_are_not_served(path):
+    client = TestClient(app)
+    assert {client.get("/api/v1/ai/" + path).status_code, client.post("/api/v1/ai/" + path).status_code} == {404}

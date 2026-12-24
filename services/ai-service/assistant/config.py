@@ -1,7 +1,10 @@
 """Settings, all from the environment. The assistant stays off until ASSISTANT_ENABLED=true."""
 
+import logging
 import os
 from dataclasses import dataclass
+
+log = logging.getLogger(__name__)
 
 
 def _int(name: str, default: int) -> int:
@@ -21,8 +24,12 @@ class Settings:
 
     @staticmethod
     def load() -> "Settings":
+        enabled = os.getenv("ASSISTANT_ENABLED", "false").lower() == "true"
+        if enabled and not os.getenv("ANTHROPIC_API_KEY"):
+            log.error("assistant: ASSISTANT_ENABLED is true but ANTHROPIC_API_KEY is empty; staying off")
+            enabled = False
         return Settings(
-            enabled=os.getenv("ASSISTANT_ENABLED", "false").lower() == "true",
+            enabled=enabled,
             model=os.getenv("ASSISTANT_MODEL") or Settings.model,
             effort=os.getenv("ASSISTANT_EFFORT") or Settings.effort,
             api_base=(os.getenv("ASSISTANT_API_BASE") or Settings.api_base).rstrip("/"),

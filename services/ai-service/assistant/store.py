@@ -60,7 +60,8 @@ class RedisStore:
     def __init__(self, url: str) -> None:
         import redis.asyncio as redis
 
-        self._r = redis.from_url(url, decode_responses=True)
+        self._r = redis.from_url(url, decode_responses=True,
+                                 socket_connect_timeout=3, socket_timeout=3)
 
     async def history(self, chat_id: str) -> Optional[list[dict[str, Any]]]:
         raw = await self._r.get("assistant:chat:" + chat_id)

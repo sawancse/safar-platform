@@ -153,7 +153,9 @@ def _image(url: Any) -> Optional[str]:
 
 
 def _subtitle(code: Any, city: Any) -> str:
-    return " · ".join(x for x in (str(code or "").replace("_", " ").capitalize(), _short(city, 40)) if x)
+    kind = str(code or "")
+    label = {"PG": "PG", "DJ": "DJ", "BNB": "B&B"}.get(kind, kind.replace("_", " ").capitalize())
+    return " · ".join(x for x in (label, _short(city, 40)) if x)
 
 
 @dataclass

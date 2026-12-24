@@ -1,7 +1,11 @@
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from main import app
 
+from services.listing_generator import router
+
+app = FastAPI()   # the live app leaves this tool out
+app.include_router(router)
 client = TestClient(app)
 
 

@@ -481,12 +481,23 @@ services:
 
   ai-service:
     restart: unless-stopped
-    profiles: [extra]
     image: safar/ai-service
     build: ./services/ai-service
-    env_file: .env
+    # No env_file: this service talks to the public, so it gets only what it needs,
+    # never the database password, payment keys or JWT secret.
+    environment:
+      ASSISTANT_ENABLED: ${ASSISTANT_ENABLED:-false}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ASSISTANT_MODEL: ${ASSISTANT_MODEL:-}
+      ASSISTANT_MESSAGES_PER_DAY: ${ASSISTANT_MESSAGES_PER_DAY:-500}
+      ASSISTANT_API_BASE: http://api-gateway:8080
+      REDIS_URL: redis://host.docker.internal:6379/0
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8090/health"]
+      start_period: 20s
+    mem_limit: 512m
     ports: ["127.0.0.1:8090:8090"]
-    mem_limit: 1g
     logging: *logging
     networks: { default: { ipv4_address: 172.30.0.26 } }
 

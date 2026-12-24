@@ -1,7 +1,11 @@
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from main import app
 
+from services.scout import router
+
+app = FastAPI()   # the live app leaves this tool out
+app.include_router(router)
 client = TestClient(app)
 
 
@@ -38,6 +42,7 @@ def test_generate_leads_unknown_city_uses_defaults():
 
 
 def test_health():
-    resp = client.get("/health")
+    from main import app as live
+    resp = TestClient(live).get("/health")
     assert resp.status_code == 200
     assert resp.json()["status"] == "ok"
