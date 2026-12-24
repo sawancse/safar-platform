@@ -346,7 +346,6 @@ services:
 
   messaging-service:
     <<: *java
-    profiles: [extra]
     image: safar/messaging-service
     build:
       context: ./services/messaging-service/target
@@ -436,6 +435,7 @@ services:
       search-service: { condition: service_healthy }
       notification-service: { condition: service_healthy }
       services-service: { condition: service_healthy }
+      messaging-service: { condition: service_healthy }
       hotel-supply-service: { condition: service_healthy }
     healthcheck:
       <<: *healthcheck
