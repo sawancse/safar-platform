@@ -55,6 +55,11 @@ public class TenancyGuard {
         if (!isAdmin(auth)) throw new AccessDeniedException("Admin access required");
     }
 
+    /** Payout history shows a host's income: only that host or an admin may see it. */
+    public static void requireHostOrAdmin(Authentication auth, UUID hostId) {
+        if (!is(auth, hostId) && !isAdmin(auth)) throw new AccessDeniedException("You can only see your own payouts");
+    }
+
     private Map<?, ?> parties(UUID tenancyId) {
         try {
             Map<?, ?> body = restTemplate.getForObject(

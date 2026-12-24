@@ -4,6 +4,7 @@ import com.safar.payment.dto.InitiatePayoutRequest;
 import com.safar.payment.service.BookingPaymentService;
 import com.safar.payment.service.HostPayoutService;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -53,5 +54,25 @@ class PayoutAdminOnlyTest {
         verify(payments).retryPayout(id);
         verify(hostPayouts).executeTransfer(id);
         verify(hostPayouts).retryPayout(id);
+    }
+
+    @Test
+    void payoutHistory_onlyThatHostOrAnAdmin() {
+        Pageable page = Pageable.unpaged();
+        for (String role : List.of("GUEST", "HOST")) {
+            Authentication other = login(role);
+            assertThatThrownBy(() -> hostController.getPayouts(other, id, page)).isInstanceOf(AccessDeniedException.class);
+            assertThatThrownBy(() -> hostController.getPayoutSummary(other, id, 12, 2026)).isInstanceOf(AccessDeniedException.class);
+        }
+        verifyNoInteractions(hostPayouts);
+
+        Authentication owner = new UsernamePasswordAuthenticationToken(id.toString(), null,
+                List.of(new SimpleGrantedAuthority("ROLE_HOST")));
+        for (Authentication auth : List.of(owner, login("ADMIN"))) {
+            hostController.getPayouts(auth, id, page);
+            hostController.getPayoutSummary(auth, id, 12, 2026);
+        }
+        verify(hostPayouts, times(2)).getPayouts(id, page);
+        verify(hostPayouts, times(2)).getPayoutSummary(id, 12, 2026);
     }
 }

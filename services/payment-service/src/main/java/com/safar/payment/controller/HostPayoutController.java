@@ -22,16 +22,20 @@ public class HostPayoutController {
 
     @GetMapping
     public ResponseEntity<Page<HostPayout>> getPayouts(
+            Authentication auth,
             @RequestParam UUID hostId,
             Pageable pageable) {
+        TenancyGuard.requireHostOrAdmin(auth, hostId);
         return ResponseEntity.ok(hostPayoutService.getPayouts(hostId, pageable));
     }
 
     @GetMapping("/summary")
     public ResponseEntity<Map<String, Object>> getPayoutSummary(
+            Authentication auth,
             @RequestParam UUID hostId,
             @RequestParam int month,
             @RequestParam int year) {
+        TenancyGuard.requireHostOrAdmin(auth, hostId);
         return ResponseEntity.ok(hostPayoutService.getPayoutSummary(hostId, month, year));
     }
 
