@@ -99,6 +99,7 @@ public class PaymentController {
     @PostMapping("/payout")
     public ResponseEntity<Payout> initiatePayout(Authentication auth,
                                                   @Valid @RequestBody InitiatePayoutRequest req) {
+        TenancyGuard.requireAdmin(auth);
         UUID hostId = UUID.fromString(auth.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(bookingPaymentService.initiateHostPayout(
@@ -106,7 +107,8 @@ public class PaymentController {
     }
 
     @PostMapping("/payouts/{payoutId}/retry")
-    public ResponseEntity<Payout> retryPayout(@PathVariable UUID payoutId) {
+    public ResponseEntity<Payout> retryPayout(Authentication auth, @PathVariable UUID payoutId) {
+        TenancyGuard.requireAdmin(auth);
         return ResponseEntity.ok(bookingPaymentService.retryPayout(payoutId));
     }
 
@@ -117,9 +119,7 @@ public class PaymentController {
             @RequestParam UUID hostId,
             @RequestParam long amountPaise,
             @RequestParam String upiId) {
-        if (!TenancyGuard.isAdmin(auth)) { // it sends money to any UPI id it is given
-            throw new org.springframework.security.access.AccessDeniedException("Admin access required");
-        }
+        TenancyGuard.requireAdmin(auth); // it sends money to any UPI id it is given
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(bookingPaymentService.initiateSettlementPayout(
                         hostId, tenancyId, amountPaise, upiId));

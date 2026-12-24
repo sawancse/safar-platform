@@ -3,6 +3,7 @@ package com.safar.payment.service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
@@ -47,6 +48,11 @@ public class TenancyGuard {
 
     public static boolean isAdmin(Authentication auth) {
         return auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+    }
+
+    /** Payouts send real money out, so only an admin may start or retry one. */
+    public static void requireAdmin(Authentication auth) {
+        if (!isAdmin(auth)) throw new AccessDeniedException("Admin access required");
     }
 
     private Map<?, ?> parties(UUID tenancyId) {

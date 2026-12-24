@@ -2,10 +2,12 @@ package com.safar.payment.controller;
 
 import com.safar.payment.entity.HostPayout;
 import com.safar.payment.service.HostPayoutService;
+import com.safar.payment.service.TenancyGuard;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
@@ -34,12 +36,14 @@ public class HostPayoutController {
     }
 
     @PostMapping("/{id}/execute")
-    public ResponseEntity<HostPayout> executeTransfer(@PathVariable UUID id) {
+    public ResponseEntity<HostPayout> executeTransfer(Authentication auth, @PathVariable UUID id) {
+        TenancyGuard.requireAdmin(auth);
         return ResponseEntity.ok(hostPayoutService.executeTransfer(id));
     }
 
     @PostMapping("/{id}/retry")
-    public ResponseEntity<HostPayout> retryPayout(@PathVariable UUID id) {
+    public ResponseEntity<HostPayout> retryPayout(Authentication auth, @PathVariable UUID id) {
+        TenancyGuard.requireAdmin(auth);
         return ResponseEntity.ok(hostPayoutService.retryPayout(id));
     }
 }
