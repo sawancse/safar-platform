@@ -10,6 +10,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -30,37 +31,43 @@ public class SettlementController {
     private final CommissionService commissionService;
     private final GstInvoiceService gstInvoiceService;
 
+    // Refunds send real money and the rest shows a booking's finances: admin only.
     // --- Settlement ---
 
     @GetMapping("/settlements/{bookingId}")
-    public ResponseEntity<SettlementPlan> getSettlement(@PathVariable UUID bookingId) {
+    public ResponseEntity<SettlementPlan> getSettlement(Authentication auth, @PathVariable UUID bookingId) {
+        TenancyGuard.requireAdmin(auth);
         return ResponseEntity.ok(settlementService.getSettlementPlan(bookingId));
     }
 
     // --- Escrow ---
 
     @GetMapping("/escrow/{bookingId}")
-    public ResponseEntity<List<EscrowEntry>> getEscrowStatus(@PathVariable UUID bookingId) {
+    public ResponseEntity<List<EscrowEntry>> getEscrowStatus(Authentication auth, @PathVariable UUID bookingId) {
+        TenancyGuard.requireAdmin(auth);
         return ResponseEntity.ok(escrowService.getEscrowStatus(bookingId));
     }
 
     // --- Refunds ---
 
     @PostMapping("/refund")
-    public ResponseEntity<RefundRecord> initiateRefund(@Valid @RequestBody RefundRequest req) {
+    public ResponseEntity<RefundRecord> initiateRefund(Authentication auth, @Valid @RequestBody RefundRequest req) {
+        TenancyGuard.requireAdmin(auth);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(refundService.initiateRefund(req));
     }
 
     @GetMapping("/refunds/{bookingId}")
-    public ResponseEntity<List<RefundRecord>> getRefunds(@PathVariable UUID bookingId) {
+    public ResponseEntity<List<RefundRecord>> getRefunds(Authentication auth, @PathVariable UUID bookingId) {
+        TenancyGuard.requireAdmin(auth);
         return ResponseEntity.ok(refundService.getRefunds(bookingId));
     }
 
     // --- Ledger ---
 
     @GetMapping("/ledger/{bookingId}")
-    public ResponseEntity<List<LedgerEntry>> getLedger(@PathVariable UUID bookingId) {
+    public ResponseEntity<List<LedgerEntry>> getLedger(Authentication auth, @PathVariable UUID bookingId) {
+        TenancyGuard.requireAdmin(auth);
         return ResponseEntity.ok(ledgerService.getBookingLedger(bookingId));
     }
 

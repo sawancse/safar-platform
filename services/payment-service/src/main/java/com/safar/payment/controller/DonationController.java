@@ -82,8 +82,10 @@ public class DonationController {
      */
     @GetMapping("/admin")
     public ResponseEntity<Page<DonationResponse>> getAllDonations(
+            Authentication auth,
             @RequestParam(required = false) DonationStatus status,
             Pageable pageable) {
+        com.safar.payment.service.TenancyGuard.requireAdmin(auth);   // donors' names and emails
         return ResponseEntity.ok(donationService.getAllDonations(status, pageable));
     }
 }

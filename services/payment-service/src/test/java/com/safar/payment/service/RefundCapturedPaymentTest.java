@@ -101,4 +101,34 @@ class RefundCapturedPaymentTest {
         verify(razorpayGateway, never()).fetchPayment(anyString());
         verify(razorpayGateway, never()).refund(anyString(), anyLong());
     }
+
+    @Test
+    void cancelledBooking_refundsWhatWasCapturedLessTheDeposit() throws Exception {
+        payment("captured", "order_1", 27_000, 0);
+        when(razorpayGateway.refund("pay_1", 27_000)).thenReturn("rfnd_2");
+        RefundRecord r = service.refundWholePayment(booking, "pay_1", "order_1", 0, "Booking cancelled", RefundType.CANCEL_BALANCE);
+        assertThat(r.getStatus()).isEqualTo(RefundStatus.COMPLETED);
+        assertThat(r.getAmountPaise()).isEqualTo(27_000);
+
+        payment("captured", "order_1", 600_000, 500_000);   // the 5,000 deposit already went back
+        when(razorpayGateway.refund("pay_1", 100_000)).thenReturn("rfnd_3");
+        r = service.refundWholePayment(booking, "pay_1", "order_1", 500_000, "Booking cancelled", RefundType.CANCEL_ADVANCE);
+        assertThat(r.getStatus()).isEqualTo(RefundStatus.COMPLETED);
+        assertThat(r.getAmountPaise()).isEqualTo(100_000);
+    }
+
+    @Test
+    void cancelledBooking_neverTwiceAndNeverForAnotherOrder() throws Exception {
+        payment("refunded", "order_1", 27_000, 27_000);
+        assertThat(service.refundWholePayment(booking, "pay_1", "order_1", 0, "x", RefundType.CANCEL_BALANCE).getStatus())
+                .isEqualTo(RefundStatus.FAILED);
+        payment("captured", "order_other", 27_000, 0);
+        assertThat(service.refundWholePayment(booking, "pay_1", "order_1", 0, "x", RefundType.CANCEL_BALANCE).getStatus())
+                .isEqualTo(RefundStatus.FAILED);
+        RefundRecord done = RefundRecord.builder().id(UUID.randomUUID()).refundType(RefundType.CANCEL_BALANCE)
+                .status(RefundStatus.COMPLETED).build();
+        when(refundRecordRepo.findByBookingId(booking)).thenReturn(List.of(done));
+        assertThat(service.refundWholePayment(booking, "pay_1", "order_1", 0, "x", RefundType.CANCEL_BALANCE)).isSameAs(done);
+        verify(razorpayGateway, never()).refund(anyString(), anyLong());
+    }
 }

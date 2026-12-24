@@ -104,6 +104,23 @@ public class RefundService {
     @Transactional
     public RefundRecord refundCapturedPayment(UUID bookingId, String razorpayPaymentId, String expectedOrderId,
                                               long amountPaise, String reason, RefundType type) {
+        return refundChecked(bookingId, razorpayPaymentId, expectedOrderId, p -> amountPaise, amountPaise, reason, type);
+    }
+
+    /**
+     * Refunds everything Razorpay captured on this payment except {@code keepPaise} (a deposit in the
+     * same payment that is refunded separately). Same checks as {@link #refundCapturedPayment}.
+     */
+    @Transactional
+    public RefundRecord refundWholePayment(UUID bookingId, String razorpayPaymentId, String expectedOrderId,
+                                           long keepPaise, String reason, RefundType type) {
+        if (keepPaise < 0) throw new IllegalArgumentException("keepPaise can't be negative");
+        return refundChecked(bookingId, razorpayPaymentId, expectedOrderId, p -> p.amountPaise() - keepPaise, 0, reason, type);
+    }
+
+    private RefundRecord refundChecked(UUID bookingId, String razorpayPaymentId, String expectedOrderId,
+                                       java.util.function.ToLongFunction<RazorpayGateway.PaymentInfo> amount,
+                                       long plannedPaise, String reason, RefundType type) {
         for (RefundRecord r : refundRecordRepo.findByBookingId(bookingId)) {
             if (r.getRefundType() == type && r.getStatus() != RefundStatus.FAILED) {
                 log.info("Refund for booking {} ({}) already exists: {} {}", bookingId, type, r.getId(), r.getStatus());
@@ -117,15 +134,17 @@ public class RefundService {
                 .paymentId(local != null ? local.getId()
                         : UUID.nameUUIDFromBytes(("razorpay:" + razorpayPaymentId).getBytes(java.nio.charset.StandardCharsets.UTF_8)))
                 .bookingId(bookingId)
-                .amountPaise(amountPaise)
+                .amountPaise(plannedPaise)
                 .reason(why)
                 .refundType(type)
                 .status(RefundStatus.PROCESSING)
                 .build());
         try {
             if (razorpayPaymentId == null || razorpayPaymentId.isBlank()) throw new IllegalStateException("No Razorpay payment on this booking");
-            if (amountPaise <= 0) throw new IllegalStateException("Nothing to refund");
             RazorpayGateway.PaymentInfo p = razorpayGateway.fetchPayment(razorpayPaymentId);
+            long amountPaise = amount.applyAsLong(p);
+            if (amountPaise <= 0) throw new IllegalStateException("Nothing to refund");
+            refund.setAmountPaise(amountPaise);
             if (!"captured".equals(p.status()) && !"refunded".equals(p.status())) {
                 throw new IllegalStateException("Payment is " + p.status() + ", not captured");
             }

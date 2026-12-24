@@ -50,17 +50,28 @@ public class EventRefundConsumer {
                 case "DRIVER_SETTLEMENT" -> RefundType.DRIVER_SETTLEMENT;
                 case "DEPOSIT_REFUND" -> RefundType.DEPOSIT_REFUND;           // appliance rental deposit back
                 case "DEPOSIT_ADJUSTMENT" -> RefundType.DEPOSIT_ADJUSTMENT;   // admin gave back part of what the vendor kept
+                case "CANCEL_ADVANCE" -> RefundType.CANCEL_ADVANCE;           // booking cancelled: whole payment back
+                case "CANCEL_BALANCE" -> RefundType.CANCEL_BALANCE;
                 default -> null;
             };
             if (type == null) { log.warn("Event refund skipped: unsupported type {}", typeName); return; }
 
-            RefundRecord r = refundService.refundCapturedPayment(
-                    UUID.fromString(bookingId),
-                    n.path("razorpayPaymentId").asText(null),
-                    n.path("razorpayOrderId").asText(null),
-                    n.path("amountPaise").asLong(0),
-                    n.path("reason").asText("Trip settlement"),
-                    type);
+            boolean wholePayment = type == RefundType.CANCEL_ADVANCE || type == RefundType.CANCEL_BALANCE;
+            RefundRecord r = wholePayment
+                    ? refundService.refundWholePayment(
+                            UUID.fromString(bookingId),
+                            n.path("razorpayPaymentId").asText(null),
+                            n.path("razorpayOrderId").asText(null),
+                            n.path("keepPaise").asLong(0),
+                            n.path("reason").asText("Booking cancelled"),
+                            type)
+                    : refundService.refundCapturedPayment(
+                            UUID.fromString(bookingId),
+                            n.path("razorpayPaymentId").asText(null),
+                            n.path("razorpayOrderId").asText(null),
+                            n.path("amountPaise").asLong(0),
+                            n.path("reason").asText("Trip settlement"),
+                            type);
             String status = r.getStatus() == RefundStatus.COMPLETED ? "PROCESSED"
                     : r.getStatus() == RefundStatus.FAILED ? "FAILED" : "PENDING";   // an earlier attempt is still in flight
             publish(bookingId, typeName, status,

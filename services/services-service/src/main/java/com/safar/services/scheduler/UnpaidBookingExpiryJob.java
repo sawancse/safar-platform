@@ -3,6 +3,7 @@ package com.safar.services.scheduler;
 import com.safar.services.entity.EventBooking;
 import com.safar.services.entity.enums.EventBookingStatus;
 import com.safar.services.repository.EventBookingRepository;
+import com.safar.services.service.BookingTime;
 import com.safar.services.service.EventBookingService;
 import com.safar.services.service.PaymentClient;
 import lombok.RequiredArgsConstructor;
@@ -14,12 +15,9 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeFormatterBuilder;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
@@ -42,9 +40,6 @@ public class UnpaidBookingExpiryJob {
             EnumSet.of(EventBookingStatus.INQUIRY, EventBookingStatus.QUOTED, EventBookingStatus.CONFIRMED);
     /** Bookings whose date is older than this are closed quietly (no customer / vendor message). */
     static final int NOTIFY_WITHIN_DAYS = 2;
-
-    private static final DateTimeFormatter AMPM = new DateTimeFormatterBuilder()
-            .parseCaseInsensitive().appendPattern("h:mm[ ]a").toFormatter(Locale.ENGLISH);
 
     private final EventBookingRepository eventRepo;
     private final EventBookingService eventBookingService;
@@ -96,12 +91,6 @@ public class UnpaidBookingExpiryJob {
     }
 
     static LocalTime parseTime(String time) {
-        if (time == null || time.isBlank()) return LocalTime.MIDNIGHT;
-        String t = time.trim();
-        try { return LocalTime.parse(t.length() == 4 ? "0" + t : t.length() > 5 ? t.substring(0, 5) : t); }
-        catch (Exception ignored) { }
-        try { return LocalTime.parse(t, AMPM); }
-        catch (Exception ignored) { }
-        return LocalTime.MIDNIGHT;
+        return BookingTime.parse(time);
     }
 }

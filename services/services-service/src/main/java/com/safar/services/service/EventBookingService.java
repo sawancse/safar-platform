@@ -51,6 +51,8 @@ public class EventBookingService {
     private final ReviewMediaPolicy reviewMediaPolicy;
     /** Lazy: DepositService publishes through this service. */
     private final org.springframework.beans.factory.ObjectProvider<DepositService> depositServiceProvider;
+    /** Lazy: CancellationRefundService publishes through this service. */
+    private final org.springframework.beans.factory.ObjectProvider<CancellationRefundService> cancellationRefundProvider;
 
     /** Hours a vendor has to accept a paid storefront booking before it is released to the pool. */
     @org.springframework.beans.factory.annotation.Value("${services.direct-booking.respond-hours:12}")
@@ -614,6 +616,7 @@ public class EventBookingService {
             throw new IllegalArgumentException("Event cannot be cancelled in current status");
         }
 
+        EventBookingStatus before = event.getStatus();
         event.setStatus(EventBookingStatus.CANCELLED);
         event.setCancellationReason(reason);
         event.setCancelledAt(OffsetDateTime.now());
@@ -621,6 +624,8 @@ public class EventBookingService {
         log.info("Event booking cancelled: {} by userId={}", eventId, userId);
         releaseCalendarHold(saved);
         refundDepositOnCancel(saved);
+        refundPaymentsOnCancel(saved, before, isCustomer
+                ? CancellationRefundService.By.CUSTOMER : CancellationRefundService.By.PARTNER_OR_PLATFORM);
         withdrawRatingOnCancel(saved);
 
         try {
@@ -837,6 +842,7 @@ public class EventBookingService {
         if (event.getStatus() == EventBookingStatus.CANCELLED || event.getStatus() == EventBookingStatus.COMPLETED) {
             throw new IllegalArgumentException("Event cannot be cancelled in current status");
         }
+        EventBookingStatus before = event.getStatus();
         event.setStatus(EventBookingStatus.CANCELLED);
         event.setCancellationReason(reason != null ? reason : "Cancelled by admin");
         event.setCancelledAt(OffsetDateTime.now());
@@ -844,6 +850,7 @@ public class EventBookingService {
         log.info("Admin cancelled event booking: {}", eventId);
         releaseCalendarHold(saved);
         refundDepositOnCancel(saved);
+        refundPaymentsOnCancel(saved, before, CancellationRefundService.By.PARTNER_OR_PLATFORM);
         withdrawRatingOnCancel(saved);
         try { kafka.send("event.booking.cancelled", saved.getId().toString(), buildEventJson(saved)); }
         catch (Exception e) { log.warn("Kafka event.booking.cancelled failed: {}", e.getMessage()); }
@@ -866,6 +873,7 @@ public class EventBookingService {
         if (st != EventBookingStatus.INQUIRY && st != EventBookingStatus.QUOTED && st != EventBookingStatus.CONFIRMED) return null;
         if (event.getAdvanceRazorpayPaymentId() != null) return null;
 
+        EventBookingStatus before = event.getStatus();
         event.setStatus(EventBookingStatus.CANCELLED);
         event.setCancellationReason(reason);
         event.setCancelledAt(OffsetDateTime.now());
@@ -881,6 +889,7 @@ public class EventBookingService {
         }
         releaseCalendarHold(saved);
         refundDepositOnCancel(saved);
+        refundPaymentsOnCancel(saved, before, CancellationRefundService.By.PARTNER_OR_PLATFORM);
         withdrawRatingOnCancel(saved);
         log.info("Event booking {} expired ({}): {}", saved.getBookingRef(), st, reason);
         if (notify) {
@@ -1150,6 +1159,23 @@ public class EventBookingService {
     void refundDepositOnCancel(EventBooking e) {
         DepositService deposits = depositService();
         if (deposits != null) deposits.onCancelled(e);
+    }
+
+    /** Gives back what the customer paid, by the cancellation rules (nothing to do for an unpaid booking). */
+    void refundPaymentsOnCancel(EventBooking e, EventBookingStatus before, CancellationRefundService.By by) {
+        CancellationRefundService refunds = cancellationRefundProvider == null ? null : cancellationRefundProvider.getIfAvailable();
+        if (refunds != null) refunds.onCancelled(e, before, by);
+    }
+
+    /** Tells the customer how much was refunded (the amount replaces any deposit amount on the event). */
+    void publishRefunded(EventBooking e, long amountPaise) {
+        try {
+            var node = (com.fasterxml.jackson.databind.node.ObjectNode) EVENT_JSON.readTree(buildEventJson(e));
+            node.put("refundAmountPaise", amountPaise);
+            kafka.send("event.booking.refunded", e.getId().toString(), EVENT_JSON.writeValueAsString(node));
+        } catch (Exception ex) {
+            log.warn("Failed to send event.booking.refunded for {}: {}", e.getId(), ex.getMessage());
+        }
     }
 
     /** A cancelled venue booking frees its date + session (no-op for everything else). */

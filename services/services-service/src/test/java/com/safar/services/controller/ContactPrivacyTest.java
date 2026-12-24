@@ -89,7 +89,7 @@ class ContactPrivacyTest {
     @Test
     void allBookingsList_isAdminOnly() {
         EventBookingService service = mock(EventBookingService.class);
-        EventBookingController c = new EventBookingController(service, null, null, null, null, null, null, null);
+        EventBookingController c = new EventBookingController(service, null, null, null, null, null, null, null, null);
         assertThatThrownBy(() -> c.browse(PageRequest.of(0, 5), login(UUID.randomUUID(), "ROLE_GUEST")))
                 .isInstanceOf(AccessDeniedException.class);
         verifyNoInteractions(service);

@@ -37,6 +37,7 @@ public class EventBookingController {
     private final EventBookingService eventBookingService;
     private final com.safar.services.service.DriverBookingService driverBookingService;
     private final com.safar.services.service.DepositService depositService;
+    private final com.safar.services.service.CancellationRefundService cancellationRefundService;
     private final EventBookingStaffService eventBookingStaffService;
     private final EventBookingVendorService eventBookingVendorService;
     private final ChefProfileRepository chefProfileRepo;
@@ -130,6 +131,14 @@ public class EventBookingController {
     public ResponseEntity<EventBooking> adminDepositRetry(@PathVariable UUID id, Authentication auth) {
         requireAdmin(auth);
         return ResponseEntity.ok(depositService.adminRetry(id));
+    }
+
+    /** Admin: resend a failed refund of a cancelled booking. */
+    @PostMapping("/admin/{id}/cancel-refund-retry")
+    public ResponseEntity<java.util.List<com.safar.services.entity.CancellationRefund>> adminCancelRefundRetry(
+            @PathVariable UUID id, Authentication auth) {
+        requireAdmin(auth);
+        return ResponseEntity.ok(cancellationRefundService.adminRetry(id));
     }
 
     @PostMapping("/admin/{id}/cancel")

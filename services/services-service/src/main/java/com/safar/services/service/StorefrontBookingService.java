@@ -501,6 +501,9 @@ public class StorefrontBookingService {
                 b.setCancellationReason(reason);
                 eventRepo.save(b);
                 log.info("Storefront request {} closed: {}", b.getId(), reason);
+                // Normally unpaid, but money paid on an open request must not stay with us.
+                eventBookingService.refundPaymentsOnCancel(b, EventBookingStatus.INQUIRY,
+                        CancellationRefundService.By.PARTNER_OR_PLATFORM);
                 eventBookingService.publish("event.booking.cancelled", b);
                 return;
             }
