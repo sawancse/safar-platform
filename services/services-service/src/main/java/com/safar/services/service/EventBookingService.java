@@ -1251,7 +1251,7 @@ public class EventBookingService {
             if (q.isObject()) {
                 long listed = q.path("listedPaise").asLong(0);
                 long quoted = q.path("quotedPaise").asLong(0);
-                m.put("quoteChanged", listed != quoted);
+                m.put("quoteChanged", listed > 0 && listed != quoted);   // no listed price = a first quote, not a change
                 m.put("listedTotalPaise", listed);
                 if (q.hasNonNull("note")) m.put("quoteNote", q.get("note").asText());
             }

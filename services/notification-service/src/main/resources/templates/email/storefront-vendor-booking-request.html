@@ -27,7 +27,7 @@
       <tr th:if="${ctx.extras['itemsSummary'] != ''}"><td style="padding:8px 0;color:#767676;width:40%;vertical-align:top;">Requested</td><td style="padding:8px 0;" th:text="${ctx.extras['itemsSummary']}">Item</td></tr>
       <tr><td style="padding:8px 0;color:#767676;">Date &amp; time</td><td style="padding:8px 0;" th:text="${ctx.serviceDate} + ' ' + ${ctx.eventTime ?: ''}">Date</td></tr>
       <tr><td style="padding:8px 0;color:#767676;">City</td><td style="padding:8px 0;" th:text="${ctx.city}">City</td></tr>
-      <tr><td style="padding:8px 0;color:#767676;">At your listed prices</td><td style="padding:8px 0;font-weight:700;" th:text="${ctx.totalAmount}">Total</td></tr>
+      <tr th:if="${ctx.extras['unpriced'] != true}"><td style="padding:8px 0;color:#767676;">At your listed prices</td><td style="padding:8px 0;font-weight:700;" th:text="${ctx.totalAmount}">Total</td></tr>
     </table>
     <div style="text-align:center;margin:28px 0 8px;">
       <a th:href="'https://bhramankaro.com/vendor/bookings/' + ${ctx.bookingId}" href="https://bhramankaro.com/vendor/dashboard"

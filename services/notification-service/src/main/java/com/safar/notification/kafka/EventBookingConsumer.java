@@ -104,6 +104,7 @@ public class EventBookingConsumer {
             boolean requestFirst = "REQUEST_FIRST".equals(txt(node, "bookingMode", ""));
             extras.put("requestFirst", requestFirst);
             extras.put("accepted", requestFirst);   // by the time a request-first booking is paid, the vendor has accepted
+            extras.put("unpriced", requestFirst && totalPaise <= 0);   // quote-only request: the vendor sets the price
             extras.put("quoteChanged", node.path("quoteChanged").asBoolean(false));
             extras.put("listedTotal", formatINR(node.path("listedTotalPaise").asLong(0)));
             extras.put("quoteNote", txt(node, "quoteNote", ""));

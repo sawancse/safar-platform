@@ -139,6 +139,10 @@ public final class SiteVisitRules {
             }
             return;
         }
+        // Quote-only requests have no listed price to compare with, only the absolute ceiling.
+        if (listedPaise <= 0 && totalPaise > MAX_QUOTE_PAISE) {
+            throw new IllegalArgumentException("Quotes above ₹25 lakh can't be paid online. Contact BhramanKaro support for large projects");
+        }
         if (listedPaise > 0 && totalPaise > listedPaise * DEFAULT_QUOTE_MULTIPLE) {
             throw new IllegalArgumentException("The quote can be at most " + DEFAULT_QUOTE_MULTIPLE
                     + "× the listed price. Decline and ask the customer to rebook if the job changed");

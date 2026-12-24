@@ -28,7 +28,7 @@
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;color:#484848;">
       <tr th:if="${ctx.extras['itemsSummary'] != ''}"><td style="padding:8px 0;color:#767676;width:40%;">Booked</td><td style="padding:8px 0;" th:text="${ctx.extras['itemsSummary']}">Item</td></tr>
       <tr><td style="padding:8px 0;color:#767676;">Date</td><td style="padding:8px 0;" th:text="${ctx.serviceDate} + ' ' + ${ctx.eventTime ?: ''}">Date</td></tr>
-      <tr><td style="padding:8px 0;color:#767676;" th:text="${ctx.extras['requestFirst'] == true} ? 'Estimated total' : 'Total'">Total</td><td style="padding:8px 0;font-weight:700;" th:text="${ctx.totalAmount}">Total</td></tr>
+      <tr th:if="${ctx.extras['unpriced'] != true}"><td style="padding:8px 0;color:#767676;" th:text="${ctx.extras['requestFirst'] == true} ? 'Estimated total' : 'Total'">Total</td><td style="padding:8px 0;font-weight:700;" th:text="${ctx.totalAmount}">Total</td></tr>
       <tr th:if="${ctx.extras['requestFirst'] != true}"><td style="padding:8px 0;color:#767676;">Advance to pay now</td><td style="padding:8px 0;font-weight:700;color:#ea580c;" th:text="${ctx.advanceAmount}">Advance</td></tr>
     </table>
     <div style="text-align:center;margin:28px 0 8px;">

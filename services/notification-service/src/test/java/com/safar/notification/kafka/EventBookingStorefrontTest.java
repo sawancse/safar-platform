@@ -126,6 +126,32 @@ class EventBookingStorefrontTest {
         assertThat(customerHtml).contains("Booking placed").contains("Sa Re Ga Ma Events").contains("₹11,500");
     }
 
+    @Test
+    void quoteOnlyRequest_emailsShowNoPrice() {
+        ClassLoaderTemplateResolver r = new ClassLoaderTemplateResolver();
+        r.setPrefix("templates/");
+        r.setSuffix(".html");
+        r.setTemplateMode("HTML");
+        r.setCharacterEncoding("UTF-8");
+        TemplateEngine engine = new org.thymeleaf.spring6.SpringTemplateEngine();
+        engine.setTemplateResolver(r);
+        for (boolean unpriced : new boolean[]{true, false}) {
+            EmailContext ctx = new EmailContext();
+            ctx.setBookingId(UUID.randomUUID().toString());
+            ctx.setBookingRef("SF-TEST1234");
+            ctx.setTotalAmount("₹777");
+            ctx.setExtras(Map.of("vendorName", "Test Pandit", "respondBy", "", "itemsSummary", "Custom quote ×1",
+                    "storefront", true, "requestFirst", true, "unpriced", unpriced));
+            Context c = new Context();
+            c.setVariable("ctx", ctx);
+            for (String t : new String[]{"email/storefront-vendor-booking-request", "email/storefront-booking-placed"}) {
+                String html = engine.process(t, c);
+                assertThat(html).contains("Custom quote ×1");
+                assertThat(html.contains("₹777")).as(t).isEqualTo(!unpriced);
+            }
+        }
+    }
+
     // ── REQUEST_FIRST: vendor accepts + quotes before the customer pays ──
 
     static final String REQ = ",\"bookingMode\":\"REQUEST_FIRST\"";

@@ -89,23 +89,25 @@ public class StorefrontBookingService {
         if (listing instanceof com.safar.services.entity.VenueAttributes) {
             throw new IllegalArgumentException("Book this venue from its page — pick a date, session and menu");
         }
-        if (req.items() == null || req.items().isEmpty()) {
-            throw new IllegalArgumentException("Add at least one item to book");
-        }
+        boolean noItemsSent = req.items() == null || req.items().isEmpty();
         if (isBlank(req.venueAddress())) throw new IllegalArgumentException("Delivery / venue address is required");
         if (isBlank(req.customerName()) || isBlank(req.customerPhone())) {
             throw new IllegalArgumentException("Your name and phone number are required");
         }
 
         // Items: server-side lookup, client only supplies ids + qty
+        List<StorefrontBookingRequest.Line> sent = noItemsSent ? List.of() : req.items();
         Map<UUID, Integer> requested = StorefrontPricing.merge(
-                req.items().stream().map(StorefrontBookingRequest.Line::itemId).toList(),
-                req.items().stream().map(StorefrontBookingRequest.Line::qty).toList());
+                sent.stream().map(StorefrontBookingRequest.Line::itemId).toList(),
+                sent.stream().map(StorefrontBookingRequest.Line::qty).toList());
         Map<UUID, ServiceItem> items = itemRepo.findByServiceListingId(listingId).stream()
                 .collect(Collectors.toMap(ServiceItem::getId, Function.identity()));
+        // Vendors with nothing listed work on a quote basis: the customer describes the job, the vendor prices it.
+        boolean quoteOnly = noItemsSent;
+        if (quoteOnly) QuoteOnlyRules.check(listing.getServiceType(), items.values(), req.notes());
         // Per-item choices (genre, sound, arrival time, songs) — first non-null wins for duplicate ids.
         Map<UUID, Map<String, String>> choices = new LinkedHashMap<>();
-        for (StorefrontBookingRequest.Line ln : req.items()) {
+        for (StorefrontBookingRequest.Line ln : sent) {
             if (ln != null && ln.itemId() != null && ln.choices() != null) choices.putIfAbsent(ln.itemId(), ln.choices());
         }
 
@@ -171,10 +173,11 @@ public class StorefrontBookingService {
                 .orElseThrow(() -> new IllegalStateException("This vendor isn't set up to take bookings yet"));
 
         java.math.BigDecimal commissionRate = commissionRateService.effectiveRate(listing);
-        StorefrontPricing.Quote q = StorefrontPricing.quote(requested, items, units,
-                commissionRate, listing.getServiceType(), choices);
+        StorefrontPricing.Quote q = quoteOnly
+                ? new StorefrontPricing.Quote(List.of(), units, 0, 0, 0, 0, 0)
+                : StorefrontPricing.quote(requested, items, units, commissionRate, listing.getServiceType(), choices);
         // Tent houses: package price covers includedDays; each extra day is added on top.
-        StorefrontPricing.Split amounts = tentDays != null && tentDays.extraPaise() > 0
+        StorefrontPricing.Split amounts = !quoteOnly && tentDays != null && tentDays.extraPaise() > 0
                 ? StorefrontPricing.split(q.totalPaise() + tentDays.extraPaise(), commissionRate)
                 : new StorefrontPricing.Split(q.totalPaise(), q.advancePaise(), q.balancePaise(),
                         q.platformFeePaise(), q.vendorPayoutPaise());
@@ -182,12 +185,14 @@ public class StorefrontBookingService {
         if (occasion != null) extras.put("occasion", occasion);
         if (tent != null) extras.put("tent", tentDetails(functions, site, start, end, tentDays));
         if (job != null) extras.put("job", job);
+        if (quoteOnly) extras.put("quoteOnly", true);
         // Appliance rentals: refundable deposit per item, charged with the advance and held by the platform.
         DepositService.Deposit deposit = listing instanceof ApplianceRentalAttributes
                 ? DepositService.compute(requested, items) : DepositService.Deposit.NONE;
 
         // REQUEST_FIRST vendors review the request (and may revise the price) before the customer pays.
-        boolean request = listing.requestFirst();
+        // Quote-only requests have no price yet, so they always go to the vendor first.
+        boolean request = quoteOnly || listing.requestFirst();
         String menuType = EventBookingService.mapListingTypeToMenuType(listing.getServiceType());
         EventBooking booking = EventBooking.builder()
                 .bookingRef(generateRef())
@@ -366,7 +371,7 @@ public class StorefrontBookingService {
         quote.put("at", OffsetDateTime.now().toString());
         md.put("quote", quote);
         Object b = md.get("breakdown");
-        if (b instanceof Map<?, ?>) {
+        if (b instanceof Map<?, ?> || Boolean.TRUE.equals(md.get("quoteOnly"))) {
             long advance = Math.round(quotedPaise * (StorefrontPricing.ADVANCE_PCT / 100.0));
             md.put("breakdown", Map.of("total", quotedPaise, "advance", advance, "balance", quotedPaise - advance));
         }
@@ -577,8 +582,11 @@ public class StorefrontBookingService {
             m.put("linePaise", ln.linePaise());
             lines.add(m);
         }
+        boolean quoteOnly = extras != null && Boolean.TRUE.equals(extras.get("quoteOnly"));
+        // No price on this line: the vendor sets it in the quote, which also adds the breakdown.
+        if (quoteOnly) lines.add(new LinkedHashMap<>(Map.of("label", "Custom quote", "qty", 1)));
         md.put("items", lines);
-        md.put("breakdown", Map.of("total", amounts.totalPaise(), "advance", amounts.advancePaise(), "balance", amounts.balancePaise()));
+        if (!quoteOnly) md.put("breakdown", Map.of("total", amounts.totalPaise(), "advance", amounts.advancePaise(), "balance", amounts.balancePaise()));
         if (extras != null) md.putAll(extras);
         if (deposit != null && deposit.totalPaise() > 0) {
             List<Map<String, Object>> dl = new ArrayList<>();
