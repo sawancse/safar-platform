@@ -35,6 +35,7 @@ public class AdminPaymentController {
     private final SettlementService settlementService;
     private final PaymentRepository paymentRepository;
     private final com.safar.payment.service.PayoutService payoutService;
+    private final com.safar.payment.service.PayoutEligibility payoutEligibility;
     private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
 
     /** All payouts, newest first, each with bookingIds (a batch payout covers several bookings). */
@@ -233,6 +234,7 @@ public class AdminPaymentController {
     @PostMapping("/settlements/{planId}/process")
     public ResponseEntity<SettlementPlan> processSettlement(@PathVariable UUID planId, Authentication auth) {
         requireAdmin(auth);
+        settlementPlanRepository.findById(planId).ifPresent(p -> payoutEligibility.requireNotCancelled(p.getBookingId()));
         log.info("Admin manually processing settlement plan {}", planId);
         SettlementPlan processed = settlementService.processSettlement(planId);
         return ResponseEntity.ok(processed);
@@ -251,6 +253,8 @@ public class AdminPaymentController {
             @RequestParam(required = false) java.math.BigDecimal commissionRate,
             Authentication auth) {
         requireAdmin(auth);
+
+        payoutEligibility.requireNotCancelled(bookingId);
 
         // Try existing plan first
         SettlementPlan plan = settlementPlanRepository.findByBookingId(bookingId).orElse(null);

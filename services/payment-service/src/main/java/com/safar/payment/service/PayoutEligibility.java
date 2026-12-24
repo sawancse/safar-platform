@@ -30,12 +30,35 @@ public class PayoutEligibility {
     @Value("${payouts.dispute-window-days:2}")
     private int disputeWindowDays;
 
+    /**
+     * Money kept after a cancellation belongs to BhramanKaro, so a cancelled stay is never settled
+     * to the host. Refuses when the status can't be checked; ids that aren't stays pass.
+     */
+    public void requireNotCancelled(UUID bookingId) {
+        if (bookingId == null) return;
+        Map<?, ?> b;
+        try {
+            b = restTemplate.getForObject(bookingServiceUrl + "/api/v1/internal/bookings/{id}", Map.class, bookingId);
+        } catch (org.springframework.web.client.HttpClientErrorException.NotFound e) {
+            return;
+        } catch (Exception e) {
+            throw new IllegalStateException("Couldn't check the booking's status, please try again");
+        }
+        if (b == null || b.get("status") == null) {
+            throw new IllegalStateException("Couldn't check the booking's status, please try again");
+        }
+        if ("CANCELLED".equals(b.get("status"))) {
+            throw new IllegalStateException("This booking was cancelled: money that was kept belongs to BhramanKaro, nothing goes to the host");
+        }
+    }
+
     @SuppressWarnings("unchecked")
     public Optional<OffsetDateTime> eligibleAt(UUID bookingId) {
         if (bookingId == null) return Optional.empty();
         try {
             Map<String, Object> b = restTemplate.getForObject(
                     bookingServiceUrl + "/api/v1/internal/bookings/{id}", Map.class, bookingId);
+            if (b != null && "CANCELLED".equals(b.get("status"))) return Optional.empty();
             Object co = b == null ? null : b.get("checkOut");
             if (co == null) return Optional.empty();
             LocalDateTime checkOut = LocalDateTime.parse(co.toString());

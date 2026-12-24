@@ -103,6 +103,7 @@ public class PayoutService {
         if (!itemRepo.findBySettlementLineIdIn(List.of(lineId)).isEmpty()) {
             throw new IllegalStateException("Line already included in another payout");
         }
+        eligibility.requireNotCancelled(line.getPlan().getBookingId());   // also when forced
         if (!force && !isEligible(line, OffsetDateTime.now())) {
             throw new IllegalStateException("Not payable yet (eligible at " + line.getPayoutEligibleAt()
                     + "). Use force to override.");
@@ -119,7 +120,13 @@ public class PayoutService {
         List<SettlementLine> lines = new ArrayList<>();
         for (SettlementLine l : lineRepo.findUnpaidHostLines()) {
             if (!hostId.equals(l.getRecipientId())) continue;
-            if (force || isEligible(l, now)) lines.add(l);
+            if (!force && !isEligible(l, now)) continue;
+            try {
+                eligibility.requireNotCancelled(l.getPlan().getBookingId());
+                lines.add(l);
+            } catch (IllegalStateException e) {   // the host's other bookings are still paid
+                log.warn("Booking {} left out of the payout: {}", l.getPlan().getBookingId(), e.getMessage());
+            }
         }
         if (lines.isEmpty()) return Optional.empty();
         lines.forEach(this::validateLine);
