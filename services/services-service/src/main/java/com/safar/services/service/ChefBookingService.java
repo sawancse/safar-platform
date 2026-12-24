@@ -347,6 +347,9 @@ public class ChefBookingService {
         if (booking.getStatus() == ChefBookingStatus.CANCELLED) {
             throw new IllegalArgumentException("Cannot pay a cancelled booking");
         }
+        if (booking.getStatus() == ChefBookingStatus.PENDING_PAYMENT) {
+            throw new IllegalArgumentException("The advance must be paid before the balance");
+        }
         // Razorpay handles are mandatory — without them we'd flip
         // balance_paid_at on the customer's say-so. Both come from Razorpay's
         // checkout success callback; a direct API caller skipping payment

@@ -532,6 +532,13 @@ public class EventBookingService {
         if (event.getStatus() == EventBookingStatus.CANCELLED) {
             throw new IllegalArgumentException("Cannot pay a cancelled event");
         }
+        // The advance comes first: nothing is payable until the vendor accepts, and then
+        // only the advance. Without this a customer could pay the balance on an open request.
+        boolean advanceDue = event.getAdvanceAmountPaise() != null && event.getAdvanceAmountPaise() > 0;
+        if (event.getStatus() == EventBookingStatus.INQUIRY || event.getStatus() == EventBookingStatus.QUOTED
+                || (event.getStatus() == EventBookingStatus.CONFIRMED && advanceDue)) {
+            throw new IllegalArgumentException("The advance must be paid before the balance");
+        }
         // Razorpay handles are mandatory — without them we'd be flipping
         // balance_paid_at on the customer's say-so. Both are issued by
         // Razorpay's checkout success callback, so a legit caller always
