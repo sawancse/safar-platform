@@ -951,6 +951,11 @@ export const adminApi = {
     return axios.post(`${BASE}/stock/admin/items/${itemKey}/adjust`, data, { headers: authHeaders(token) }).then(r => r.data);
   },
 
+  /** 15-minute link to an ID document, face video or bank proof. */
+  privateMediaLink(url: string, token: string): Promise<string> {
+    return axios.post<{ url: string }>(`${BASE}/media/private-link`, { url }, { headers: authHeaders(token) }).then(r => r.data.url);
+  },
+
   // ── Generic S3 upload via presigned PUT (matches safar-web helper) ────
   async uploadFile(file: File, folder: string, token: string): Promise<string> {
     const presign = await axios.post<{ uploadUrl: string; publicUrl: string }>(

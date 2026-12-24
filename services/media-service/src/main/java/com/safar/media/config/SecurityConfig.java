@@ -30,7 +30,7 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/**").permitAll()
                         .requestMatchers("/api/v1/internal/**").permitAll()
                         .requestMatchers("/api/v1/media/internal/**").permitAll()
-                        // Local-disk storage: files are public reads; uploads are authorised by HMAC signature
+                        // Local-disk storage: files are public reads (private folders check a signed link); uploads are authorised by HMAC signature
                         .requestMatchers(HttpMethod.GET, "/api/v1/media/files/**").permitAll()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/media/local-upload/**").permitAll()
                         .anyRequest().authenticated()

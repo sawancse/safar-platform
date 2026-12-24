@@ -18,6 +18,8 @@ import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -37,6 +39,11 @@ public class LocalStorageGateway implements StorageGateway {
     public static final String FILES_PATH  = "/api/v1/media/files/";
     private static final String CONTENT_TYPE_SUFFIX = ".__ct";
     private static final long PRESIGN_TTL_SECONDS = 15 * 60;
+    /** Identity documents, face videos and bank proofs: only opened with a short-lived signed link. */
+    private static final Set<String> PRIVATE_FOLDERS = Set.of("kyc", "host-kyc", "vendor-kyc");
+    /** Plain names only: the disk may ignore case, so "KYC/.." must not pass as a public folder. */
+    private static final Pattern FOLDER_NAME = Pattern.compile("[a-z0-9_-]+");
+    static final long PRIVATE_LINK_TTL_SECONDS = 15 * 60;
 
     private final Path root;
     private final String publicBaseUrl;
@@ -115,6 +122,33 @@ public class LocalStorageGateway implements StorageGateway {
     @Override
     public String publicUrl(String key) {
         return publicBaseUrl + FILES_PATH + encodePath(key);
+    }
+
+    /** True when the file needs a signed link to be read. Unusual folder names count as private. */
+    public boolean isPrivate(String key) {
+        String folder = root.relativize(resolve(key)).getName(0).toString();
+        return !FOLDER_NAME.matcher(folder).matches() || PRIVATE_FOLDERS.contains(folder);
+    }
+
+    /** Files are stored as {folder}/{userId}/{file}: the person who uploaded this one. */
+    public boolean isOwner(String key, String userId) {
+        Path p = root.relativize(resolve(key));
+        return userId != null && p.getNameCount() >= 3 && p.getName(1).toString().equals(userId);
+    }
+
+    /** Link that opens a private file for 15 minutes. */
+    public String privateLink(String key) {
+        long exp = Instant.now().getEpochSecond() + PRIVATE_LINK_TTL_SECONDS;
+        return publicUrl(key) + "?exp=" + exp + "&sig=" + sign(readKey(key), exp);
+    }
+
+    public boolean verifyRead(String key, Long exp, String sig) {
+        return exp != null && verify(readKey(key), exp, sig);
+    }
+
+    /** Keeps read and upload signatures apart: a link to view a file must not allow replacing it. */
+    private static String readKey(String key) {
+        return "read|" + key;
     }
 
     /** On-disk path of a stored file (validated), so it can be streamed with HTTP Range support. */

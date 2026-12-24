@@ -10,6 +10,7 @@ import {
 import axios from 'axios';
 import { adminApi } from '../lib/api';
 import PartnerAgreementStatus from '../components/PartnerAgreementStatus';
+import { PrivateImage, PrivateVideo } from '../components/PrivateMedia';
 
 const API_BASE = (import.meta.env.VITE_API_URL || '') + '/api/v1';
 
@@ -407,7 +408,7 @@ export default function KycPage() {
             <Card size="small" title="🎥 Face video verification" style={{ marginBottom: 16 }}>
               {selectedKyc.faceVideoUrl ? (
                 <>
-                  <video src={selectedKyc.faceVideoUrl} controls playsInline
+                  <PrivateVideo src={selectedKyc.faceVideoUrl} controls playsInline
                     style={{ width: '100%', maxHeight: 320, borderRadius: 8, background: '#000' }} />
                   <div style={{ marginTop: 8 }}>
                     Host must say code{' '}
@@ -501,7 +502,7 @@ export default function KycPage() {
                     { label: 'Selfie with ID', url: selectedKyc.selfieUrl },
                   ].map(doc => doc.url && (
                     <div key={doc.label} style={{ textAlign: 'center' }}>
-                      <Image src={doc.url} width={140} height={100}
+                      <PrivateImage src={doc.url} width={140} height={100}
                         style={{ objectFit: 'cover', borderRadius: 8, border: '1px solid #e5e7eb' }} />
                       <div style={{ fontSize: 11, color: '#6b7280', marginTop: 4 }}>{doc.label}</div>
                     </div>

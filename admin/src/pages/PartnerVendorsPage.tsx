@@ -9,6 +9,7 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import { adminApi } from '../lib/api';
 import PhoneInput, { sanitizePhone, isValidPhone } from '../components/PhoneInput';
+import { PrivateVideo } from '../components/PrivateMedia';
 
 const { Title, Text } = Typography;
 
@@ -493,7 +494,7 @@ export default function PartnerVendorsPage() {
                   </div>
                 ) : (
                   <div style={{ marginTop: 8 }}>
-                    <video src={faceVideo.documentUrl} controls playsInline
+                    <PrivateVideo src={faceVideo.documentUrl} controls playsInline
                       style={{ width: '100%', maxHeight: 280, borderRadius: 6, background: '#000' }} />
                     <div style={{ marginTop: 6 }}>
                       <Text style={{ fontSize: 12 }}>

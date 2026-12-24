@@ -15,6 +15,7 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -128,17 +129,40 @@ public class MediaController {
     /** Serves files from local-disk storage. Returned as a Resource so Spring streams it and
      *  answers Range requests (206) — needed for video seeking, and Safari won't play video without it. */
     @GetMapping("/files/**")
-    public ResponseEntity<Resource> localFile(HttpServletRequest request) {
+    public ResponseEntity<Resource> localFile(HttpServletRequest request,
+                                              @RequestParam(required = false) Long exp,
+                                              @RequestParam(required = false) String sig) {
         LocalStorageGateway local = storage.local();
         String key = keyFrom(request, LocalStorageGateway.FILES_PATH);
+        boolean restricted = local.isPrivate(key);
+        if (restricted && !local.verifyRead(key, exp, sig)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).cacheControl(CacheControl.noStore()).build();
+        }
         if (!local.exists(key)) {
             return ResponseEntity.notFound().build();
         }
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(local.contentType(key)))
-                .cacheControl(CacheControl.maxAge(Duration.ofDays(30)).cachePublic())
+                .cacheControl(restricted ? CacheControl.noStore().cachePrivate()
+                        : CacheControl.maxAge(Duration.ofDays(30)).cachePublic())
                 .header("X-Content-Type-Options", "nosniff")
                 .body(new FileSystemResource(local.path(key)));
+    }
+
+    /** Short-lived link to a private file, for the person who uploaded it or an admin. */
+    @PostMapping("/private-link")
+    public ResponseEntity<Map<String, String>> privateLink(@RequestBody Map<String, String> body, Authentication auth) {
+        String url = body.get("url");
+        int idx = url == null ? -1 : url.indexOf(LocalStorageGateway.FILES_PATH);
+        if (idx < 0) throw new IllegalArgumentException("Not a stored file");
+        String path = url.substring(idx + LocalStorageGateway.FILES_PATH.length()).split("[?#]", 2)[0];
+        String key = URLDecoder.decode(path, StandardCharsets.UTF_8);
+        LocalStorageGateway local = storage.local();
+        boolean admin = auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+        if (!admin && !local.isOwner(key, auth.getName())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("url", local.privateLink(key)));
     }
 
     // ── helpers ─────────────────────────────────────────────

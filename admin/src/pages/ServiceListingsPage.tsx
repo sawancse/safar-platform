@@ -7,6 +7,7 @@ import { CheckOutlined, CloseOutlined, EyeOutlined, StopOutlined, RedoOutlined }
 import type { ColumnsType } from 'antd/es/table';
 import { adminApi, type UserContact } from '../lib/api';
 import PartnerAgreementStatus from '../components/PartnerAgreementStatus';
+import { PrivateImage, PrivateLink, PrivateVideo } from '../components/PrivateMedia';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -505,12 +506,12 @@ export default function ServiceListingsPage() {
                 title: 'View', key: 'view',
                 render: (_, d: QueueDocRow) => d.documentType === 'FACE_VIDEO' ? (
                   <div>
-                    <video src={d.documentUrl} controls playsInline
+                    <PrivateVideo src={d.documentUrl} controls playsInline
                       style={{ width: 200, maxHeight: 140, borderRadius: 6, background: '#000' }} />
                     <div style={{ fontSize: 11, color: '#6b7280' }}>Must say code {d.documentNumber || '—'}, match ID photo</div>
                   </div>
                 ) : (
-                  <a href={d.documentUrl} target="_blank" rel="noreferrer">Open</a>
+                  <PrivateLink href={d.documentUrl} target="_blank" rel="noreferrer">Open</PrivateLink>
                 ),
               },
               {
@@ -696,12 +697,12 @@ export default function ServiceListingsPage() {
                     title: 'View', key: 'view',
                     render: (_, d: KycDocRow) => d.documentType === 'FACE_VIDEO' ? (
                       <div>
-                        <video src={d.documentUrl} controls playsInline
+                        <PrivateVideo src={d.documentUrl} controls playsInline
                           style={{ width: 220, maxHeight: 160, borderRadius: 6, background: '#000' }} />
                         <div style={{ fontSize: 11, color: '#6b7280' }}>Must say code {d.documentNumber || '—'}, match ID photo</div>
                       </div>
                     ) : (
-                      <a href={d.documentUrl} target="_blank" rel="noreferrer">Open</a>
+                      <PrivateLink href={d.documentUrl} target="_blank" rel="noreferrer">Open</PrivateLink>
                     ),
                   },
                   {
@@ -767,8 +768,8 @@ export default function ServiceListingsPage() {
                 <div style={{ marginTop: 8 }}>
                   <Text type="secondary" style={{ fontSize: 12 }}>Cancelled cheque / passbook:</Text>{' '}
                   {/\.pdf($|\?)/i.test(activeBank.proofUrl)
-                    ? <a href={activeBank.proofUrl} target="_blank" rel="noreferrer">Open PDF</a>
-                    : <Image src={activeBank.proofUrl} width={240} style={{ borderRadius: 8, marginTop: 6 }} />}
+                    ? <PrivateLink href={activeBank.proofUrl} target="_blank" rel="noreferrer">Open PDF</PrivateLink>
+                    : <PrivateImage src={activeBank.proofUrl} width={240} style={{ borderRadius: 8, marginTop: 6 }} />}
                 </div>
               </div>
             )}
