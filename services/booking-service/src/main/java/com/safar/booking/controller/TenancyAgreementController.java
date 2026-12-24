@@ -8,11 +8,13 @@ import com.safar.booking.service.AgreementPdfService;
 import com.safar.booking.service.PgTenancyService;
 import com.safar.booking.service.TenancyAgreementService;
 import jakarta.servlet.http.HttpServletRequest;
+import com.safar.booking.service.TenancyAccess;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
@@ -22,29 +24,35 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class TenancyAgreementController {
 
+    private final TenancyAccess access;
     private final TenancyAgreementService agreementService;
     private final AgreementPdfService pdfService;
     private final PgTenancyService tenancyService;
 
     @PostMapping
     public ResponseEntity<AgreementResponse> createAgreement(
+            Authentication auth,
             @PathVariable UUID tenancyId,
             @RequestBody CreateAgreementRequest request) {
+        access.host(auth, tenancyId);
         TenancyAgreement agreement = agreementService.createAgreement(tenancyId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(agreementService.toResponse(agreement));
     }
 
     @GetMapping
-    public ResponseEntity<AgreementResponse> getAgreement(@PathVariable UUID tenancyId) {
+    public ResponseEntity<AgreementResponse> getAgreement(Authentication auth, @PathVariable UUID tenancyId) {
+        access.participant(auth, tenancyId);
         TenancyAgreement agreement = agreementService.getByTenancyId(tenancyId);
         return ResponseEntity.ok(agreementService.toResponse(agreement));
     }
 
     @PostMapping("/host-sign")
     public ResponseEntity<AgreementResponse> hostSign(
+            Authentication auth,
             @PathVariable UUID tenancyId,
             @RequestHeader("X-User-Id") UUID userId,
             HttpServletRequest request) {
+        access.hostInPerson(auth, tenancyId);
         String ip = extractIp(request);
         TenancyAgreement agreement = agreementService.hostSign(tenancyId, userId, ip);
         return ResponseEntity.ok(agreementService.toResponse(agreement));
@@ -61,7 +69,8 @@ public class TenancyAgreementController {
     }
 
     @GetMapping("/text")
-    public ResponseEntity<String> getAgreementText(@PathVariable UUID tenancyId) {
+    public ResponseEntity<String> getAgreementText(Authentication auth, @PathVariable UUID tenancyId) {
+        access.participant(auth, tenancyId);
         TenancyAgreement agreement = agreementService.getByTenancyId(tenancyId);
         return ResponseEntity.ok(agreement.getAgreementText());
     }
@@ -70,7 +79,8 @@ public class TenancyAgreementController {
      * View agreement as a styled HTML page (for browser viewing/printing).
      */
     @GetMapping(value = "/view", produces = MediaType.TEXT_HTML_VALUE)
-    public ResponseEntity<String> viewAgreementHtml(@PathVariable UUID tenancyId) {
+    public ResponseEntity<String> viewAgreementHtml(Authentication auth, @PathVariable UUID tenancyId) {
+        access.participant(auth, tenancyId);
         TenancyAgreement agreement = agreementService.getByTenancyId(tenancyId);
         PgTenancy tenancy = tenancyService.getTenancy(tenancyId);
         String html = pdfService.renderHtml(agreement, tenancy);
@@ -81,7 +91,8 @@ public class TenancyAgreementController {
      * Download agreement as PDF.
      */
     @GetMapping(value = "/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
-    public ResponseEntity<byte[]> downloadPdf(@PathVariable UUID tenancyId) {
+    public ResponseEntity<byte[]> downloadPdf(Authentication auth, @PathVariable UUID tenancyId) {
+        access.participant(auth, tenancyId);
         TenancyAgreement agreement = agreementService.getByTenancyId(tenancyId);
         byte[] pdf = pdfService.generatePdf(agreement);
 
@@ -97,7 +108,8 @@ public class TenancyAgreementController {
      * View agreement inline in browser (no download prompt).
      */
     @GetMapping(value = "/pdf/inline", produces = MediaType.APPLICATION_PDF_VALUE)
-    public ResponseEntity<byte[]> viewPdfInline(@PathVariable UUID tenancyId) {
+    public ResponseEntity<byte[]> viewPdfInline(Authentication auth, @PathVariable UUID tenancyId) {
+        access.participant(auth, tenancyId);
         TenancyAgreement agreement = agreementService.getByTenancyId(tenancyId);
         byte[] pdf = pdfService.generatePdf(agreement);
 

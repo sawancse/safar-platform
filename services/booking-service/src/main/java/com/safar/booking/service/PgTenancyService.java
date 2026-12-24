@@ -379,6 +379,11 @@ public class PgTenancyService {
         return invoiceRepository.save(invoice);
     }
 
+    public TenancyInvoice getInvoice(UUID invoiceId) {
+        return invoiceRepository.findById(invoiceId)
+                .orElseThrow(() -> new java.util.NoSuchElementException("Invoice not found: " + invoiceId));
+    }
+
     public Page<TenancyInvoice> getInvoices(UUID tenancyId, Pageable pageable) {
         return invoiceRepository.findByTenancyIdOrderByBillingYearDescBillingMonthDesc(tenancyId, pageable);
     }

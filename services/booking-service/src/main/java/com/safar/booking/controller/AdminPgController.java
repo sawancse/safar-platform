@@ -7,11 +7,14 @@ import com.safar.booking.entity.enums.MaintenanceStatus;
 import com.safar.booking.entity.enums.SettlementStatus;
 import com.safar.booking.service.MaintenanceRequestService;
 import com.safar.booking.service.TenancySettlementService;
+import com.safar.booking.service.TenancyAccess;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Arrays;
@@ -26,6 +29,12 @@ public class AdminPgController {
 
     private final MaintenanceRequestService maintenanceService;
     private final TenancySettlementService settlementService;
+
+    /** Runs before every handler in this controller. */
+    @ModelAttribute
+    void requireAdmin(Authentication auth) {
+        if (!TenancyAccess.isAdmin(auth)) throw new AccessDeniedException("Admin access required");
+    }
 
     // ── Tickets ──────────────────────────────────────────────
 

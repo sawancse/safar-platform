@@ -5,6 +5,7 @@ import com.safar.payment.dto.PaymentOrderResponse;
 import com.safar.payment.dto.VerifyPaymentRequest;
 import com.safar.payment.entity.HostInvoice;
 import com.safar.payment.entity.Payout;
+import com.safar.payment.service.TenancyGuard;
 import com.safar.payment.service.BookingPaymentService;
 import com.safar.payment.service.CommissionService;
 import com.safar.payment.service.SubscriptionService;
@@ -111,10 +112,14 @@ public class PaymentController {
 
     @PostMapping("/settlement-payout")
     public ResponseEntity<Payout> settlementPayout(
+            Authentication auth,
             @RequestParam UUID tenancyId,
             @RequestParam UUID hostId,
             @RequestParam long amountPaise,
             @RequestParam String upiId) {
+        if (!TenancyGuard.isAdmin(auth)) { // it sends money to any UPI id it is given
+            throw new org.springframework.security.access.AccessDeniedException("Admin access required");
+        }
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(bookingPaymentService.initiateSettlementPayout(
                         hostId, tenancyId, amountPaise, upiId));

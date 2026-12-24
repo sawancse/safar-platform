@@ -173,7 +173,12 @@ public class TenancySettlementService {
     @Transactional
     public void removeDeduction(UUID tenancyId, UUID deductionId) {
         TenancySettlement settlement = getByTenancyId(tenancyId);
-        deductionRepository.deleteById(deductionId);
+        SettlementDeduction deduction = deductionRepository.findById(deductionId)
+                .orElseThrow(() -> new java.util.NoSuchElementException("Deduction not found: " + deductionId));
+        if (!deduction.getSettlement().getId().equals(settlement.getId())) {
+            throw new java.util.NoSuchElementException("Not part of this settlement: " + deductionId);
+        }
+        deductionRepository.delete(deduction);
         recalculateTotals(settlement);
     }
 
@@ -224,7 +229,13 @@ public class TenancySettlementService {
 
     @Transactional
     public void removeChecklistItem(UUID tenancyId, UUID itemId) {
-        checklistRepository.deleteById(itemId);
+        TenancySettlement settlement = getByTenancyId(tenancyId);
+        InspectionChecklistItem item = checklistRepository.findById(itemId)
+                .orElseThrow(() -> new java.util.NoSuchElementException("Checklist item not found: " + itemId));
+        if (!item.getSettlement().getId().equals(settlement.getId())) {
+            throw new java.util.NoSuchElementException("Not part of this settlement: " + itemId);
+        }
+        checklistRepository.delete(item);
     }
 
     // ── Inspection ──────────────────────────────────────────────
@@ -251,6 +262,9 @@ public class TenancySettlementService {
         TenancySettlement settlement = getByTenancyId(tenancyId);
         SettlementDeduction deduction = deductionRepository.findById(deductionId)
                 .orElseThrow(() -> new RuntimeException("Deduction not found: " + deductionId));
+        if (!deduction.getSettlement().getId().equals(settlement.getId())) {
+            throw new java.util.NoSuchElementException("Not part of this settlement: " + deductionId);
+        }
 
         deduction.setDisputed(true);
         deduction.setDisputeReason(reason);
