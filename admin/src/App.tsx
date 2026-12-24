@@ -6,6 +6,7 @@ import ListingsPage from './pages/ListingsPage';
 import HostsPage from './pages/HostsPage';
 import HostDetailPage from './pages/HostDetailPage';
 import KycPage from './pages/KycPage';
+import RefundsPage from './pages/RefundsPage';
 import RevenuePage from './pages/RevenuePage';
 import PayoutsPage from './pages/PayoutsPage';
 import BookingsPage from './pages/BookingsPage';
@@ -65,6 +66,7 @@ export default function App() {
         <Route path="guests" element={<GuestsPage />} />
         <Route path="kyc" element={<KycPage />} />
         <Route path="revenue" element={<RevenuePage />} />
+        <Route path="refunds" element={<RefundsPage />} />
         <Route path="payouts" element={<PayoutsPage />} />
         <Route path="channel-manager" element={<ChannelManagerPage />} />
         <Route path="sale-properties" element={<SalePropertiesPage />} />

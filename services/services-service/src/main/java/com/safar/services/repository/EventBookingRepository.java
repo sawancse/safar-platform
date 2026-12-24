@@ -139,6 +139,14 @@ public interface EventBookingRepository extends JpaRepository<EventBooking, UUID
         """)
     List<EventBooking> findAwaitingPayment(@Param("since") java.time.OffsetDateTime since);
 
+    /** Payment reconciler: cancelled bookings a late payment could still arrive for. */
+    @Query("""
+        SELECT e FROM EventBooking e
+        WHERE e.status = com.safar.services.entity.enums.EventBookingStatus.CANCELLED AND e.cancelledAt > :since
+          AND (e.advanceRazorpayPaymentId IS NULL OR e.balanceRazorpayPaymentId IS NULL)
+        """)
+    List<EventBooking> findCancelledSince(@Param("since") java.time.OffsetDateTime since);
+
     /**
      * Backfill query — bookings past the CONFIRMED gate that are missing the
      * start-job OTP. Used at startup to repair legacy rows so the customer's

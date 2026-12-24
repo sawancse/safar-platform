@@ -10,5 +10,6 @@ import java.util.UUID;
 
 public interface BookingRefundRepository extends JpaRepository<BookingRefund, UUID> {
     Optional<BookingRefund> findByBookingId(UUID bookingId);
+    List<BookingRefund> findTop200ByOrderByRequestedAtDesc();
     List<BookingRefund> findByStatusIn(Collection<String> statuses);
 }

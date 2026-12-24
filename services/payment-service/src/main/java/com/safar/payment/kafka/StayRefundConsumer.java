@@ -15,7 +15,7 @@ import java.util.UUID;
 
 /**
  * Refunds a cancelled stay.
- *   in:  booking.refund.requested {bookingId, bookingRef, percent, totalPaise, depositPaise}
+ *   in:  booking.refund.requested {bookingId, bookingRef, percent, totalPaise, depositPaise, cancelledAt}
  *   out: booking.refund.result    {bookingId, status PROCESSED|NOTHING_DUE|FAILED, amountPaise, error}
  */
 @Component
@@ -37,6 +37,7 @@ public class StayRefundConsumer {
             if (bookingId == null || !n.path("percent").isInt()) { log.warn("Stay refund skipped: incomplete request"); return; }
             result = refundService.refundStay(UUID.fromString(bookingId), n.path("percent").asInt(),
                     n.path("totalPaise").asLong(0), n.path("depositPaise").asLong(0),
+                    n.hasNonNull("cancelledAt") ? java.time.OffsetDateTime.parse(n.get("cancelledAt").asText()) : null,
                     "Stay cancelled " + n.path("bookingRef").asText(""));
         } catch (Exception e) {
             log.error("Stay refund request failed: {}", e.getMessage(), e);

@@ -86,6 +86,49 @@ public class CancellationRefundService {
         if (paid) log.info("Cancelled {} by {}: refund advance={} balance={}", b.getBookingRef(), by, d.advance(), d.balance());
     }
 
+    /** Money that reached us for a booking that was already cancelled: all of it goes back. */
+    @Transactional
+    public void onPaidAfterCancel(UUID bookingId, PaymentClient.Captured c) {
+        EventBooking b = eventRepo.findById(bookingId).orElse(null);
+        if (b == null || b.getStatus() != EventBookingStatus.CANCELLED
+                || c.razorpayPaymentId().equals(b.getAdvanceRazorpayPaymentId())
+                || c.razorpayPaymentId().equals(b.getBalanceRazorpayPaymentId())) return;
+        if (!notBlank(b.getAdvanceRazorpayPaymentId())) {
+            b.setAdvanceRazorpayOrderId(c.razorpayOrderId());
+            b.setAdvanceRazorpayPaymentId(c.razorpayPaymentId());
+            queue(b, ADVANCE, c.razorpayPaymentId(), c.razorpayOrderId(), 0);
+        } else if (!notBlank(b.getBalanceRazorpayPaymentId())) {
+            b.setBalanceRazorpayOrderId(c.razorpayOrderId());
+            b.setBalanceRazorpayPaymentId(c.razorpayPaymentId());
+            queue(b, BALANCE, c.razorpayPaymentId(), c.razorpayOrderId(), 0);
+        } else {
+            log.error("Third payment {} on cancelled booking {}: refund it in Razorpay", c.razorpayPaymentId(), b.getBookingRef());
+            return;
+        }
+        eventRepo.save(b);
+        log.warn("Booking {} was paid after it was cancelled: refunding {}", b.getBookingRef(), c.razorpayPaymentId());
+    }
+
+    /** Admin: refunds of cancelled bookings, newest first. */
+    public List<Map<String, Object>> adminList() {
+        List<CancellationRefund> rows = refundRepo.findTop200ByOrderByRequestedAtDesc();
+        Map<UUID, String> refs = new java.util.HashMap<>();
+        eventRepo.findAllById(rows.stream().map(CancellationRefund::getBookingId).toList())
+                .forEach(e -> refs.put(e.getId(), e.getBookingRef()));
+        return rows.stream().map(r -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("bookingId", r.getBookingId());
+            m.put("bookingRef", refs.getOrDefault(r.getBookingId(), ""));
+            m.put("what", ADVANCE.equals(r.getKind()) ? "Advance" : "Balance");
+            m.put("refundedPaise", r.getRefundedPaise());
+            m.put("status", r.getStatus());
+            m.put("attempts", r.getAttempts());
+            m.put("requestedAt", r.getRequestedAt());
+            m.put("error", r.getError());
+            return m;
+        }).toList();
+    }
+
     private void queue(EventBooking b, String kind, String paymentId, String orderId, long keepPaise) {
         if (!notBlank(paymentId) || refundRepo.findByBookingIdAndKind(b.getId(), kind).isPresent()) return;
         CancellationRefund r = new CancellationRefund();

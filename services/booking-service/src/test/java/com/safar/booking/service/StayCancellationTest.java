@@ -97,4 +97,38 @@ class StayCancellationTest {
         assertThat(row[0].getRefundedPaise()).isEqualTo(150_000L);
         verify(kafka, times(1)).send(eq("booking.refund.completed"), anyString(), contains("150000"));
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void paidAfterCancelling_isAskedForBySweep_andOnlyTheNewMoneyIsAnnounced() {
+        BookingRefundRepository repo = mock(BookingRefundRepository.class);
+        BookingRepository bookings = mock(BookingRepository.class);
+        KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
+        StayRefundService service = new StayRefundService(repo, bookings, kafka);
+        Booking b = stay(100);
+        b.setCancelledAt(OffsetDateTime.now().minusHours(2));
+        BookingRefund[] row = new BookingRefund[1];
+        when(repo.save(any())).thenAnswer(i -> row[0] = i.getArgument(0));
+        when(repo.findByBookingId(b.getId())).thenAnswer(i -> Optional.ofNullable(row[0]));
+        when(repo.findByStatusIn(any())).thenAnswer(i -> List.of(row[0]));
+        when(bookings.findById(b.getId())).thenReturn(Optional.of(b));
+        String answer = "{\"bookingId\":\"" + b.getId() + "\",\"status\":\"%s\",\"amountPaise\":%d}";
+
+        service.onCancelled(b, new StayCancellation.Refund(50, "rule"));
+        service.onRefundResult(answer.formatted("PROCESSED", 100));
+        service.onPaidAfterCancel(b);
+        service.onRefundResult(answer.formatted("NOTHING_DUE", 0));   // stale answer must not close it
+        assertThat(row[0].getStatus()).isEqualTo("REQUESTED");
+        row[0].setRequestedAt(OffsetDateTime.now().minusHours(1));
+        service.sweep();
+        verify(kafka, times(2)).send(eq("booking.refund.requested"), anyString(), contains("\"cancelledAt\""));
+        service.onRefundResult(answer.formatted("PROCESSED", 350));
+        verify(kafka).send(eq("booking.refund.completed"), anyString(), contains("\"amountPaise\":250"));
+
+        service.onPaidAfterCancel(b);   // repeated webhook: nothing new, nobody is told again
+        row[0].setRequestedAt(OffsetDateTime.now().minusHours(1));
+        service.sweep();
+        service.onRefundResult(answer.formatted("PROCESSED", 350));
+        verify(kafka, times(2)).send(eq("booking.refund.completed"), anyString(), anyString());
+    }
 }

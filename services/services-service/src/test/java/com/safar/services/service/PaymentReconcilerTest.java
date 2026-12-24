@@ -32,6 +32,7 @@ class PaymentReconcilerTest {
     @Mock EventBookingService eventBookingService;
     @Mock ChefBookingService chefBookingService;
     @Mock PaymentClient paymentClient;
+    @Mock CancellationRefundService cancellationRefundService;
     @InjectMocks PaymentReconciler reconciler;
 
     final OffsetDateTime old = OffsetDateTime.now().minusMinutes(10);
@@ -97,5 +98,21 @@ class PaymentReconcilerTest {
         reconciler.reconcile();
         reconciler.reconcile();
         verify(chefBookingService, times(1)).recordAdvancePayment(any(ChefBooking.class), eq("order_pay_C"), eq("pay_C"));
+    }
+
+    @Test
+    void moneyForACancelledBookingGoesBack_exceptPaymentsAlreadyHandled() {
+        EventBooking late = event(EventBookingStatus.CANCELLED, null);
+        when(eventRepo.findCancelledSince(any())).thenReturn(List.of(late));
+        captured(late.getId(), "pay_LATE", old);
+        reconciler.reconcile();
+        verify(cancellationRefundService).onPaidAfterCancel(eq(late.getId()), argThat(c -> "pay_LATE".equals(c.razorpayPaymentId())));
+
+        clearInvocations(cancellationRefundService);
+        EventBooking known = event(EventBookingStatus.CANCELLED, "pay_KNOWN");
+        when(eventRepo.findCancelledSince(any())).thenReturn(List.of(known));
+        captured(known.getId(), "pay_KNOWN", old);
+        reconciler.reconcile();
+        verifyNoInteractions(cancellationRefundService);
     }
 }

@@ -62,13 +62,7 @@ public class EventBookingService {
     private static final String ALPHANUMERIC = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    /**
-     * Bespoke service flows (singer / decor / pandit / cake / appliance /
-     * staff-hire) embed their own pricing in menuDescription under a
-     * `breakdown` object along with a `type` discriminator. Extract it so
-     * the backend can trust the frontend's total instead of running the
-     * chef-centric per-plate math.
-     */
+    /** Fixed-price service orders: the price comes from {@link ServicePriceList} / {@link DriverHirePricing}. */
     private record BespokeBreakdown(String type, long total, long advance) {}
 
     /** menuDescription.type, or null when absent / not JSON. */
@@ -78,36 +72,6 @@ public class EventBookingService {
             Object t = JSON.readValue(menuDescription, new TypeReference<Map<String, Object>>() {}).get("type");
             return t instanceof String s ? s : null;
         } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private BespokeBreakdown parseBespokeBreakdown(String menuDescription) {
-        if (menuDescription == null || menuDescription.isBlank()) return null;
-        try {
-            Map<String, Object> md = JSON.readValue(menuDescription, new TypeReference<Map<String, Object>>() {});
-            Object typeObj = md.get("type");
-            if (!(typeObj instanceof String type)) return null;
-            // Only known bespoke types trigger the override
-            switch (type) {
-                case "LIVE_MUSIC":
-                case "EVENT_DECOR":
-                case "PANDIT_PUJA":
-                case "DESIGNER_CAKE":
-                case "APPLIANCE_RENTAL":
-                case "STAFF_HIRE":
-                    break;
-                default:
-                    return null;
-            }
-            Object breakdownObj = md.get("breakdown");
-            if (!(breakdownObj instanceof Map<?, ?> b)) return null;
-            long total   = b.get("total")   instanceof Number n ? n.longValue() : 0L;
-            long advance = b.get("advance") instanceof Number n ? n.longValue() : 0L;
-            if (total <= 0) return null;
-            return new BespokeBreakdown(type, total, advance);
-        } catch (Exception e) {
-            log.warn("Failed to parse bespoke breakdown from menuDescription: {}", e.getMessage());
             return null;
         }
     }
@@ -194,26 +158,28 @@ public class EventBookingService {
 
         int guestCount = req.guestCount() != null ? req.guestCount() : 50;
 
-        // Bespoke service flows (singer / decor / pandit / cake / appliance /
-        // staff-hire) embed a `breakdown` object in menuDescription with the
-        // authoritative total the customer already saw. Trust it when present
-        // instead of running the chef-centric per-plate math which would
-        // compute ₹300 for a ₹12,000 singer booking.
-        //
-        // Driver hire is the exception: its price is recomputed server-side from
-        // the trip fields and the browser's breakdown is replaced.
+        // Fixed-price services (singer / decor / pandit / cake / appliance / staff / driver) are
+        // priced here from what was picked, never from the total the browser sent.
         String menuDescription = req.menuDescription();
         if (VenueBookingService.MENU_TYPE.equals(menuType(menuDescription))) {
             // Venues are priced from the venue's own rate card and hold its calendar.
             throw new IllegalArgumentException("Book venues from the venue's page");
         }
         BespokeBreakdown bespoke;
+        Integer durationHours = req.durationHours();
+        String staffRolesJson = req.staffRolesJson();
         if ("DRIVER_HIRE".equals(menuType(menuDescription))) {
             DriverHirePricing.Priced priced = DriverHirePricing.price(menuDescription, req.eventTime());
             menuDescription = priced.menuDescription();
             bespoke = new BespokeBreakdown("DRIVER_HIRE", priced.breakdown().total(), priced.breakdown().advance());
+        } else if (ServicePriceList.handles(menuType(menuDescription))) {
+            ServicePriceList.Priced priced = ServicePriceList.price(menuDescription);
+            menuDescription = priced.menuDescription();
+            if (priced.hours() != null) durationHours = priced.hours();   // staff: what was paid for
+            if (priced.staffRolesJson() != null) staffRolesJson = priced.staffRolesJson();
+            bespoke = new BespokeBreakdown(priced.type(), priced.total(), priced.advance());
         } else {
-            bespoke = parseBespokeBreakdown(menuDescription);
+            bespoke = null;
         }
 
         // Calculate food cost: use chef's eventMinPlatePaise or default ₹300/plate.
@@ -239,7 +205,6 @@ public class EventBookingService {
 
         long totalAmountPaise, advanceAmountPaise, balanceAmountPaise;
         if (bespoke != null) {
-            // Frontend already computed total; trust it.
             totalAmountPaise   = bespoke.total;
             advanceAmountPaise = bespoke.advance > 0 ? bespoke.advance : totalAmountPaise * 60 / 100;
             balanceAmountPaise = totalAmountPaise - advanceAmountPaise;
@@ -277,7 +242,7 @@ public class EventBookingService {
                 .eventType(req.eventType())
                 .eventDate(req.eventDate())
                 .eventTime(req.eventTime())
-                .durationHours(req.durationHours() != null ? req.durationHours() : 4)
+                .durationHours(durationHours != null ? durationHours : 4)
                 .guestCount(guestCount)
                 .venueAddress(req.venueAddress())
                 .city(req.city())
@@ -299,7 +264,7 @@ public class EventBookingService {
                 .chefEarningsPaise(chefEarningsPaise)
                 .specialRequests(req.specialRequests())
                 .servicesJson(req.servicesJson())
-                .staffRolesJson(req.staffRolesJson())
+                .staffRolesJson(staffRolesJson)
                 .panditCount(req.panditCount() != null && req.panditCount() > 0 ? req.panditCount() : 1)
                 .samagriTier(req.samagriTier())
                 // Bespoke service bookings (singer / decor / cake / pandit /

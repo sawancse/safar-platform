@@ -33,6 +33,7 @@ const menuItems = [
   { key: '/guests',          icon: <UserOutlined />,      label: 'Guests' },
   { key: '/kyc',             icon: <SafetyOutlined />,    label: 'KYC Verification' },
   { key: '/revenue',         icon: <FundOutlined />,      label: 'Revenue' },
+  { key: '/refunds',         icon: <FundOutlined />,      label: 'Refunds' },
   { key: '/payouts',         icon: <BankOutlined />,      label: 'Payouts' },
   { key: '/channel-manager', icon: <ApiOutlined />,       label: 'Channel Manager' },
   { key: '/sale-properties', icon: <ShopOutlined />,     label: 'Sale Properties' },

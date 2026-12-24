@@ -201,11 +201,28 @@ public class BookingPaymentService {
                 log.warn("payment_link.paid received without bookingId in notes — ignored");
                 return;
             }
+            recordLinkPayment(payload, UUID.fromString(bookingId));
             kafka.send("payment.captured", bookingId);
             log.info("payment_link.paid → fired payment.captured for booking {}", bookingId);
         } catch (Exception e) {
             log.error("Failed to process payment_link.paid webhook: {}", e.getMessage(), e);
         }
+    }
+
+    /** Links are paid on an order of their own; without this row the payment could never be refunded. */
+    private void recordLinkPayment(String payload, UUID bookingId) {
+        JSONObject p = new JSONObject(payload).getJSONObject("payload").optJSONObject("payment");
+        JSONObject e = p == null ? null : p.optJSONObject("entity");
+        String id = e == null ? "" : e.optString("id", "");
+        String order = e == null ? "" : e.optString("order_id", "");
+        long amount = e == null ? 0 : e.optLong("amount", 0);
+        if (id.isBlank() || order.isBlank() || amount <= 0) {
+            log.error("Payment link for booking {} was paid but its payment details are missing", bookingId);
+            return;
+        }
+        if (paymentRepo.findByRazorpayOrderId(order).isPresent()) return;   // repeated webhook
+        paymentRepo.save(Payment.builder().bookingId(bookingId).razorpayOrderId(order).razorpayPaymentId(id)
+                .amountPaise(amount).status(PaymentStatus.CAPTURED).capturedAt(OffsetDateTime.now()).build());
     }
 
     /** payload.payment.entity.id of a payment.* webhook, or null. */
@@ -226,8 +243,9 @@ public class BookingPaymentService {
             if (razorpayPaymentId != null && payment.getRazorpayPaymentId() == null) {
                 payment.setRazorpayPaymentId(razorpayPaymentId);
             }
-            payment.setStatus(PaymentStatus.CAPTURED);
-            payment.setCapturedAt(OffsetDateTime.now());
+            // Razorpay repeats webhooks: a refunded payment stays refunded, and the first time counts.
+            if (payment.getStatus() != PaymentStatus.REFUNDED) payment.setStatus(PaymentStatus.CAPTURED);
+            if (payment.getCapturedAt() == null) payment.setCapturedAt(OffsetDateTime.now());
             paymentRepo.save(payment);
             kafka.send("payment.captured", payment.getBookingId().toString());
             log.info("Payment captured for booking {}", payment.getBookingId());
@@ -326,6 +344,9 @@ public class BookingPaymentService {
 
     private void handlePaymentFailed(String orderId) {
         paymentRepo.findByRazorpayOrderId(orderId).ifPresent(payment -> {
+            if (payment.getStatus() == PaymentStatus.CAPTURED || payment.getStatus() == PaymentStatus.REFUNDED) {
+                return;   // an earlier attempt failed, but the order was paid
+            }
             payment.setStatus(PaymentStatus.FAILED);
             paymentRepo.save(payment);
             kafka.send("payment.failed", payment.getBookingId().toString());

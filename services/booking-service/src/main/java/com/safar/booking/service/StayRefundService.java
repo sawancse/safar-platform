@@ -36,6 +36,8 @@ public class StayRefundService {
     static final String NOTHING_DUE = "NOTHING_DUE";
     static final String FAILED = "FAILED";
     static final int MAX_ATTEMPTS = 3;
+    /** Rule of a refund that only covers money paid after the booking was cancelled. */
+    static final String PAID_AFTER_CANCEL = "Paid after the booking was cancelled";
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private final BookingRefundRepository refundRepo;
@@ -54,6 +56,47 @@ public class StayRefundService {
         r.setRequestedAt(OffsetDateTime.now());
         send(refundRepo.save(r), b);
         log.info("Stay {} cancelled: refund {}% ({})", b.getBookingRef(), refund.percent(), refund.rule());
+    }
+
+    /**
+     * A checkout left open was paid after the booking was cancelled or had expired: that payment goes
+     * back in full (payment-service compares the times). Sent by the next {@link #sweep}, when the
+     * payment is surely recorded. Safe for repeated events: no payment is refunded twice.
+     */
+    @Transactional
+    public void onPaidAfterCancel(Booking b) {
+        BookingRefund r = refundRepo.findByBookingId(b.getId()).orElseGet(() -> {
+            BookingRefund n = new BookingRefund();
+            n.setBookingId(b.getId());
+            n.setRefundPercent(0);
+            n.setRule(PAID_AFTER_CANCEL);
+            return n;
+        });
+        r.setStatus(REQUESTED);
+        r.setAttempts(0);
+        r.setRequestedAt(OffsetDateTime.now());
+        refundRepo.save(r);
+        log.warn("Payment event for cancelled stay {}: checking for money to give back", b.getBookingRef());
+    }
+
+    /** Admin: refunds of cancelled stays, newest first. */
+    public List<Map<String, Object>> adminList() {
+        List<BookingRefund> rows = refundRepo.findTop200ByOrderByRequestedAtDesc();
+        Map<UUID, String> refs = new java.util.HashMap<>();
+        bookingRepo.findAllById(rows.stream().map(BookingRefund::getBookingId).toList())
+                .forEach(b -> refs.put(b.getId(), b.getBookingRef()));
+        return rows.stream().map(r -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("bookingId", r.getBookingId());
+            m.put("bookingRef", refs.getOrDefault(r.getBookingId(), ""));
+            m.put("what", PAID_AFTER_CANCEL.equals(r.getRule()) ? r.getRule() : r.getRefundPercent() + "% · " + r.getRule());
+            m.put("refundedPaise", r.getRefundedPaise());
+            m.put("status", r.getStatus());
+            m.put("attempts", r.getAttempts());
+            m.put("requestedAt", r.getRequestedAt());
+            m.put("error", r.getError());
+            return m;
+        }).toList();
     }
 
     /** Resends refunds that failed or got no answer, a few times. */
@@ -91,7 +134,8 @@ public class StayRefundService {
         m.put("bookingRef", b.getBookingRef());
         m.put("percent", r.getRefundPercent());
         m.put("totalPaise", b.getTotalAmountPaise() == null ? 0 : b.getTotalAmountPaise());
-        m.put("depositPaise", b.getSecurityDepositPaise() == null ? 0 : b.getSecurityDepositPaise());
+        m.put("depositPaise", b.getSecurityDepositPaise() == null || PAID_AFTER_CANCEL.equals(r.getRule()) ? 0 : b.getSecurityDepositPaise());
+        if (b.getCancelledAt() != null) m.put("cancelledAt", b.getCancelledAt().toString());
         publishAfterCommit("booking.refund.requested", b.getId(), m);
     }
 
@@ -108,8 +152,10 @@ public class StayRefundService {
         if (!List.of(PROCESSED, NOTHING_DUE, FAILED).contains(status)) return;
         BookingRefund r = refundRepo.findByBookingId(id).orElse(null);
         if (r == null || PROCESSED.equals(r.getStatus()) || NOTHING_DUE.equals(r.getStatus())) return;   // repeated answer
+        if (r.getAttempts() == 0) return;   // answer to an older request; a new one is about to be sent
+        long before = r.getRefundedPaise() == null ? 0 : r.getRefundedPaise();
         r.setStatus(status);
-        r.setRefundedPaise(n.path("amountPaise").asLong(0));
+        if (!FAILED.equals(status)) r.setRefundedPaise(n.path("amountPaise").asLong(0));
         if (FAILED.equals(status)) {
             String err = n.path("error").asText("Refund failed");
             r.setError(err.length() > 500 ? err.substring(0, 500) : err);
@@ -120,13 +166,14 @@ public class StayRefundService {
             log.info("Refund for stay {}: {} {} paise", id, status, r.getRefundedPaise());
         }
         refundRepo.save(r);
-        if (!PROCESSED.equals(status)) return;
+        long added = (r.getRefundedPaise() == null ? 0 : r.getRefundedPaise()) - before;
+        if (!PROCESSED.equals(status) || added <= 0) return;
         bookingRepo.findById(id).ifPresent(b -> {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("bookingId", id.toString());
             m.put("bookingRef", b.getBookingRef());
             m.put("guestId", b.getGuestId().toString());
-            m.put("amountPaise", r.getRefundedPaise());
+            m.put("amountPaise", added);
             publishAfterCommit("booking.refund.completed", id, m);
         });
     }

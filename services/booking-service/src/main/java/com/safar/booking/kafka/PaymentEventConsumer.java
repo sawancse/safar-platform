@@ -19,6 +19,7 @@ public class PaymentEventConsumer {
 
     private final BookingService bookingService;
     private final BookingRepository bookingRepo;
+    private final com.safar.booking.service.StayRefundService stayRefundService;
 
     @KafkaListener(topics = "payment.captured", groupId = "booking-service")
     public void onPaymentCaptured(String bookingId) {
@@ -29,6 +30,10 @@ public class PaymentEventConsumer {
             // this is the online balance payment, not the initial prepaid capture.
             if (existing.isPresent()) {
                 Booking b = existing.get();
+                if (b.getStatus() == BookingStatus.CANCELLED) {
+                    stayRefundService.onPaidAfterCancel(b);
+                    return;
+                }
                 if (b.getStatus() == BookingStatus.CONFIRMED
                         && "PARTIAL_PREPAID".equals(b.getPaymentMode())
                         && b.getDueAtPropertyPaise() != null

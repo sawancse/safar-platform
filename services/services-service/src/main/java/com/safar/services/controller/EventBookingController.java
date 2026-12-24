@@ -133,6 +133,13 @@ public class EventBookingController {
         return ResponseEntity.ok(depositService.adminRetry(id));
     }
 
+    /** Admin: refunds of cancelled bookings. */
+    @GetMapping("/admin/cancel-refunds")
+    public ResponseEntity<java.util.List<java.util.Map<String, Object>>> adminCancelRefunds(Authentication auth) {
+        requireAdmin(auth);
+        return ResponseEntity.ok(cancellationRefundService.adminList());
+    }
+
     /** Admin: resend a failed refund of a cancelled booking. */
     @PostMapping("/admin/{id}/cancel-refund-retry")
     public ResponseEntity<java.util.List<com.safar.services.entity.CancellationRefund>> adminCancelRefundRetry(

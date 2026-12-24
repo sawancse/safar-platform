@@ -85,6 +85,13 @@ public class AdminBookingController {
 
     // ── Admin cancel ─────────────────────────────────────────────────────────
 
+    /** Refunds of cancelled stays. */
+    @GetMapping("/bookings/cancel-refunds")
+    public ResponseEntity<java.util.List<java.util.Map<String, Object>>> cancelRefunds(Authentication auth) {
+        requireAdmin(auth);
+        return ResponseEntity.ok(stayRefundService.adminList());
+    }
+
     /** Resend a failed refund of a cancelled stay. */
     @PostMapping("/bookings/{id}/cancel-refund-retry")
     public ResponseEntity<com.safar.booking.entity.BookingRefund> retryCancelRefund(@PathVariable UUID id, Authentication auth) {

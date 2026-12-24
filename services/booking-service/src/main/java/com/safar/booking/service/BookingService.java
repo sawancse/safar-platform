@@ -989,6 +989,57 @@ public class BookingService {
         return toResponse(saved);
     }
 
+    /** Frees the dates and rooms of a cancelled booking that had been confirmed. */
+    private void releaseInventory(Booking booking) {
+        try {
+            listingClient.unblockDates(booking.getListingId(),
+                    booking.getCheckIn().toLocalDate(), booking.getCheckOut().toLocalDate());
+        } catch (Exception e) {
+            log.warn("Failed to unblock dates for cancelled booking {}: {}", booking.getBookingRef(), e.getMessage());
+        }
+
+        // Increment room type availability on cancellation
+        // Multi-room: release each room type separately
+        List<BookingRoomSelection> roomSels = roomSelectionRepo.findByBookingId(booking.getId());
+        if (!roomSels.isEmpty()) {
+            for (BookingRoomSelection sel : roomSels) {
+                try {
+                    listingClient.incrementRoomTypeAvailability(
+                            sel.getRoomTypeId(),
+                            booking.getCheckIn().toLocalDate(),
+                            booking.getCheckOut().toLocalDate(),
+                            sel.getCount());
+                } catch (Exception e) {
+                    log.warn("Failed to release room type {} for cancelled booking {}: {}",
+                            sel.getRoomTypeName(), booking.getBookingRef(), e.getMessage());
+                }
+                try {
+                    listingClient.decrementRoomTypeOccupancy(sel.getRoomTypeId(), sel.getCount());
+                } catch (Exception e) {
+                    log.warn("Failed to release room type occupancy for {}: {}", sel.getRoomTypeId(), e.getMessage());
+                }
+            }
+        } else if (booking.getRoomTypeId() != null) {
+            // Single room type (legacy flow)
+            int rooms = booking.getRoomsCount() != null ? booking.getRoomsCount() : 1;
+            try {
+                listingClient.incrementRoomTypeAvailability(
+                        booking.getRoomTypeId(),
+                        booking.getCheckIn().toLocalDate(),
+                        booking.getCheckOut().toLocalDate(),
+                        rooms);
+            } catch (Exception e) {
+                log.warn("Failed to increment room type availability for cancelled booking {}: {}",
+                        booking.getBookingRef(), e.getMessage());
+            }
+            try {
+                listingClient.decrementRoomTypeOccupancy(booking.getRoomTypeId(), rooms);
+            } catch (Exception e) {
+                log.warn("Failed to release room type occupancy for {}: {}", booking.getRoomTypeId(), e.getMessage());
+            }
+        }
+    }
+
     /** The policy the guest booked under; bookings made before it was stored use the listing's. */
     private String cancellationPolicy(Booking b) {
         return b.getCancellationPolicy() != null ? b.getCancellationPolicy() : listingClient.getCancellationPolicy(b.getListingId());
@@ -1045,56 +1096,7 @@ public class BookingService {
         Booking cancelled = bookingRepo.save(booking);
         stayRefundService.onCancelled(cancelled, refund);
 
-        // Unblock dates on listing calendar
-        if (wasHeld) {
-        try {
-            listingClient.unblockDates(booking.getListingId(),
-                    booking.getCheckIn().toLocalDate(), booking.getCheckOut().toLocalDate());
-        } catch (Exception e) {
-            log.warn("Failed to unblock dates for cancelled booking {}: {}", booking.getBookingRef(), e.getMessage());
-        }
-
-        // Increment room type availability on cancellation
-        // Multi-room: release each room type separately
-        List<BookingRoomSelection> roomSels = roomSelectionRepo.findByBookingId(bookingId);
-        if (!roomSels.isEmpty()) {
-            for (BookingRoomSelection sel : roomSels) {
-                try {
-                    listingClient.incrementRoomTypeAvailability(
-                            sel.getRoomTypeId(),
-                            booking.getCheckIn().toLocalDate(),
-                            booking.getCheckOut().toLocalDate(),
-                            sel.getCount());
-                } catch (Exception e) {
-                    log.warn("Failed to release room type {} for cancelled booking {}: {}",
-                            sel.getRoomTypeName(), booking.getBookingRef(), e.getMessage());
-                }
-                try {
-                    listingClient.decrementRoomTypeOccupancy(sel.getRoomTypeId(), sel.getCount());
-                } catch (Exception e) {
-                    log.warn("Failed to release room type occupancy for {}: {}", sel.getRoomTypeId(), e.getMessage());
-                }
-            }
-        } else if (booking.getRoomTypeId() != null) {
-            // Single room type (legacy flow)
-            int rooms = booking.getRoomsCount() != null ? booking.getRoomsCount() : 1;
-            try {
-                listingClient.incrementRoomTypeAvailability(
-                        booking.getRoomTypeId(),
-                        booking.getCheckIn().toLocalDate(),
-                        booking.getCheckOut().toLocalDate(),
-                        rooms);
-            } catch (Exception e) {
-                log.warn("Failed to increment room type availability for cancelled booking {}: {}",
-                        booking.getBookingRef(), e.getMessage());
-            }
-            try {
-                listingClient.decrementRoomTypeOccupancy(booking.getRoomTypeId(), rooms);
-            } catch (Exception e) {
-                log.warn("Failed to release room type occupancy for {}: {}", booking.getRoomTypeId(), e.getMessage());
-            }
-        }
-        } // end if (wasHeld) — only release inventory that was actually reserved
+        if (wasHeld) releaseInventory(booking);
 
         // Release Redis hold
         try {
@@ -1844,18 +1846,16 @@ public class BookingService {
 
         StayCancellation.Refund refund = StayCancellation.refund(booking, StayCancellation.By.ADMIN,
                 StayCancellation.nowIst(), () -> cancellationPolicy(booking));
+        boolean wasHeld = booking.getStatus() == BookingStatus.CONFIRMED
+                || booking.getStatus() == BookingStatus.CHECKED_IN
+                || booking.getStatus() == BookingStatus.NO_SHOW;
         booking.setStatus(BookingStatus.CANCELLED);
         booking.setCancellationReason("Admin: " + (reason != null ? reason : "Cancelled by admin"));
         booking.setCancelledAt(OffsetDateTime.now());
         Booking cancelled = bookingRepo.save(booking);
         stayRefundService.onCancelled(cancelled, refund);
 
-        try {
-            listingClient.unblockDates(booking.getListingId(),
-                    booking.getCheckIn().toLocalDate(), booking.getCheckOut().toLocalDate());
-        } catch (Exception e) {
-            log.warn("Failed to unblock dates for admin-cancelled booking {}: {}", booking.getBookingRef(), e.getMessage());
-        }
+        if (wasHeld) releaseInventory(booking);
 
         try {
             String holdKey = "booking:hold:" + booking.getListingId()

@@ -284,6 +284,17 @@ export const adminApi = {
     return axios.post(`${BASE}/admin/bookings/${id}/cancel?reason=${encodeURIComponent(reason)}`, {}, { headers: authHeaders(token) });
   },
 
+  getCancelRefunds(kind: 'stay' | 'service', token: string) {
+    const url = kind === 'stay' ? `${BASE}/admin/bookings/cancel-refunds` : `${BASE}/chef-events/admin/cancel-refunds`;
+    return axios.get(url, { headers: authHeaders(token) }).then(r => r.data);
+  },
+
+  retryCancelRefund(kind: 'stay' | 'service', bookingId: string, token: string) {
+    const url = kind === 'stay' ? `${BASE}/admin/bookings/${bookingId}/cancel-refund-retry`
+      : `${BASE}/chef-events/admin/${bookingId}/cancel-refund-retry`;
+    return axios.post(url, null, { headers: authHeaders(token) });
+  },
+
   adminConfirmCashBooking(id: string, token: string) {
     return axios.post(`${BASE}/admin/bookings/${id}/confirm-cash`, {}, { headers: authHeaders(token) });
   },

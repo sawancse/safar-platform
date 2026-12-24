@@ -140,25 +140,30 @@ public class RefundService {
     /**
      * Refunds a cancelled stay: {@code percent} of what was paid online, plus all of a security deposit
      * that was paid (the deposit counts as paid last, after the stay itself). A stay can have two
-     * payments, so the newest is refunded first. Safe to repeat: a payment is refunded at most once.
+     * payments, so the newest is refunded first. A payment captured after {@code cancelledAt} goes back
+     * in full. Safe to repeat: a payment is refunded at most once.
      */
     @Transactional
-    public StayRefund refundStay(UUID bookingId, int percent, long totalPaise, long depositPaise, String reason) {
+    public StayRefund refundStay(UUID bookingId, int percent, long totalPaise, long depositPaise,
+                                 java.time.OffsetDateTime cancelledAt, String reason) {
         if (percent < 0 || percent > 100 || depositPaise < 0) throw new IllegalArgumentException("Invalid refund request");
         List<Payment> payments = paymentRepo.findByBookingIdAndStatusInAndRazorpayPaymentIdIsNotNullOrderByCreatedAtDesc(
                 bookingId, List.of(PaymentStatus.CAPTURED, PaymentStatus.REFUNDED));
-        long paid = payments.stream().mapToLong(Payment::getAmountPaise).sum();
+        java.util.function.Predicate<Payment> late = p -> cancelledAt != null && p.getCapturedAt() != null
+                && p.getCapturedAt().isAfter(cancelledAt);
+        long latePaid = payments.stream().filter(late).mapToLong(Payment::getAmountPaise).sum();
+        long paid = payments.stream().filter(late.negate()).mapToLong(Payment::getAmountPaise).sum();
         long depositPaid = Math.max(0, Math.min(depositPaise, paid - Math.max(0, totalPaise - depositPaise)));
         long left = depositPaid + (paid - depositPaid) * percent / 100;
-        if (left <= 0) return new StayRefund("NOTHING_DUE", 0, null);
+        if (left + latePaid <= 0) return new StayRefund("NOTHING_DUE", 0, null);
 
         List<RefundRecord> before = refundRecordRepo.findByBookingId(bookingId);
         long done = 0;
         String error = null;
         for (Payment p : payments) {
-            long part = Math.min(left, p.getAmountPaise());
-            if (part <= 0) break;
-            left -= part;
+            long part = late.test(p) ? p.getAmountPaise() : Math.min(left, p.getAmountPaise());
+            if (part <= 0) continue;
+            if (!late.test(p)) left -= part;
             RefundRecord r = before.stream()
                     .filter(x -> x.getRefundType() == RefundType.STAY_CANCELLATION && p.getId().equals(x.getPaymentId())
                             && x.getStatus() != RefundStatus.FAILED)

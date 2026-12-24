@@ -560,4 +560,22 @@ class BookingServiceTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("cannot be cancelled");
     }
+
+    @Test
+    void adminCancel_freesRoomsOfAConfirmedBooking_butNothingForAnUnpaidOne() {
+        UUID room = UUID.randomUUID();
+        Booking b = stay(BookingStatus.CONFIRMED, StayCancellation.nowIst().plusDays(5));
+        b.setRoomTypeId(room);
+        b.setRoomsCount(2);
+        bookingService.adminCancelBooking(b.getId(), "x");
+        verify(listingClient).incrementRoomTypeAvailability(eq(room), any(), any(), eq(2));
+        verify(listingClient).unblockDates(eq(listingId), any(), any());
+
+        clearInvocations(listingClient);
+        Booking unpaid = stay(BookingStatus.PENDING_PAYMENT, StayCancellation.nowIst().plusDays(5));
+        unpaid.setRoomTypeId(room);
+        bookingService.adminCancelBooking(unpaid.getId(), "x");
+        verify(listingClient, never()).incrementRoomTypeAvailability(any(), any(), any(), anyInt());
+        verify(listingClient, never()).unblockDates(any(), any(), any());
+    }
 }

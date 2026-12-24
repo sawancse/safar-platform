@@ -37,6 +37,7 @@ public class PaymentReconciler {
     private final EventBookingService eventBookingService;
     private final ChefBookingService chefBookingService;
     private final PaymentClient paymentClient;
+    private final CancellationRefundService cancellationRefundService;
 
     /** Payments that didn't qualify (e.g. too small) — don't retry them every run. */
     private final Set<String> skipped = Collections.synchronizedSet(new HashSet<>());
@@ -44,6 +45,7 @@ public class PaymentReconciler {
     @Scheduled(fixedDelayString = "${services.payment-reconcile.ms:180000}", initialDelay = 120000)
     public void reconcile() {
         OffsetDateTime since = OffsetDateTime.now().minusDays(LOOKBACK_DAYS);
+        refundPaidAfterCancel(since);
         List<EventBooking> events = eventRepo.findAwaitingPayment(since);
         List<ChefBooking> chefs = chefRepo.findAwaitingPayment(since);
         if (events.isEmpty() && chefs.isEmpty()) return;
@@ -97,6 +99,24 @@ public class PaymentReconciler {
                 } catch (Exception ex) {
                     skipped.add(c.razorpayPaymentId());
                     log.warn("Could not reconcile payment {} for cook booking {}: {}", c.razorpayPaymentId(), b.getBookingRef(), ex.getMessage());
+                }
+            }
+        }
+    }
+
+    /** A checkout left open can still be paid after the booking was cancelled: that money goes straight back. */
+    private void refundPaidAfterCancel(OffsetDateTime since) {
+        Map<UUID, EventBooking> cancelled = new HashMap<>();
+        eventRepo.findCancelledSince(since).forEach(e -> cancelled.put(e.getId(), e));
+        OffsetDateTime cutoff = OffsetDateTime.now().minus(GRACE);
+        for (List<UUID> batch : batches(new ArrayList<>(cancelled.keySet()), 400)) {
+            for (PaymentClient.Captured c : paymentClient.capturedForBookings(batch)) {
+                EventBooking e = cancelled.get(c.bookingId());
+                if (e == null || usable(List.of(c), cutoff, e.getAdvanceRazorpayPaymentId(), e.getBalanceRazorpayPaymentId()).isEmpty()) continue;
+                try {
+                    cancellationRefundService.onPaidAfterCancel(e.getId(), c);
+                } catch (Exception ex) {
+                    log.error("Payment {} on cancelled booking {} not refunded yet: {}", c.razorpayPaymentId(), e.getBookingRef(), ex.getMessage());
                 }
             }
         }
