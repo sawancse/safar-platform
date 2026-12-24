@@ -45,6 +45,15 @@ public class InternalBookingController {
                 "revenuePaise", revenuePaise));
     }
 
+    /** Amounts payment-service may charge online for this booking now (404 = not a stay booking). */
+    @GetMapping("/{id}/online-payment-due")
+    public ResponseEntity<Map<String, Object>> onlinePaymentDue(@PathVariable UUID id) {
+        return bookingRepository.findById(id)
+                .map(b -> ResponseEntity.ok(Map.<String, Object>of(
+                        "amountsPaise", com.safar.booking.service.OnlinePaymentDue.amounts(b))))
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
     @PostMapping("/backfill-listing-details")
     public ResponseEntity<Map<String, Object>> backfillListingDetails() {
         List<Booking> bookings = bookingRepository.findAll();

@@ -30,6 +30,7 @@ public class BookingPaymentService {
     private final KafkaTemplate<String, String> kafka;
     private final LedgerService ledgerService;
     private final PayoutItemRepository payoutItemRepo;
+    private final PaymentAmountGuard amountGuard;
 
     @Value("${razorpay.key-id}")
     private String razorpayKeyId;
@@ -43,6 +44,7 @@ public class BookingPaymentService {
         if (amountPaise == null) {
             throw new IllegalArgumentException("amountPaise is required");
         }
+        amountGuard.check(bookingId, amountPaise);
 
         String orderId = razorpayGateway.createOrder(amountPaise, bookingId.toString());
 
@@ -69,6 +71,7 @@ public class BookingPaymentService {
         if (amountPaise <= 0) {
             throw new IllegalArgumentException("amountPaise must be positive");
         }
+        amountGuard.check(bookingId, amountPaise);
         return razorpayGateway.createPaymentLink(
                 amountPaise,
                 "BhramanKaro booking balance",
