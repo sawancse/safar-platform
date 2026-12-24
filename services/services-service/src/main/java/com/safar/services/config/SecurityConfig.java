@@ -65,7 +65,6 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/chefs", "/api/v1/chefs/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/chefs/menus/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/chef-events").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/chef-events", "/api/v1/chef-events/{id}").permitAll()
                         // Public: chef photos, calendar, cuisine pricing (read), tracking, invoices
                         .requestMatchers(HttpMethod.GET, "/api/v1/chefs/photos/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/chefs/availability/*/calendar").permitAll()

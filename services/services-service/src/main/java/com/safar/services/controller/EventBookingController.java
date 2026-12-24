@@ -41,8 +41,10 @@ public class EventBookingController {
     private final ChefProfileRepository chefProfileRepo;
     private final EventBookingStaffRepository eventBookingStaffRepo;
 
+    /** Every customer's booking, with names, phones and addresses: admins only. */
     @GetMapping
-    public ResponseEntity<Page<EventBooking>> browse(Pageable pageable) {
+    public ResponseEntity<Page<EventBooking>> browse(Pageable pageable, Authentication auth) {
+        requireAdmin(auth);
         return ResponseEntity.ok(eventBookingService.browseEvents(pageable));
     }
 

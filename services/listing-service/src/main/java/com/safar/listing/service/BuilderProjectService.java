@@ -114,15 +114,16 @@ public class BuilderProjectService {
         Page<BuilderProject> projects = hasFilter
                 ? projectRepository.searchProjects(state, city, locality, priceMin, priceMax, bhk, pageable)
                 : projectRepository.findByStatus(BuilderListingStatus.ACTIVE, pageable);
-        return projects.map(this::toResponse);
+        return projects.map(p -> toResponse(p, false));
     }
 
-    public BuilderProjectResponse getById(UUID id) {
+    /** Public page: the builder's phone is only for the builder (their edit form). */
+    public BuilderProjectResponse getById(UUID id, UUID viewerId) {
         BuilderProject project = projectRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Project not found: " + id));
         project.setViewsCount(project.getViewsCount() + 1);
         projectRepository.save(project);
-        return toResponse(project);
+        return toResponse(project, project.getBuilderId().equals(viewerId));
     }
 
     @Transactional
@@ -632,12 +633,16 @@ public class BuilderProjectService {
     }
 
     private BuilderProjectResponse toResponse(BuilderProject p) {
+        return toResponse(p, true);
+    }
+
+    private BuilderProjectResponse toResponse(BuilderProject p, boolean showPhone) {
         List<UnitTypeResponse> units = unitTypeRepository.findByProjectIdOrderByBhkAscBasePricePaiseAsc(p.getId())
                 .stream().map(this::toUnitResponse).toList();
 
         return new BuilderProjectResponse(
                 p.getId(), p.getBuilderId(), p.getBuilderName(), p.getBuilderLogoUrl(),
-                p.getBuilderPhone(),
+                showPhone ? p.getBuilderPhone() : null,
                 p.getProjectType(),
                 p.getProjectName(), p.getTagline(), p.getDescription(),
                 p.getReraId(), p.getReraVerified(),

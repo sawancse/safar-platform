@@ -18,6 +18,16 @@ public interface ChefBookingRepository extends JpaRepository<ChefBooking, UUID> 
 
     List<ChefBooking> findByStatus(ChefBookingStatus status);
 
+    /** Has this customer paid this cook for a booking that still stands? */
+    @org.springframework.data.jpa.repository.Query("""
+        SELECT COUNT(b) > 0 FROM ChefBooking b
+        WHERE b.chefId = :chefId AND b.customerId = :customerId
+          AND b.razorpayPaymentId IS NOT NULL
+          AND b.status <> com.safar.services.entity.enums.ChefBookingStatus.CANCELLED
+        """)
+    boolean existsPaidBooking(@org.springframework.data.repository.query.Param("chefId") UUID chefId,
+                              @org.springframework.data.repository.query.Param("customerId") UUID customerId);
+
     /** Payment reconciler: unpaid advances / balances on recent bookings. */
     @org.springframework.data.jpa.repository.Query("""
         SELECT b FROM ChefBooking b

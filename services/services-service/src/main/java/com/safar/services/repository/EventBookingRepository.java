@@ -18,6 +18,15 @@ public interface EventBookingRepository extends JpaRepository<EventBooking, UUID
 
     List<EventBooking> findByStatus(EventBookingStatus status);
 
+    /** Has this customer paid this cook for an event that still stands? */
+    @Query("""
+        SELECT COUNT(b) > 0 FROM EventBooking b
+        WHERE b.chefId = :chefId AND b.customerId = :customerId
+          AND b.advanceRazorpayPaymentId IS NOT NULL
+          AND b.status <> com.safar.services.entity.enums.EventBookingStatus.CANCELLED
+        """)
+    boolean existsPaidCookBooking(@Param("chefId") UUID chefId, @Param("customerId") UUID customerId);
+
     List<EventBooking> findByChefIdAndEventDate(UUID chefId, LocalDate eventDate);
 
     /**

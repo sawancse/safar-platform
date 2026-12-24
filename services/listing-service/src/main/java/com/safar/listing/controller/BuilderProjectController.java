@@ -45,8 +45,10 @@ public class BuilderProjectController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<BuilderProjectResponse> getById(@PathVariable UUID id) {
-        return ResponseEntity.ok(projectService.getById(id));
+    public ResponseEntity<BuilderProjectResponse> getById(
+            @PathVariable UUID id,
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId) {
+        return ResponseEntity.ok(projectService.getById(id, userId));
     }
 
     @PutMapping("/{id}")

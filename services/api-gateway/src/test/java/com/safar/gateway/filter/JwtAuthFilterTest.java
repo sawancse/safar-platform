@@ -78,6 +78,24 @@ class JwtAuthFilterTest {
     }
 
     @Test
+    void serviceBookings_needLogin_exceptCreatingARequest() {
+        for (String path : java.util.List.of("/api/v1/chef-events", "/api/v1/chef-events/" + USER_ID,
+                "/api/v1/chef-events/" + USER_ID + "/invoice", "/api/v1/chef-events/vendor/my")) {
+            MockServerWebExchange read = MockServerWebExchange.from(MockServerHttpRequest.get(path).build());
+            filter.filter(read, ex -> Mono.empty()).block();
+            assertThat(read.getResponse().getStatusCode()).as(path).isEqualTo(HttpStatus.UNAUTHORIZED);
+        }
+        AtomicBoolean created = new AtomicBoolean(false);
+        AtomicBoolean ratings = new AtomicBoolean(false);
+        filter.filter(MockServerWebExchange.from(MockServerHttpRequest.post("/api/v1/chef-events").build()),
+                ex -> { created.set(true); return Mono.empty(); }).block();
+        filter.filter(MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/chef-events/aggregate-ratings").build()),
+                ex -> { ratings.set(true); return Mono.empty(); }).block();
+        assertThat(created.get()).isTrue();
+        assertThat(ratings.get()).isTrue();
+    }
+
+    @Test
     void publicGetListing_noToken_passesThrough() {
         MockServerWebExchange exchange = MockServerWebExchange.from(
                 MockServerHttpRequest.get("/api/v1/listings?city=Mumbai").build());

@@ -1,6 +1,7 @@
 package com.safar.services.controller;
 
 import com.safar.services.dto.CreateChefProfileRequest;
+import com.safar.services.dto.PublicChefProfile;
 import com.safar.services.dto.UpdateChefProfileRequest;
 import com.safar.services.entity.ChefBooking;
 import com.safar.services.entity.ChefProfile;
@@ -12,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
@@ -87,7 +89,7 @@ public class ChefProfileController {
     public ResponseEntity<Page<ChefProfile>> browseChefs(
             @RequestParam(required = false) String city,
             Pageable pageable) {
-        return ResponseEntity.ok(chefProfileService.browseChefs(city, pageable));
+        return ResponseEntity.ok(chefProfileService.browseChefs(city, pageable).map(PublicChefProfile::of));
     }
 
     @PostMapping
@@ -119,8 +121,20 @@ public class ChefProfileController {
     }
 
     @GetMapping("/{chefId}")
-    public ResponseEntity<ChefProfile> getProfile(@PathVariable UUID chefId) {
-        return ResponseEntity.ok(chefProfileService.getProfile(chefId));
+    public ResponseEntity<ChefProfile> getProfile(@PathVariable UUID chefId, Authentication auth) {
+        ChefProfile chef = chefProfileService.getProfile(chefId);
+        return ResponseEntity.ok(maySeeContact(chef, auth)
+                ? PublicChefProfile.withContact(chef) : PublicChefProfile.of(chef));
+    }
+
+    /** Phone and email: the cook, an admin, or a customer who has paid this cook for a booking. */
+    private boolean maySeeContact(ChefProfile chef, Authentication auth) {
+        if (auth == null || auth instanceof AnonymousAuthenticationToken) return false;
+        if (auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()))) return true;
+        UUID userId = UUID.fromString(auth.getName());
+        return userId.equals(chef.getUserId())
+                || bookingRepository.existsPaidBooking(chef.getId(), userId)
+                || eventRepository.existsPaidCookBooking(chef.getId(), userId);
     }
 
     @GetMapping("/search")
@@ -135,7 +149,8 @@ public class ChefProfileController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return ResponseEntity.ok(chefProfileService.searchChefs(
-                city, cuisine, locality, mealType, chefType, minRating, maxPrice, page, size));
+                city, cuisine, locality, mealType, chefType, minRating, maxPrice, page, size)
+                .map(PublicChefProfile::of));
     }
 
     @PutMapping("/me/availability")
