@@ -1097,6 +1097,23 @@ public class BookingService {
         return toResponse(getBookingById(bookingId));
     }
 
+    /**
+     * A booking holds names, phone, email and ID details: only its guest, its host or an admin may
+     * open it. Anyone else gets the same "not found" as for a booking that doesn't exist.
+     */
+    public void requireParticipant(UUID bookingId, org.springframework.security.core.Authentication auth) {
+        Booking booking = getBookingById(bookingId);
+        if (!isParticipant(auth, booking.getGuestId(), booking.getHostId())) {
+            throw new NoSuchElementException("Booking not found: " + bookingId);
+        }
+    }
+
+    static boolean isParticipant(org.springframework.security.core.Authentication auth, UUID guestId, UUID hostId) {
+        if (auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()))) return true;
+        UUID userId = UUID.fromString(auth.getName());
+        return userId.equals(guestId) || userId.equals(hostId);
+    }
+
     public List<BookingResponse> getMyBookings(UUID guestId) {
         return bookingRepo.findByGuestId(guestId).stream()
                 .map(this::toResponse).toList();
@@ -1105,25 +1122,6 @@ public class BookingService {
     public List<BookingResponse> getHostBookings(UUID hostId) {
         return bookingRepo.findByHostId(hostId).stream()
                 .map(this::toResponse).toList();
-    }
-
-    /**
-     * Applies wallet credits to a PENDING_PAYMENT booking, reducing its total.
-     * Max applicable credits = booking total (100% coverage allowed).
-     */
-    @Transactional
-    public BookingResponse applyWalletCredits(UUID bookingId, UUID guestId, long creditsToApply) {
-        Booking booking = getBookingById(bookingId);
-        if (!booking.getGuestId().equals(guestId)) {
-            throw new IllegalArgumentException("Booking does not belong to this guest");
-        }
-        if (booking.getStatus() != BookingStatus.PENDING_PAYMENT) {
-            throw new IllegalStateException("Credits can only be applied to PENDING_PAYMENT bookings");
-        }
-        long maxApply = Math.min(creditsToApply, booking.getTotalAmountPaise());
-        booking.setWalletCreditsAppliedPaise(booking.getWalletCreditsAppliedPaise() + maxApply);
-        booking.setTotalAmountPaise(booking.getTotalAmountPaise() - maxApply);
-        return toResponse(bookingRepo.save(booking));
     }
 
     @Transactional

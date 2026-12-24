@@ -30,7 +30,7 @@ public class GroupBookingController {
     }
 
     @GetMapping("/{groupBookingId}")
-    public ResponseEntity<List<BookingResponse>> get(@PathVariable UUID groupBookingId) {
-        return ResponseEntity.ok(groupBookingService.getGroupBookings(groupBookingId));
+    public ResponseEntity<List<BookingResponse>> get(Authentication auth, @PathVariable UUID groupBookingId) {
+        return ResponseEntity.ok(groupBookingService.getGroupBookings(groupBookingId, auth));
     }
 }

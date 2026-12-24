@@ -304,6 +304,43 @@ class BookingServiceTest {
         }
     }
 
+    private static org.springframework.security.core.Authentication login(UUID user, String role) {
+        return new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                user.toString(), null, java.util.List.of(
+                        new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_" + role)));
+    }
+
+    @Test
+    void bookingDetails_onlyForGuestHostAndAdmin() {
+        Booking b = pendingStay("PREPAID");
+        assertThatCode(() -> bookingService.requireParticipant(b.getId(), login(guestId, "GUEST"))).doesNotThrowAnyException();
+        assertThatCode(() -> bookingService.requireParticipant(b.getId(), login(hostId, "HOST"))).doesNotThrowAnyException();
+        assertThatCode(() -> bookingService.requireParticipant(b.getId(), login(UUID.randomUUID(), "ADMIN"))).doesNotThrowAnyException();
+        for (String role : java.util.List.of("GUEST", "HOST")) {
+            assertThatThrownBy(() -> bookingService.requireParticipant(b.getId(), login(UUID.randomUUID(), role)))
+                    .isInstanceOf(java.util.NoSuchElementException.class);
+        }
+    }
+
+    @Test
+    void serviceRequest_mustBelongToTheCallersOwnBooking() {
+        Booking mine = pendingStay("PREPAID");
+        var requests = mock(MaintenanceRequestService.class);
+        var controller = new com.safar.booking.controller.ServiceRequestController(requests, bookingService);
+        var someoneElses = new com.safar.booking.entity.MaintenanceRequest();
+        someoneElses.setBookingId(UUID.randomUUID());
+        UUID requestId = UUID.randomUUID();
+        when(requests.getRequest(requestId)).thenReturn(someoneElses);
+
+        assertThatThrownBy(() -> controller.getComments(login(guestId, "GUEST"), mine.getId(), requestId))
+                .isInstanceOf(java.util.NoSuchElementException.class);
+        verify(requests, never()).getComments(any());
+
+        someoneElses.setBookingId(mine.getId());
+        controller.getComments(login(guestId, "GUEST"), mine.getId(), requestId);
+        verify(requests).getComments(requestId);
+    }
+
     @Test
     void cancelBooking_confirmed_transitionsToCancelled() {
         UUID bookingId = UUID.randomUUID();

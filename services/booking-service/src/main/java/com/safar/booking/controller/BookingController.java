@@ -38,7 +38,8 @@ public class BookingController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<BookingResponse> get(@PathVariable UUID id) {
+    public ResponseEntity<BookingResponse> get(Authentication auth, @PathVariable UUID id) {
+        bookingService.requireParticipant(id, auth);
         return ResponseEntity.ok(bookingService.getBooking(id));
     }
 
@@ -139,16 +140,6 @@ public class BookingController {
         UUID guestId = UUID.fromString(auth.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(videoReviewService.submitVideoReview(id, guestId, req));
-    }
-
-    // ── S20: Apply wallet credits ─────────────────────────────────────────────
-
-    @PostMapping("/{id}/apply-wallet")
-    public ResponseEntity<BookingResponse> applyWallet(Authentication auth,
-                                                        @PathVariable UUID id,
-                                                        @Valid @RequestBody ApplyWalletRequest req) {
-        UUID guestId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(bookingService.applyWalletCredits(id, guestId, req.creditsToApplyPaise()));
     }
 
     // ── Host Occupancy Report ────────────────────────────────────────────────

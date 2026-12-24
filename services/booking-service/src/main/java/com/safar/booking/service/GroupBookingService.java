@@ -120,8 +120,11 @@ public class GroupBookingService {
         return new GroupBookingResult(groupBookingId, bookingIds, totalAmountPaise, discountPct > 0);
     }
 
-    public List<BookingResponse> getGroupBookings(UUID groupBookingId) {
+    /** Only the bookings in the group that this user is the guest or host of (all for an admin). */
+    public List<BookingResponse> getGroupBookings(UUID groupBookingId,
+                                                  org.springframework.security.core.Authentication auth) {
         return bookingRepo.findByGroupBookingId(groupBookingId).stream()
+                .filter(b -> BookingService.isParticipant(auth, b.getGuestId(), b.getHostId()))
                 .map(this::toResponse)
                 .toList();
     }
