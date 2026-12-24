@@ -441,6 +441,42 @@ services:
     mem_limit: 1g
     networks: { default: { ipv4_address: 172.30.0.25 } }
 
+  # Website, from the safar-web checkout next to this one. NEXT_PUBLIC_* values are
+  # fixed when the image is built (safar-web/.env.production and .env.local).
+  web:
+    restart: unless-stopped
+    image: safar/web
+    build:
+      context: ../safar-web
+      dockerfile: ../safar-platform/docker/web.Dockerfile
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      API_INTERNAL_URL: http://api-gateway:8080
+    networks: { default: { ipv4_address: 172.30.0.40 } }
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/robots.txt').then(r=>process.exit(r.status<500?0:1),()=>process.exit(1))"]
+    depends_on:
+      api-gateway: { condition: service_healthy }
+    mem_limit: 1g
+    logging: *logging
+
+  admin:
+    restart: unless-stopped
+    image: safar/admin
+    build:
+      context: .
+      dockerfile: docker/admin.Dockerfile
+    ports: ["127.0.0.1:3001:3001"]
+    networks: { default: { ipv4_address: 172.30.0.41 } }
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3001/"]
+    depends_on:
+      api-gateway: { condition: service_healthy }
+    mem_limit: 128m
+    logging: *logging
+
   ai-service:
     restart: unless-stopped
     profiles: [extra]

@@ -2,6 +2,7 @@
 # Build the JARs on the Mac, then build and (re)start the containers.
 #   scripts/mac/deploy.sh                    every live service
 #   scripts/mac/deploy.sh booking-service    one or more services
+#   scripts/mac/deploy.sh web admin          website and admin panel
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home -v 25)}"
@@ -12,10 +13,11 @@ if [ $# -eq 0 ]; then
 else
   modules=""
   for s in "$@"; do
-    [ -f "services/$s/pom.xml" ] || { echo "No Java service called $s"; exit 1; }
+    case "$s" in web|admin) continue ;; esac   # built inside Docker
+    [ -f "services/$s/pom.xml" ] || { echo "No service called $s"; exit 1; }
     modules="${modules:+$modules,}services/$s"
   done
-  mvn -B -ntp -q -DskipTests -pl "$modules" clean package
+  [ -z "$modules" ] || mvn -B -ntp -q -DskipTests -pl "$modules" clean package
 fi
 if [ $# -eq 0 ]; then
   docker compose -f docker-compose.mac.yml up -d --build

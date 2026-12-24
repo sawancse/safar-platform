@@ -1,0 +1,5 @@
+*
+!admin
+!docker/admin.nginx.conf
+admin/node_modules
+admin/dist
