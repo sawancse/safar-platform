@@ -696,29 +696,19 @@ public class BookingService {
         // when the booking is confirmed/paid — see holdInventory(). PENDING bookings hold
         // nothing, so abandoned/expired/deleted ones never orphan availability.
 
-        // PAY_AT_PROPERTY: auto-confirm (no online payment required)
-        if ("PAY_AT_PROPERTY".equals(paymentMode)) {
-            saved.setStatus(BookingStatus.CONFIRMED);
-            saved = bookingRepo.save(saved);
-            holdInventory(saved); // auto-confirmed (no online payment) → reserve inventory now
-            log.info("Auto-confirmed PAY_AT_PROPERTY booking: {}", saved.getBookingRef());
-            // PG pay-at-property bookings are confirmed here (not via confirmBooking),
-            // so provision the tenancy + agreement now too. Idempotent + never throws.
-            autoProvisionPgTenancy(saved, saved.getHostId());
-        }
+        // PAY_AT_PROPERTY stays PENDING_PAYMENT too: nobody has paid, so the host decides
+        // (confirmUnpaidByHost). The paymentMode comes from the browser and proves nothing.
 
         // Send Kafka event AFTER transaction commits so notification-service can find the booking
         final UUID savedId = saved.getId();
         final String savedRef = saved.getBookingRef();
-        final boolean isConfirmed = saved.getStatus() == BookingStatus.CONFIRMED;
+        final boolean cashRequested = "PAY_AT_PROPERTY".equals(paymentMode);
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
                 try {
-                    kafka.send("booking.created", savedId != null ? savedId.toString() : "");
-                    if (isConfirmed) {
-                        kafka.send("booking.confirmed", savedId != null ? savedId.toString() : "");
-                    }
+                    kafka.send(cashRequested ? "booking.cash.requested" : "booking.created",
+                            savedId != null ? savedId.toString() : "");
                 } catch (Exception e) {
                     log.warn("Failed to send Kafka event for created booking {}: {}", savedRef, e.getMessage());
                 }
@@ -750,6 +740,101 @@ public class BookingService {
     @Transactional
     public BookingResponse confirmBooking(UUID bookingId) {
         Booking booking = getBookingById(bookingId);
+        // Paid online after asking for cash (checkout was already open): nothing is due any more.
+        if ("PAY_AT_PROPERTY".equals(booking.getPaymentMode())) markPaidOnline(booking);
+        if (booking.getStatus() == BookingStatus.CONFIRMED && "PREPAID".equals(booking.getPaymentMode())
+                && Long.valueOf(0L).equals(booking.getDueAtPropertyPaise())) {
+            return toResponse(bookingRepo.save(booking)); // the host had confirmed it in the meantime
+        }
+        return confirmPending(booking);
+    }
+
+    private void markPaidOnline(Booking booking) {
+        if (booking.getStatus() != BookingStatus.PENDING_PAYMENT
+                && booking.getStatus() != BookingStatus.CONFIRMED) return;
+        booking.setPaymentMode("PREPAID");
+        booking.setPrepaidAmountPaise(null);
+        booking.setDueAtPropertyPaise(0L);
+        if (booking.getStatus() == BookingStatus.CONFIRMED
+                && "PENDING".equals(booking.getSecurityDepositStatus())
+                && booking.getSecurityDepositPaise() != null && booking.getSecurityDepositPaise() > 0) {
+            booking.setSecurityDepositStatus("COLLECTED");
+        }
+    }
+
+    /** The guest asks to pay cash on arrival. Confirms nothing: the host is told and decides. */
+    @Transactional
+    public BookingResponse requestCashOnArrival(UUID bookingId, UUID guestId) {
+        Booking booking = getBookingById(bookingId);
+        if (!booking.getGuestId().equals(guestId)) {
+            throw new IllegalArgumentException("Booking does not belong to this guest");
+        }
+        if (booking.getStatus() != BookingStatus.PENDING_PAYMENT) {
+            throw new IllegalStateException("Cash on arrival can only be requested before the booking is confirmed");
+        }
+        if ("PAY_AT_PROPERTY".equals(booking.getPaymentMode())) {
+            return toResponse(booking); // already asked
+        }
+        if ("PARTIAL_PREPAID".equals(booking.getPaymentMode())) {
+            throw new IllegalStateException("This booking needs its advance paid online");
+        }
+        owePayAtProperty(booking);
+        Booking saved = bookingRepo.save(booking);
+        sendAfterCommit("booking.cash.requested", bookingId);
+        log.info("Guest requested cash on arrival for booking {}", booking.getBookingRef());
+        return toResponse(saved);
+    }
+
+    /** The host accepts a stay nobody has paid for: the whole amount is collected at the property. */
+    @Transactional
+    public BookingResponse confirmUnpaidByHost(UUID bookingId, UUID hostId) {
+        Booking booking = getBookingById(bookingId);
+        if (!booking.getHostId().equals(hostId)) {
+            throw new IllegalArgumentException("Only the host can confirm a booking that has not been paid");
+        }
+        return confirmUnpaid(booking);
+    }
+
+    private BookingResponse confirmUnpaid(Booking booking) {
+        if (booking.getStatus() != BookingStatus.PENDING_PAYMENT) {
+            throw new IllegalStateException("Only PENDING_PAYMENT bookings can be confirmed");
+        }
+        if ("PARTIAL_PREPAID".equals(booking.getPaymentMode())) {
+            throw new IllegalStateException("The guest still has to pay the advance online; the booking confirms by itself then");
+        }
+        owePayAtProperty(booking);
+        return confirmPending(booking);
+    }
+
+    private static void owePayAtProperty(Booking booking) {
+        booking.setPaymentMode("PAY_AT_PROPERTY");
+        booking.setPrepaidAmountPaise(0L);
+        booking.setDueAtPropertyPaise(booking.getTotalAmountPaise());
+    }
+
+    /** Other services read the booking back, so they must not hear about it before it is saved. */
+    private void sendAfterCommit(String topic, UUID bookingId) {
+        Runnable send = () -> {
+            try {
+                kafka.send(topic, bookingId.toString());
+            } catch (Exception e) {
+                log.warn("Failed to send {} for booking {}: {}", topic, bookingId, e.getMessage());
+            }
+        };
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            send.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                send.run();
+            }
+        });
+    }
+
+    private BookingResponse confirmPending(Booking booking) {
+        UUID bookingId = booking.getId();
         if (booking.getStatus() != BookingStatus.PENDING_PAYMENT) {
             throw new IllegalStateException("Only PENDING_PAYMENT bookings can be confirmed");
         }
@@ -778,11 +863,7 @@ public class BookingService {
                     booking.getId(), booking.getCouponDiscountPaise());
         }
         Booking confirmed = bookingRepo.save(booking);
-        try {
-            kafka.send("booking.confirmed", bookingId.toString());
-        } catch (Exception e) {
-            log.warn("Failed to send Kafka event for confirmed booking {}: {}", booking.getBookingRef(), e.getMessage());
-        }
+        sendAfterCommit("booking.confirmed", bookingId);
         // PG bookings: auto-create the tenancy + host-signed agreement now that payment
         // is in, instead of waiting for the host to manually check the guest in. This is
         // what sends the "Your Rental Agreement is Ready" email (via tenancy.agreement.
@@ -928,6 +1009,9 @@ public class BookingService {
         // no payment, so a "booking cancelled, refund in 5-7 days" email is wrong and
         // alarming. We only broadcast booking.cancelled for real (paid) bookings.
         boolean wasPaid = booking.getStatus() != BookingStatus.PENDING_PAYMENT;
+        // ...but a guest waiting for an answer on cash on arrival must hear that the host said no.
+        boolean cashDeclined = !wasPaid && "PAY_AT_PROPERTY".equals(booking.getPaymentMode())
+                && booking.getHostId().equals(userId);
 
         booking.setStatus(BookingStatus.CANCELLED);
         booking.setCancellationReason(reason);
@@ -1000,6 +1084,8 @@ public class BookingService {
             } catch (Exception e) {
                 log.warn("Failed to send Kafka event for cancelled booking {}: {}", booking.getBookingRef(), e.getMessage());
             }
+        } else if (cashDeclined) {
+            sendAfterCommit("booking.cash.declined", bookingId);
         } else {
             log.info("Skipping booking.cancelled event for never-paid booking {} (no guest notification)", booking.getBookingRef());
         }
@@ -1729,12 +1815,9 @@ public class BookingService {
         if (booking.getStatus() == BookingStatus.CONFIRMED) {
             return toResponse(booking); // already confirmed
         }
-        booking.setStatus(BookingStatus.CONFIRMED);
-        Booking confirmed = bookingRepo.save(booking);
-        try { kafka.send("booking.confirmed", bookingId.toString()); }
-        catch (Exception e) { log.warn("Kafka booking.confirmed failed: {}", e.getMessage()); }
+        BookingResponse confirmed = confirmUnpaid(booking); // same date check and calendar block as the host
         log.info("Admin confirmed cash booking {} (ref: {})", bookingId, booking.getBookingRef());
-        return toResponse(confirmed);
+        return confirmed;
     }
 
     @Transactional

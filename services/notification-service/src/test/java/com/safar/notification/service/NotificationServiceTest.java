@@ -90,6 +90,17 @@ class NotificationServiceTest {
     }
 
     @Test
+    void notifyCashRequested_asksHostAndTellsGuestToWait() {
+        when(bookingClient.getBooking("bkg-001")).thenReturn(sampleBooking());
+        when(userClient.getUser("00000000-0000-0000-0000-000000000002")).thenReturn(new UserClient.UserInfo("host@example.com", "Host", "+919876543210"));
+
+        notificationService.notifyCashRequested("bkg-001");
+
+        verify(emailGateway).send(eq("host@example.com"), contains("Please confirm"), contains("₹5000 in cash"));
+        verify(emailGateway).send(eq("guest@example.com"), contains("Waiting for the host"), contains("not confirmed yet"));
+    }
+
+    @Test
     void notifyBookingCancelled_sendsToGuestAndHost() {
         when(bookingClient.getBooking("bkg-001")).thenReturn(sampleBooking());
         when(userClient.getUser("00000000-0000-0000-0000-000000000002")).thenReturn(new UserClient.UserInfo("host@example.com", "Host", "+919876543210"));

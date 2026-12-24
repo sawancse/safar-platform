@@ -81,8 +81,16 @@ public class BookingController {
     }
 
     @PostMapping("/{id}/confirm")
-    public ResponseEntity<BookingResponse> confirm(@PathVariable UUID id) {
-        return ResponseEntity.ok(bookingService.confirmBooking(id));
+    public ResponseEntity<BookingResponse> confirm(Authentication auth, @PathVariable UUID id) {
+        UUID hostId = UUID.fromString(auth.getName());
+        return ResponseEntity.ok(bookingService.confirmUnpaidByHost(id, hostId));
+    }
+
+    /** Guest asks to pay cash at the property. The booking stays pending until the host confirms it. */
+    @PostMapping("/{id}/request-cash")
+    public ResponseEntity<BookingResponse> requestCash(Authentication auth, @PathVariable UUID id) {
+        UUID guestId = UUID.fromString(auth.getName());
+        return ResponseEntity.ok(bookingService.requestCashOnArrival(id, guestId));
     }
 
     @PostMapping("/{id}/cancel")

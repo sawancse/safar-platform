@@ -544,12 +544,12 @@ export default function BookScreen() {
               try {
                 const token = await getAccessToken();
                 if (!token) return;
-                await api.confirmBooking(booking.id, token);
-                Alert.alert('Booking Confirmed', 'You will pay cash on arrival.', [
+                await api.requestCashOnArrival(booking.id, token);
+                Alert.alert('Request sent', 'The host will confirm your booking. You pay cash on arrival.', [
                   { text: 'OK', onPress: () => router.replace('/(tabs)/trips') },
                 ]);
               } catch (e: any) {
-                setError(e.message || 'Failed to confirm booking');
+                setError(e.message || 'Could not send the request');
               }
             }}
           >

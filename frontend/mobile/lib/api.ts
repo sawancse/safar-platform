@@ -159,6 +159,14 @@ export const api = {
     });
   },
 
+  /** Guest asks to pay cash on arrival; the host still has to confirm. */
+  requestCashOnArrival(id: string, token: string) {
+    return apiFetch<any>(`/api/v1/bookings/${id}/request-cash`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  },
+
   confirmBooking(id: string, token: string) {
     return apiFetch<any>(`/api/v1/bookings/${id}/confirm`, {
       method: 'POST',

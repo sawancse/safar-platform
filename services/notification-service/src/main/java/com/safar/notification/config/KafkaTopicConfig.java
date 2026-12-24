@@ -13,6 +13,8 @@ public class KafkaTopicConfig {
     @Bean public NewTopic bookingCancelled() { return new NewTopic("booking.cancelled", 1, (short) 1); }
     @Bean public NewTopic bookingCheckedIn() { return new NewTopic("booking.checked-in", 1, (short) 1); }
     @Bean public NewTopic bookingCompleted() { return new NewTopic("booking.completed", 1, (short) 1); }
+    @Bean public NewTopic bookingCashRequested() { return new NewTopic("booking.cash.requested", 1, (short) 1); }
+    @Bean public NewTopic bookingCashDeclined() { return new NewTopic("booking.cash.declined", 1, (short) 1); }
     @Bean public NewTopic bookingExpired() { return new NewTopic("booking.expired", 1, (short) 1); }
 
     // Payment events consumed

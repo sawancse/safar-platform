@@ -215,6 +215,95 @@ class BookingServiceTest {
         verify(kafka).send(eq("booking.confirmed"), eq(bookingId.toString()));
     }
 
+    private Booking pendingStay(String mode) {
+        Booking b = Booking.builder()
+                .id(UUID.randomUUID()).guestId(guestId).hostId(hostId).listingId(listingId)
+                .checkIn(LocalDateTime.of(2025, 12, 20, 14, 0))
+                .checkOut(LocalDateTime.of(2025, 12, 25, 11, 0))
+                .guestsCount(2).nights(5).bookingRef("SAF-BKG-CASH")
+                .status(BookingStatus.PENDING_PAYMENT).paymentMode(mode)
+                .securityDepositPaise(50000L).securityDepositStatus("PENDING")
+                .baseAmountPaise(2500000L).insuranceAmountPaise(75000L)
+                .gstAmountPaise(450000L).totalAmountPaise(3025000L)
+                .hostPayoutPaise(2500000L).build();
+        when(bookingRepo.findById(b.getId())).thenReturn(Optional.of(b));
+        when(bookingRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        return b;
+    }
+
+    @Test
+    void cashRequest_byGuest_staysPendingAndHoldsNothing() {
+        Booking b = pendingStay("PREPAID");
+
+        bookingService.requestCashOnArrival(b.getId(), guestId);
+
+        assertThat(b.getStatus()).isEqualTo(BookingStatus.PENDING_PAYMENT);
+        assertThat(b.getPaymentMode()).isEqualTo("PAY_AT_PROPERTY");
+        assertThat(b.getDueAtPropertyPaise()).isEqualTo(3025000L);
+        verify(listingClient, never()).blockDates(any(), any(), any());
+        verify(kafka, never()).send(eq("booking.confirmed"), anyString());
+    }
+
+    @Test
+    void cashRequest_refusedForOthersAndForPartPayment() {
+        Booking b = pendingStay("PREPAID");
+        Booking part = pendingStay("PARTIAL_PREPAID");
+        assertThatThrownBy(() -> bookingService.requestCashOnArrival(b.getId(), UUID.randomUUID()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> bookingService.requestCashOnArrival(part.getId(), guestId))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void unpaidStay_onlyItsHostCanConfirm() {
+        Booking b = pendingStay("PAY_AT_PROPERTY");
+        for (UUID other : java.util.List.of(guestId, UUID.randomUUID())) {
+            assertThatThrownBy(() -> bookingService.confirmUnpaidByHost(b.getId(), other))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(b.getStatus()).isEqualTo(BookingStatus.PENDING_PAYMENT);
+
+        bookingService.confirmUnpaidByHost(b.getId(), hostId);
+
+        assertThat(b.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
+        verify(listingClient).blockDates(eq(listingId), any(), any());
+        verify(kafka).send("booking.confirmed", b.getId().toString());
+    }
+
+    @Test
+    void hostConfirmingUnpaidStay_owesEverythingAtProperty() {
+        Booking b = pendingStay("PREPAID");
+
+        bookingService.confirmUnpaidByHost(b.getId(), hostId);
+
+        assertThat(b.getPaymentMode()).isEqualTo("PAY_AT_PROPERTY");
+        assertThat(b.getDueAtPropertyPaise()).isEqualTo(3025000L);
+        assertThat(b.getSecurityDepositStatus()).isEqualTo("PENDING"); // not collected yet
+    }
+
+    @Test
+    void hostCannotConfirmBeforeTheAdvanceIsPaid() {
+        Booking b = pendingStay("PARTIAL_PREPAID");
+        assertThatThrownBy(() -> bookingService.confirmUnpaidByHost(b.getId(), hostId))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(b.getStatus()).isEqualTo(BookingStatus.PENDING_PAYMENT);
+    }
+
+    @Test
+    void onlinePaymentAfterCashRequest_leavesNothingDue() {
+        Booking waiting = pendingStay("PAY_AT_PROPERTY");
+        Booking accepted = pendingStay("PREPAID");
+        bookingService.confirmUnpaidByHost(accepted.getId(), hostId);
+
+        for (Booking b : java.util.List.of(waiting, accepted)) {
+            bookingService.confirmBooking(b.getId());
+            assertThat(b.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
+            assertThat(b.getPaymentMode()).isEqualTo("PREPAID");
+            assertThat(b.getDueAtPropertyPaise()).isZero();
+            assertThat(b.getSecurityDepositStatus()).isEqualTo("COLLECTED");
+        }
+    }
+
     @Test
     void cancelBooking_confirmed_transitionsToCancelled() {
         UUID bookingId = UUID.randomUUID();

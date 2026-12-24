@@ -91,6 +91,51 @@ public class NotificationService {
     // Booking Confirmed  → Chapter 1 (Journey Unlocked) + schedule remaining chapters
     // ────────────────────────────────────────────────────────────
 
+    /** The guest wants to pay cash on arrival: the host has to say yes or no. */
+    public void notifyCashRequested(String bookingId) {
+        BookingClient.BookingInfo booking = bookingClient.getBooking(bookingId);
+        if (booking == null) return;
+        String amount = rupees(booking.totalAmountPaise());
+
+        String hostText = "The guest wants to pay " + amount + " in cash on arrival for booking "
+                + booking.bookingRef() + ". Confirm or reject it in your host dashboard within 48 hours.";
+        String hostEmail = resolveHostEmail(booking.hostId());
+        if (!hostEmail.isEmpty()) {
+            emailGateway.send(hostEmail, "Please confirm: cash on arrival — " + booking.bookingRef(),
+                    hostText + "\n\nThe dates are not held until you confirm.\n\nBhramanKaro Team");
+        }
+        inAppNotificationService.create(UUID.fromString(booking.hostId()),
+                "Cash on Arrival Request", hostText, "BOOKING_CASH_REQUESTED", bookingId, "BOOKING");
+
+        String guestText = "We asked the host to accept " + amount + " in cash on arrival for booking "
+                + booking.bookingRef() + ". It is not confirmed yet; we will tell you when the host answers.";
+        String guestEmail = resolveGuestEmail(booking);
+        if (!guestEmail.isEmpty()) {
+            emailGateway.send(guestEmail, "Waiting for the host — " + booking.bookingRef(),
+                    "Hi " + booking.guestName() + ",\n\n" + guestText + "\n\nBhramanKaro Team");
+        }
+        inAppNotificationService.create(UUID.fromString(booking.guestId()),
+                "Waiting for the Host", guestText, "BOOKING_CASH_REQUESTED", bookingId, "BOOKING");
+    }
+
+    public void notifyCashDeclined(String bookingId) {
+        BookingClient.BookingInfo booking = bookingClient.getBooking(bookingId);
+        if (booking == null) return;
+        String text = "The host could not accept booking " + booking.bookingRef()
+                + " with cash on arrival. Nothing was charged. You can book again and pay online, or choose another stay.";
+        String guestEmail = resolveGuestEmail(booking);
+        if (!guestEmail.isEmpty()) {
+            emailGateway.send(guestEmail, "Booking not accepted — " + booking.bookingRef(),
+                    "Hi " + booking.guestName() + ",\n\n" + text + "\n\nBhramanKaro Team");
+        }
+        inAppNotificationService.create(UUID.fromString(booking.guestId()),
+                "Booking Not Accepted", text, "BOOKING_CASH_DECLINED", bookingId, "BOOKING");
+    }
+
+    private static String rupees(long paise) {
+        return "₹" + java.math.BigDecimal.valueOf(paise, 2).stripTrailingZeros().toPlainString();
+    }
+
     public void notifyBookingConfirmed(String bookingId) {
         log.info("Booking confirmed: {}", bookingId);
         BookingClient.BookingInfo booking = bookingClient.getBooking(bookingId);
@@ -125,17 +170,19 @@ public class NotificationService {
         );
 
         // Host notification
+        String hostText = "Booking " + booking.bookingRef() + ("PAY_AT_PROPERTY".equals(booking.paymentMode())
+                ? " has been confirmed. Collect " + rupees(booking.totalAmountPaise()) + " from the guest on arrival."
+                : " has been confirmed and payment received.");
         String hostEmail = resolveHostEmail(booking.hostId());
         if (!hostEmail.isEmpty()) {
             emailGateway.send(hostEmail,
                     "Booking Confirmed — " + booking.bookingRef(),
-                    String.format("Booking %s has been confirmed and payment received.\n\nBhramanKaro Team",
-                            booking.bookingRef()));
+                    hostText + "\n\nBhramanKaro Team");
         }
         inAppNotificationService.create(
                 UUID.fromString(booking.hostId()),
                 "Booking Confirmed",
-                "Booking " + booking.bookingRef() + " has been confirmed and payment received.",
+                hostText,
                 "BOOKING_CONFIRMED",
                 bookingId,
                 "BOOKING"
@@ -523,6 +570,10 @@ public class NotificationService {
         log.info("Booking expired (auto-cancelled): {}", bookingId);
         BookingClient.BookingInfo booking = bookingClient.getBooking(bookingId);
         if (booking == null) return;
+        if ("PAY_AT_PROPERTY".equals(booking.paymentMode())) { // the host never answered the cash request
+            notifyCashDeclined(bookingId);
+            return;
+        }
 
         String guestEmail = resolveGuestEmail(booking);
         if (!guestEmail.isEmpty()) {

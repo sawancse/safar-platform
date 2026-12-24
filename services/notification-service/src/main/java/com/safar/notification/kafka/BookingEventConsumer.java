@@ -37,7 +37,8 @@ public class BookingEventConsumer {
 
     @KafkaListener(
             topics = {"booking.created", "booking.confirmed", "booking.cancelled",
-                      "booking.checked-in", "booking.completed", "booking.expired"},
+                      "booking.checked-in", "booking.completed", "booking.expired",
+                      "booking.cash.requested", "booking.cash.declined"},
             groupId = "notification-booking-group"
     )
     public void onBookingEvent(String message,
@@ -50,6 +51,8 @@ public class BookingEventConsumer {
                 case "booking.checked-in" -> handleBookingCheckedIn(message);
                 case "booking.completed"  -> handleBookingCompleted(message);
                 case "booking.expired"    -> handleBookingExpired(message);
+                case "booking.cash.requested" -> notificationService.notifyCashRequested(extractBookingId(message));
+                case "booking.cash.declined"  -> notificationService.notifyCashDeclined(extractBookingId(message));
                 default -> log.warn("Unhandled booking topic: {}", topic);
             }
         } catch (Exception e) {

@@ -22,6 +22,7 @@ import java.util.List;
  * - 15 min: First payment reminder
  * - 1 hour: Second payment reminder (urgent)
  * - 24 hours: Auto-expire → CANCELLED + release inventory
+ * Cash on arrival: no reminders, closes after 48 hours if the host has not answered.
  */
 @Service
 @RequiredArgsConstructor
@@ -48,14 +49,15 @@ public class BookingExpiryService {
         List<Booking> pendingBookings = bookingRepo.findByStatus(BookingStatus.PENDING_PAYMENT);
 
         for (Booking booking : pendingBookings) {
-            // Skip COD / Pay at Property bookings — they don't need online payment
             String pm = booking.getPaymentMode();
-            if ("PAY_AT_PROPERTY".equals(pm)) {
-                continue; // No expiry, no reminders — guest pays at check-in
-            }
-
             OffsetDateTime createdAt = booking.getCreatedAt();
             long minutesElapsed = java.time.Duration.between(createdAt, now).toMinutes();
+
+            // Cash on arrival waiting for the host: no payment reminders; closes after 48h without an answer
+            if ("PAY_AT_PROPERTY".equals(pm)) {
+                if (minutesElapsed >= 48 * 60) expireBooking(booking);
+                continue;
+            }
 
             // PARTIAL_PREPAID: only expire after 48h (more time to arrange partial payment)
             long expiryMinutes = "PARTIAL_PREPAID".equals(pm) ? 48 * 60 : EXPIRY_HOURS * 60;
@@ -90,10 +92,13 @@ public class BookingExpiryService {
             String event = String.format(
                     "{\"bookingId\":\"%s\",\"bookingRef\":\"%s\",\"reason\":\"PAYMENT_TIMEOUT\",\"autoExpired\":true}",
                     booking.getId(), booking.getBookingRef());
-            kafka.send("booking.cancelled", booking.getId().toString(), event);
+            // A cash request was never paid, so no cancellation mail that talks about refunds.
+            if (!"PAY_AT_PROPERTY".equals(booking.getPaymentMode())) {
+                kafka.send("booking.cancelled", booking.getId().toString(), event);
+            }
             kafka.send("booking.expired", booking.getId().toString(), event);
 
-            log.info("Auto-expired booking {} (pending for >24 hours)", booking.getBookingRef());
+            log.info("Auto-expired pending booking {}", booking.getBookingRef());
         } catch (Exception e) {
             log.error("Failed to expire booking {}: {}", booking.getBookingRef(), e.getMessage());
         }
