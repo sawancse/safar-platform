@@ -58,6 +58,10 @@ All tests use H2 in-memory database (test profile) — no running infrastructure
 
 Import `docs/postman/sprint-1.json` into Postman for a ready-to-run collection of all Sprint 1 endpoints with test assertions.
 
+## SMS Templates
+
+All SMS templates (refund, booking, vendor, rent) with their exact text, variable names and settings are in [docs/sms-templates.md](docs/sms-templates.md). An SMS is skipped silently until its template is approved (Airtel DLT + MSG91) and its template ID is set in `.env`. On the Mac, apply a new ID with `scripts/mac/deploy.sh notification-service`.
+
 ## Project Structure
 
 ```
