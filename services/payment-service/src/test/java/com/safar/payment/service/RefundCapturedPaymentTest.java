@@ -131,4 +131,60 @@ class RefundCapturedPaymentTest {
         assertThat(service.refundWholePayment(booking, "pay_1", "order_1", 0, "x", RefundType.CANCEL_BALANCE)).isSameAs(done);
         verify(razorpayGateway, never()).refund(anyString(), anyLong());
     }
+
+    private com.safar.payment.entity.Payment paid(int n, long amount) throws Exception {
+        when(razorpayGateway.fetchPayment("pay_s" + n))
+                .thenReturn(new RazorpayGateway.PaymentInfo("pay_s" + n, "captured", "order_s" + n, amount, 0));
+        when(razorpayGateway.refund(eq("pay_s" + n), anyLong())).thenReturn("rfnd_s" + n);
+        return com.safar.payment.entity.Payment.builder().id(UUID.randomUUID()).bookingId(booking)
+                .razorpayPaymentId("pay_s" + n).razorpayOrderId("order_s" + n).amountPaise(amount).build();
+    }
+
+    private void payments(com.safar.payment.entity.Payment... newestFirst) {
+        when(paymentRepo.findByBookingIdAndStatusInAndRazorpayPaymentIdIsNotNullOrderByCreatedAtDesc(eq(booking), any()))
+                .thenReturn(List.of(newestFirst));
+    }
+
+    @Test
+    void stay_percentOfTheStayAndAllOfTheDeposit() throws Exception {
+        payments(paid(1, 1_500_000));   // 10,000 stay + 5,000 deposit
+        var r = service.refundStay(booking, 50, 1_500_000, 500_000, "Stay cancelled");
+        assertThat(r).isEqualTo(new RefundService.StayRefund("PROCESSED", 1_000_000, null));
+        verify(razorpayGateway).refund("pay_s1", 1_000_000);
+    }
+
+    @Test
+    void stay_partlyPaid_depositNotPaidYet() throws Exception {
+        payments(paid(1, 300_000));   // 30% of 10,000: nothing of the deposit
+        assertThat(service.refundStay(booking, 50, 1_500_000, 500_000, "x").amountPaise()).isEqualTo(150_000);
+        assertThat(service.refundStay(booking, 0, 1_500_000, 500_000, "x").status()).isEqualTo("NOTHING_DUE");
+    }
+
+    @Test
+    void stay_twoPayments_newestFirst_andARetryOnlyDoesWhatIsMissing() throws Exception {
+        var balance = paid(2, 700_000);
+        var advance = paid(1, 300_000);
+        payments(balance, advance);
+        when(razorpayGateway.refund("pay_s1", 300_000)).thenThrow(new RuntimeException("gateway down"));
+        var first = service.refundStay(booking, 100, 1_000_000, 0, "x");
+        assertThat(first.status()).isEqualTo("FAILED");
+        assertThat(first.amountPaise()).isEqualTo(700_000);
+
+        when(refundRecordRepo.findByBookingId(booking)).thenReturn(List.of(
+                RefundRecord.builder().id(UUID.randomUUID()).paymentId(balance.getId()).amountPaise(700_000L)
+                        .refundType(RefundType.STAY_CANCELLATION).status(RefundStatus.COMPLETED).build(),
+                RefundRecord.builder().id(UUID.randomUUID()).paymentId(advance.getId()).amountPaise(300_000L)
+                        .refundType(RefundType.STAY_CANCELLATION).status(RefundStatus.FAILED).build()));
+        doReturn("rfnd_ok").when(razorpayGateway).refund("pay_s1", 300_000);
+        assertThat(service.refundStay(booking, 100, 1_000_000, 0, "x"))
+                .isEqualTo(new RefundService.StayRefund("PROCESSED", 1_000_000, null));
+        verify(razorpayGateway, times(1)).refund("pay_s2", 700_000);
+    }
+
+    @Test
+    void stay_paidInCashOrNotAtAll_nothingDue() {
+        payments();
+        assertThat(service.refundStay(booking, 100, 1_000_000, 0, "x").status()).isEqualTo("NOTHING_DUE");
+        verifyNoInteractions(razorpayGateway);
+    }
 }

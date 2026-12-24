@@ -29,6 +29,7 @@ import java.util.stream.Collectors;
 public class AdminBookingController {
 
     private final BookingService bookingService;
+    private final com.safar.booking.service.StayRefundService stayRefundService;
     private final BookingRepository bookingRepository;
     private final PgTenancyRepository pgTenancyRepository;
     private final KafkaTemplate<String, String> kafka;
@@ -83,6 +84,13 @@ public class AdminBookingController {
     }
 
     // ── Admin cancel ─────────────────────────────────────────────────────────
+
+    /** Resend a failed refund of a cancelled stay. */
+    @PostMapping("/bookings/{id}/cancel-refund-retry")
+    public ResponseEntity<com.safar.booking.entity.BookingRefund> retryCancelRefund(@PathVariable UUID id, Authentication auth) {
+        requireAdmin(auth);
+        return ResponseEntity.ok(stayRefundService.adminRetry(id));
+    }
 
     @PostMapping("/bookings/{id}/cancel")
     public ResponseEntity<BookingResponse> adminCancel(

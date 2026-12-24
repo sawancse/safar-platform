@@ -68,6 +68,7 @@ public class BookingService {
     private final PgTenancyService pgTenancyService;
     private final TenancyAgreementService tenancyAgreementService;
     private final com.safar.booking.repository.PgTenancyRepository pgTenancyRepo;
+    private final StayRefundService stayRefundService;
 
     public ListingServiceClient getListingClient() { return listingClient; }
 
@@ -593,6 +594,7 @@ public class BookingService {
                 .securityDepositPaise(securityDepositPaise)
                 .securityDepositStatus(securityDepositStatus)
                 .nonRefundable(isNonRefundable)
+                .cancellationPolicy(listingClient.getCancellationPolicy(req.listingId()))
                 .nonRefundableDiscountPaise(nonRefundableDiscountPaise)
                 .couponCode(couponCode)
                 .couponDiscountPaise(couponDiscountPaise)
@@ -987,16 +989,40 @@ public class BookingService {
         return toResponse(saved);
     }
 
+    /** The policy the guest booked under; bookings made before it was stored use the listing's. */
+    private String cancellationPolicy(Booking b) {
+        return b.getCancellationPolicy() != null ? b.getCancellationPolicy() : listingClient.getCancellationPolicy(b.getListingId());
+    }
+
+    /** What cancelling now would mean for this guest or host, shown before they confirm. */
+    public Map<String, Object> cancellationPreview(UUID bookingId, UUID userId) {
+        Booking booking = getBookingById(bookingId);
+        boolean guest = booking.getGuestId().equals(userId);
+        if (!guest && !booking.getHostId().equals(userId)) {
+            throw new IllegalArgumentException("You do not have permission to cancel this booking");
+        }
+        LocalDateTime now = StayCancellation.nowIst();
+        try {
+            StayCancellation.requireCancellable(booking, now);
+        } catch (IllegalStateException e) {
+            return Map.of("allowed", false, "message", e.getMessage());
+        }
+        StayCancellation.Refund refund = StayCancellation.refund(booking,
+                guest ? StayCancellation.By.GUEST : StayCancellation.By.HOST, now, () -> cancellationPolicy(booking));
+        return Map.of("allowed", true, "refundPercent", refund.percent(), "message", refund.rule());
+    }
+
     @Transactional
     public BookingResponse cancelBooking(UUID bookingId, UUID userId, String reason) {
         Booking booking = getBookingById(bookingId);
         if (!booking.getGuestId().equals(userId) && !booking.getHostId().equals(userId)) {
             throw new IllegalArgumentException("You do not have permission to cancel this booking");
         }
-        if (booking.getStatus() == BookingStatus.CANCELLED
-                || booking.getStatus() == BookingStatus.COMPLETED) {
-            throw new IllegalStateException("Booking cannot be cancelled in status: " + booking.getStatus());
-        }
+        LocalDateTime now = StayCancellation.nowIst();
+        StayCancellation.requireCancellable(booking, now);
+        StayCancellation.Refund refund = StayCancellation.refund(booking,
+                booking.getGuestId().equals(userId) ? StayCancellation.By.GUEST : StayCancellation.By.HOST,
+                now, () -> cancellationPolicy(booking));
 
         // Inventory is only held once a booking is confirmed/paid (holdInventory). A
         // never-confirmed PENDING booking holds nothing, so skip the release for it —
@@ -1017,6 +1043,7 @@ public class BookingService {
         booking.setCancellationReason(reason);
         booking.setCancelledAt(OffsetDateTime.now());
         Booking cancelled = bookingRepo.save(booking);
+        stayRefundService.onCancelled(cancelled, refund);
 
         // Unblock dates on listing calendar
         if (wasHeld) {
@@ -1144,6 +1171,9 @@ public class BookingService {
         }
         if (booking.getStatus() != BookingStatus.CONFIRMED) {
             throw new IllegalStateException("Only CONFIRMED bookings can be checked in");
+        }
+        if (StayCancellation.nowIst().toLocalDate().isBefore(booking.getCheckIn().toLocalDate())) {
+            throw new IllegalStateException("You can check the guest in from the check-in date");
         }
         // For PG bookings, block check-in upfront if the room is full so the host
         // gets a clear 409 on the UI instead of a CHECKED_IN booking with no tenancy.
@@ -1464,6 +1494,10 @@ public class BookingService {
         }
         if (booking.getStatus() != BookingStatus.CONFIRMED) {
             throw new IllegalStateException("Only CONFIRMED bookings can be marked as no-show");
+        }
+        // Both end the guest's right to cancel for a refund, so a host can't use them ahead of time.
+        if (StayCancellation.nowIst().isBefore(booking.getCheckIn())) {
+            throw new IllegalStateException("You can mark a no-show once the check-in time has passed");
         }
         booking.setStatus(BookingStatus.NO_SHOW);
         Booking saved = bookingRepo.save(booking);
@@ -1808,10 +1842,13 @@ public class BookingService {
             throw new IllegalStateException("Booking cannot be cancelled in status: " + booking.getStatus());
         }
 
+        StayCancellation.Refund refund = StayCancellation.refund(booking, StayCancellation.By.ADMIN,
+                StayCancellation.nowIst(), () -> cancellationPolicy(booking));
         booking.setStatus(BookingStatus.CANCELLED);
         booking.setCancellationReason("Admin: " + (reason != null ? reason : "Cancelled by admin"));
         booking.setCancelledAt(OffsetDateTime.now());
         Booking cancelled = bookingRepo.save(booking);
+        stayRefundService.onCancelled(cancelled, refund);
 
         try {
             listingClient.unblockDates(booking.getListingId(),

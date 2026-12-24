@@ -41,6 +41,7 @@ class BookingServiceTest {
     @Mock KafkaTemplate<String, String> kafka;
     @Mock ListingServiceClient listingClient;
     @Mock ValueOperations<String, String> valueOps;
+    @Mock StayRefundService stayRefundService;
 
     @InjectMocks BookingService bookingService;
 
@@ -346,10 +347,10 @@ class BookingServiceTest {
         UUID bookingId = UUID.randomUUID();
         Booking booking = Booking.builder()
                 .id(bookingId).guestId(guestId).hostId(hostId).listingId(listingId)
-                .checkIn(LocalDateTime.of(2025, 12, 20, 14, 0))
-                .checkOut(LocalDateTime.of(2025, 12, 25, 11, 0))
+                .checkIn(StayCancellation.nowIst().plusDays(10))
+                .checkOut(StayCancellation.nowIst().plusDays(15))
                 .guestsCount(2).nights(5).bookingRef("SAF-BKG-TEST2")
-                .status(BookingStatus.CONFIRMED)
+                .status(BookingStatus.CONFIRMED).cancellationPolicy("MODERATE")
                 .baseAmountPaise(2500000L).insuranceAmountPaise(75000L)
                 .gstAmountPaise(450000L).totalAmountPaise(3025000L)
                 .hostPayoutPaise(2500000L).build();
@@ -363,6 +364,55 @@ class BookingServiceTest {
         assertThat(resp.cancellationReason()).isEqualTo("Change of plans");
         verify(redis).delete(anyString());
         verify(kafka).send(eq("booking.cancelled"), eq(bookingId.toString()));
+        verify(stayRefundService).onCancelled(eq(booking), argThat(r -> r.percent() == 100));
+    }
+
+    private Booking stay(BookingStatus status, LocalDateTime checkIn) {
+        Booking b = Booking.builder().id(UUID.randomUUID()).guestId(guestId).hostId(hostId).listingId(listingId)
+                .checkIn(checkIn).checkOut(checkIn.plusDays(3)).guestsCount(2).nights(3).bookingRef("SAF-BKG-STAY")
+                .status(status).cancellationPolicy("FREE").totalAmountPaise(300000L).baseAmountPaise(300000L)
+                .gstAmountPaise(0L).insuranceAmountPaise(0L).hostPayoutPaise(300000L).build();
+        when(bookingRepo.findById(b.getId())).thenReturn(Optional.of(b));
+        when(bookingRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        return b;
+    }
+
+    @Test
+    void onceTheStayBegan_guestAndHostCannotCancel_adminCanWithoutRefund() {
+        LocalDateTime now = StayCancellation.nowIst();
+        for (Booking b : java.util.List.of(stay(BookingStatus.CHECKED_IN, now.minusDays(1)), stay(BookingStatus.CHECKED_IN, now.plusHours(3)),
+                stay(BookingStatus.NO_SHOW, now.minusDays(1)), stay(BookingStatus.CONFIRMED, now.minusMinutes(5)),
+                stay(BookingStatus.CONFIRMED, now.minusDays(30)))) {
+            BookingStatus before = b.getStatus();
+            for (UUID who : java.util.List.of(guestId, hostId)) {
+                assertThatThrownBy(() -> bookingService.cancelBooking(b.getId(), who, "x"))
+                        .isInstanceOf(IllegalStateException.class).hasMessageContaining("can't be cancelled anymore");
+                assertThat(bookingService.cancellationPreview(b.getId(), who)).containsEntry("allowed", false);
+            }
+            assertThat(b.getStatus()).isEqualTo(before);
+        }
+        verifyNoInteractions(stayRefundService);
+        Booking b = stay(BookingStatus.CHECKED_IN, now.minusDays(1));
+        assertThat(bookingService.adminCancelBooking(b.getId(), "left early").status()).isEqualTo(BookingStatus.CANCELLED);
+        verify(stayRefundService).onCancelled(eq(b), argThat(r -> r.percent() == null));
+    }
+
+    @Test
+    void hostCannotEndTheGuestsRightToCancelAheadOfTime() {
+        LocalDateTime later = StayCancellation.nowIst().plusDays(3);
+        Booking b = stay(BookingStatus.CONFIRMED, later);
+        assertThatThrownBy(() -> bookingService.markNoShow(b.getId(), hostId)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> bookingService.checkInBooking(b.getId(), hostId)).isInstanceOf(IllegalStateException.class);
+        assertThat(b.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
+    }
+
+    @Test
+    void cancellationPreview_isOnlyForTheGuestAndHost() {
+        Booking b = stay(BookingStatus.CONFIRMED, StayCancellation.nowIst().plusHours(30));
+        assertThat(bookingService.cancellationPreview(b.getId(), guestId)).containsEntry("refundPercent", 50);
+        assertThat(bookingService.cancellationPreview(b.getId(), hostId)).containsEntry("refundPercent", 100);
+        assertThatThrownBy(() -> bookingService.cancellationPreview(b.getId(), UUID.randomUUID()))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

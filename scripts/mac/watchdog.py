@@ -43,6 +43,8 @@ BOOT_GRACE = 6 * 60
 DEPLOY_MAX = 45 * 60   # a deploy running longer than this no longer silences alerts
 BACKUP_MAX_AGE = 26 * 3600
 MIN_FREE = 0.10
+FAILED_REFUNDS = ("select (select count(*) from bookings.booking_refunds where status='FAILED' and attempts>=3)"
+                  " + (select count(*) from chefs.cancellation_refunds where status='FAILED' and attempts>=3)")
 INFRA = ("zookeeper", "kafka", "elasticsearch")   # restarted before the services that need them
 
 os.environ["PATH"] = ("/opt/homebrew/opt/postgresql@18/bin:/opt/homebrew/bin:/usr/local/bin:"
@@ -155,6 +157,11 @@ def check():
             tunnel_only = local and http_ok("http://localhost:3000/")
             action = ("launchctl", "kickstart", "-k", "gui/%d/%s" % (os.getuid(), TUNNEL)) if tunnel_only else None
             bad["public"] = ("Visitors can't open: " + ", ".join(failed), action)
+
+    if postgres:   # refunds that failed 3 times need a person
+        ok, out = sh("psql", "-d", "safar", "-Atc", FAILED_REFUNDS)
+        if ok and out.isdigit() and int(out):
+            bad["refunds"] = ("%s customer refund(s) failed 3 times, check Razorpay" % out, None)
 
     disk = shutil.disk_usage("/System/Volumes/Data")
     if disk.free / disk.total < MIN_FREE:

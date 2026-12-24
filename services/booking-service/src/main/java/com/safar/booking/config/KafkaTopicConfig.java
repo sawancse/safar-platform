@@ -227,4 +227,19 @@ public class KafkaTopicConfig {
     public NewTopic bookingInvoiceRequestedTopic() {
         return new NewTopic("booking.invoice.requested", 1, (short) 1);
     }
+
+    @Bean
+    public NewTopic bookingRefundRequestedTopic() {
+        return new NewTopic("booking.refund.requested", 1, (short) 1);
+    }
+
+    @Bean
+    public NewTopic bookingRefundResultTopic() {
+        return new NewTopic("booking.refund.result", 1, (short) 1);
+    }
+
+    @Bean
+    public NewTopic bookingRefundCompletedTopic() {
+        return new NewTopic("booking.refund.completed", 1, (short) 1);
+    }
 }

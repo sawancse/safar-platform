@@ -93,6 +93,12 @@ public class BookingController {
         return ResponseEntity.ok(bookingService.requestCashOnArrival(id, guestId));
     }
 
+    /** Refund the guest would get by cancelling now, or why cancelling isn't possible anymore. */
+    @GetMapping("/{id}/cancellation")
+    public ResponseEntity<java.util.Map<String, Object>> cancellationPreview(Authentication auth, @PathVariable UUID id) {
+        return ResponseEntity.ok(bookingService.cancellationPreview(id, UUID.fromString(auth.getName())));
+    }
+
     @PostMapping("/{id}/cancel")
     public ResponseEntity<BookingResponse> cancel(Authentication auth,
                                                    @PathVariable UUID id,

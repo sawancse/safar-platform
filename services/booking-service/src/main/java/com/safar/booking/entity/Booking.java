@@ -212,6 +212,10 @@ public class Booking {
     @Builder.Default
     private Boolean nonRefundable = false;
 
+    /** The listing's cancellation policy when this was booked (FREE, MODERATE, STRICT). */
+    @Column(name = "cancellation_policy", length = 20)
+    private String cancellationPolicy;
+
     @Column(name = "non_refundable_discount_paise")
     @Builder.Default
     private Long nonRefundableDiscountPaise = 0L;

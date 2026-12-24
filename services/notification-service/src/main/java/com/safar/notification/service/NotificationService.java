@@ -118,6 +118,27 @@ public class NotificationService {
                 "Waiting for the Host", guestText, "BOOKING_CASH_REQUESTED", bookingId, "BOOKING");
     }
 
+    /** A cancelled stay's refund was accepted by Razorpay: tell the guest the exact amount. */
+    public void notifyStayRefunded(com.fasterxml.jackson.databind.JsonNode n) {
+        long paise = n.path("amountPaise").asLong(0);
+        String guestId = n.path("guestId").asText("");
+        String ref = n.path("bookingRef").asText("");
+        if (paise <= 0 || guestId.isBlank()) { log.warn("Stay refund event for {} incomplete, skipped", ref); return; }
+        String amount = String.format(java.util.Locale.ENGLISH, paise % 100 == 0 ? "₹%,.0f" : "₹%,.2f", paise / 100.0);
+        String body = "We refunded " + amount + " for " + ref + " to your original payment method. "
+                + "Banks usually show it within 5-7 working days.";
+        inAppNotificationService.create(UUID.fromString(guestId), "Refund of " + amount + " sent", body,
+                "BOOKING_REFUNDED", n.path("bookingId").asText(null), "BOOKING");
+        try {
+            UserClient.UserInfo guest = userClient.getUser(guestId);
+            if (guest != null && guest.email() != null && !guest.email().isBlank()) {
+                emailGateway.send(guest.email(), "Refund sent — " + ref, body + "\n\nBhramanKaro Team");
+            }
+        } catch (Exception e) {
+            log.warn("Refund email for {} not sent: {}", ref, e.getMessage());
+        }
+    }
+
     public void notifyCashDeclined(String bookingId) {
         BookingClient.BookingInfo booking = bookingClient.getBooking(bookingId);
         if (booking == null) return;

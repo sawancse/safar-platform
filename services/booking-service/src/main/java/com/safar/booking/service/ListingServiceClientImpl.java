@@ -416,6 +416,19 @@ public class ListingServiceClientImpl implements ListingServiceClient {
     }
 
     @Override
+    @CircuitBreaker(name = "listingService", fallbackMethod = "getCancellationPolicyFallback")
+    @Retry(name = "listingService")
+    public String getCancellationPolicy(UUID listingId) {
+        Map<String, Object> listing = fetchListing(listingId);
+        return listing != null && listing.get("cancellationPolicy") instanceof String p ? p : null;
+    }
+
+    public String getCancellationPolicyFallback(UUID listingId, Throwable t) {
+        log.warn("Could not get cancellation policy for {}: {}", listingId, t.getMessage());
+        return null;
+    }
+
+    @Override
     @CircuitBreaker(name = "listingService", fallbackMethod = "getNoticePeriodDaysFallback")
     @Retry(name = "listingService")
     public Integer getNoticePeriodDays(UUID listingId) {

@@ -38,6 +38,8 @@ public interface ListingServiceClient {
     // PG/Hotel listing type support
     String getListingType(UUID listingId);
     Integer getNoticePeriodDays(UUID listingId);
+    /** FREE, MODERATE or STRICT; null when listing-service can't be asked. */
+    default String getCancellationPolicy(UUID listingId) { return null; }
     Long getSecurityDepositPaise(UUID listingId);
 
     // Validation methods (new)

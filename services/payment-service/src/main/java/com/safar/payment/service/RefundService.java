@@ -3,6 +3,7 @@ package com.safar.payment.service;
 import com.safar.payment.dto.RefundRequest;
 import com.safar.payment.entity.Payment;
 import com.safar.payment.entity.RefundRecord;
+import com.safar.payment.entity.enums.PaymentStatus;
 import com.safar.payment.entity.enums.RefundStatus;
 import com.safar.payment.entity.enums.RefundType;
 import com.safar.payment.repository.PaymentRepository;
@@ -128,11 +129,55 @@ public class RefundService {
             }
         }
         Payment local = paymentRepo.findFirstByBookingIdOrderByCreatedAtDesc(bookingId).orElse(null);
+        // refunds.payment_id is NOT NULL; fall back to a stable id derived from the Razorpay payment
+        UUID localId = local != null ? local.getId()
+                : UUID.nameUUIDFromBytes(("razorpay:" + razorpayPaymentId).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return execute(bookingId, localId, razorpayPaymentId, expectedOrderId, amount, plannedPaise, reason, type);
+    }
+
+    public record StayRefund(String status, long amountPaise, String error) {}
+
+    /**
+     * Refunds a cancelled stay: {@code percent} of what was paid online, plus all of a security deposit
+     * that was paid (the deposit counts as paid last, after the stay itself). A stay can have two
+     * payments, so the newest is refunded first. Safe to repeat: a payment is refunded at most once.
+     */
+    @Transactional
+    public StayRefund refundStay(UUID bookingId, int percent, long totalPaise, long depositPaise, String reason) {
+        if (percent < 0 || percent > 100 || depositPaise < 0) throw new IllegalArgumentException("Invalid refund request");
+        List<Payment> payments = paymentRepo.findByBookingIdAndStatusInAndRazorpayPaymentIdIsNotNullOrderByCreatedAtDesc(
+                bookingId, List.of(PaymentStatus.CAPTURED, PaymentStatus.REFUNDED));
+        long paid = payments.stream().mapToLong(Payment::getAmountPaise).sum();
+        long depositPaid = Math.max(0, Math.min(depositPaise, paid - Math.max(0, totalPaise - depositPaise)));
+        long left = depositPaid + (paid - depositPaid) * percent / 100;
+        if (left <= 0) return new StayRefund("NOTHING_DUE", 0, null);
+
+        List<RefundRecord> before = refundRecordRepo.findByBookingId(bookingId);
+        long done = 0;
+        String error = null;
+        for (Payment p : payments) {
+            long part = Math.min(left, p.getAmountPaise());
+            if (part <= 0) break;
+            left -= part;
+            RefundRecord r = before.stream()
+                    .filter(x -> x.getRefundType() == RefundType.STAY_CANCELLATION && p.getId().equals(x.getPaymentId())
+                            && x.getStatus() != RefundStatus.FAILED)
+                    .findFirst()
+                    .orElseGet(() -> execute(bookingId, p.getId(), p.getRazorpayPaymentId(), p.getRazorpayOrderId(),
+                            info -> part, part, reason, RefundType.STAY_CANCELLATION));
+            if (r.getStatus() == RefundStatus.COMPLETED) done += r.getAmountPaise();
+            else error = r.getFailureReason() == null ? "Refund is " + r.getStatus() : r.getFailureReason();
+        }
+        return error == null ? new StayRefund("PROCESSED", done, null) : new StayRefund("FAILED", done, error);
+    }
+
+    /** Checks the payment with Razorpay, refunds it and records the outcome. Callers rule out a repeat. */
+    private RefundRecord execute(UUID bookingId, UUID localPaymentId, String razorpayPaymentId, String expectedOrderId,
+                                 java.util.function.ToLongFunction<RazorpayGateway.PaymentInfo> amount,
+                                 long plannedPaise, String reason, RefundType type) {
         String why = reason == null ? type.name() : reason.length() > 50 ? reason.substring(0, 50) : reason;
         RefundRecord refund = refundRecordRepo.save(RefundRecord.builder()
-                // refunds.payment_id is NOT NULL; fall back to a stable id derived from the Razorpay payment
-                .paymentId(local != null ? local.getId()
-                        : UUID.nameUUIDFromBytes(("razorpay:" + razorpayPaymentId).getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                .paymentId(localPaymentId)
                 .bookingId(bookingId)
                 .amountPaise(plannedPaise)
                 .reason(why)
