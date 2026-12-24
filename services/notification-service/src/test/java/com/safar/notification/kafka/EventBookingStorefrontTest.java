@@ -246,4 +246,11 @@ class EventBookingStorefrontTest {
                 .hasSizeLessThanOrEqualTo(30).doesNotContain("×").endsWith("...");
         assertThat(SmsService.truncate("Short", 30)).isEqualTo("Short");
     }
+
+    @Test
+    void refund_isAlsoEmailed_soTheCustomerHearsWithoutAnSmsTemplate() {
+        when(userClient.getUser(customerId)).thenReturn(new UserClient.UserInfo("asha@example.com", "Asha", "9876543210"));
+        consumer.onEventBookingEvent(event(",\"refundAmountPaise\":27000"), "event.booking.refunded");
+        verify(emailGateway).send(eq("asha@example.com"), contains("Refund of ₹270 sent"), contains("SF-TEST1234"));
+    }
 }

@@ -415,6 +415,18 @@ public class EventBookingConsumer {
                     "EVENT_BOOKING_REFUNDED", bookingId, "EVENT_BOOKING");
         }
         smsService.sendRefundProcessed(customerPhoneOrAccount(customerId, ctx), bookingRef, amount);
+        try {
+            UserClient.UserInfo u = customerId == null ? null : userClient.getUser(customerId);
+            String email = u == null ? null : u.email();
+            if (email == null || email.isBlank()) email = ctx.getCustomerEmailAddr();
+            if (email != null && !email.isBlank()) {
+                emailGateway.send(email, "Refund of " + amount + " sent — " + bookingRef,
+                        "Hi,\n\nWe refunded " + amount + " for booking " + bookingRef + " to your original payment method. "
+                                + "Banks usually show it within 5-7 working days.\n\nBhramanKaro Team");
+            }
+        } catch (Exception e) {
+            log.warn("Refund email for {} not sent: {}", bookingRef, e.getMessage());
+        }
         log.info("Refund notifications sent: {} amount={}", bookingRef, amount);
     }
 
