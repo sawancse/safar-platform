@@ -14,6 +14,9 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 log = logging.getLogger(__name__)
 
 MAX_RESULTS = 6
+# Stays are stored under the new city names, and the stay search doesn't know the old ones.
+OLD_NAMES = {"bangalore": "Bengaluru", "gurgaon": "Gurugram", "mysore": "Mysuru", "bombay": "Mumbai",
+             "madras": "Chennai", "calcutta": "Kolkata", "mangalore": "Mangaluru", "alleppey": "Alappuzha"}
 
 ServiceType = Literal[
     "CAKE_DESIGNER", "SINGER", "PANDIT", "DECORATOR", "STAFF_HIRE", "COOK", "APPLIANCE_RENTAL",
@@ -202,8 +205,14 @@ class ToolBox:
             "type": a.service_type, "q": a.text, "where": a.where, "minRating": a.min_rating, "sort": a.sort,
             "availableOn": a.available_on.isoformat() if a.available_on else None,
         })
+        found, total = data.get("results") or [], data.get("total") or 0
+        place_found = not a.where or (data.get("location") or {}).get("lat") is not None
+        if not place_found:
+            # The site couldn't locate the place, so "travels on request" vendors would match any made-up name.
+            found = [c for c in found if c.get("match") != "ON_REQUEST"]
+            total, place_found = len(found), bool(found)
         cards, rows = [], []
-        for c in (data.get("results") or [])[:MAX_RESULTS]:
+        for c in found[:MAX_RESULTS]:
             price = rupees(c.get("fromPricePaise"))
             if price:
                 price = " ".join(x for x in ("From", price, _short(c.get("priceUnit"), 30)) if x)
@@ -220,14 +229,14 @@ class ToolBox:
                 "id": c["id"], "name": card.title, "service_type": c.get("serviceType"),
                 "city": c.get("homeCity"), "price": price or "not published", "rating": c.get("avgRating"),
                 "rating_count": card.ratingCount, "distance_km": c.get("distanceKm"),
-                "note": _short(c.get("matchNote")), "tagline": _short(c.get("tagline")),
+                "travels_on_request": c.get("match") == "ON_REQUEST", "note": _short(c.get("matchNote")), "tagline": _short(c.get("tagline")),
             })
         self.cards["service"] = cards
-        return {"total_found": data.get("total", len(rows)), "shown": rows}
+        return {"total_found": total, "place_found": place_found, "shown": rows}
 
     async def _stays(self, a: SearchStays) -> dict[str, Any]:
         data = await self._get("/api/v1/search/listings", {
-            "city": a.city, "query": a.text, "type": a.stay_type, "size": MAX_RESULTS,
+            "city": OLD_NAMES.get(a.city.strip().lower(), a.city), "query": a.text, "type": a.stay_type, "size": MAX_RESULTS,
             "priceMax": a.max_price_rupees * 100 if a.max_price_rupees else None,
         })
         cards, rows = [], []

@@ -34,6 +34,7 @@ class Answer:
     cards: list[Card] = field(default_factory=list)
     human_help: bool = False
     history: Optional[list[dict[str, Any]]] = None   # None: don't keep this turn
+    suggestions: list[str] = field(default_factory=list)   # things to tap next
 
 
 def _usable(content: list[Any]) -> list[Any]:

@@ -14,6 +14,7 @@ def _int(name: str, default: int) -> int:
 @dataclass(frozen=True)
 class Settings:
     enabled: bool = False
+    mode: str = "ai"                          # "ai" (Claude, needs a key) or "basic" (free, by rules)
     model: str = "claude-opus-5-5"
     effort: str = "low"
     api_base: str = "http://localhost:8080"   # public gateway: the assistant sees only what any visitor can see
@@ -25,11 +26,16 @@ class Settings:
     @staticmethod
     def load() -> "Settings":
         enabled = os.getenv("ASSISTANT_ENABLED", "false").lower() == "true"
-        if enabled and not os.getenv("ANTHROPIC_API_KEY"):
+        mode = (os.getenv("ASSISTANT_MODE") or Settings.mode).lower()
+        if mode not in ("ai", "basic"):
+            log.error("assistant: ASSISTANT_MODE must be ai or basic; staying off")
+            enabled = False
+        if enabled and mode == "ai" and not os.getenv("ANTHROPIC_API_KEY"):
             log.error("assistant: ASSISTANT_ENABLED is true but ANTHROPIC_API_KEY is empty; staying off")
             enabled = False
         return Settings(
             enabled=enabled,
+            mode=mode,
             model=os.getenv("ASSISTANT_MODEL") or Settings.model,
             effort=os.getenv("ASSISTANT_EFFORT") or Settings.effort,
             api_base=(os.getenv("ASSISTANT_API_BASE") or Settings.api_base).rstrip("/"),

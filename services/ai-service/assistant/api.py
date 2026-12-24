@@ -6,13 +6,14 @@ import re
 import secrets
 from datetime import datetime
 from functools import lru_cache
-from typing import Optional
+from typing import Optional, Union
 
 import anthropic
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from .basic import BasicAssistant
 from .config import Settings
 from .engine import IST, Assistant, AssistantUnavailable
 from .store import MemoryStore, RedisStore, Store
@@ -35,6 +36,7 @@ class ChatResponse(BaseModel):
     reply: str
     cards: list[Card] = []
     humanHelp: bool = False
+    suggestions: list[str] = []
 
 
 @lru_cache
@@ -51,10 +53,12 @@ def _store() -> Store:
 
 
 @lru_cache
-def _assistant() -> Assistant:
+def _assistant() -> Union[Assistant, BasicAssistant]:
     s = get_settings()
-    return Assistant(s, anthropic.AsyncAnthropic(timeout=25.0, max_retries=1),
-                     httpx.AsyncClient(base_url=s.api_base, timeout=8.0))
+    http = httpx.AsyncClient(base_url=s.api_base, timeout=8.0)
+    if s.mode == "basic":
+        return BasicAssistant(http)
+    return Assistant(s, anthropic.AsyncAnthropic(timeout=25.0, max_retries=1), http)
 
 
 # Built on first use, so a switched-off assistant needs no API key and no Redis.
@@ -62,7 +66,7 @@ def get_store() -> Store:
     return _store()
 
 
-def get_assistant(settings: Settings = Depends(get_settings)) -> Assistant:
+def get_assistant(settings: Settings = Depends(get_settings)) -> Union[Assistant, BasicAssistant]:
     if not settings.enabled:
         raise HTTPException(503, "The assistant is not available.")
     return _assistant()
@@ -84,7 +88,7 @@ async def chat(
     body: ChatRequest,
     request: Request,
     settings: Settings = Depends(get_settings),
-    assistant: Assistant = Depends(get_assistant),
+    assistant: Union[Assistant, BasicAssistant] = Depends(get_assistant),
     store: Store = Depends(get_store),
 ) -> ChatResponse:
     text = body.message.strip()
@@ -115,4 +119,5 @@ async def chat(
         raise HTTPException(503, BUSY)
     finally:
         await store.unlock(locked)
-    return ChatResponse(conversationId=chat_id, reply=answer.reply, cards=answer.cards, humanHelp=answer.human_help)
+    return ChatResponse(conversationId=chat_id, reply=answer.reply, cards=answer.cards,
+                        humanHelp=answer.human_help, suggestions=answer.suggestions)
