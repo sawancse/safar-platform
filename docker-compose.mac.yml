@@ -29,6 +29,8 @@ x-healthcheck: &healthcheck
 x-needs-kafka: &needs-kafka
   kafka: { condition: service_healthy }
 
+# SPRING_DATASOURCE_URL must match each application.yml, including whether it has
+# currentSchema: Flyway finds its history table through it (reviews keeps it in public).
 x-env: &env
   SPRING_DATASOURCE_USERNAME: ${DB_USER:?set DB_USER in .env}
   SPRING_DATASOURCE_PASSWORD: ${DB_PASS:?set DB_PASS in .env}
@@ -150,7 +152,7 @@ services:
     ports: ["127.0.0.1:8888:8888"]
     environment:
       <<: *env
-      SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=auth
+      SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}
       # An outage at the mail provider must not mark this service as down.
       MANAGEMENT_HEALTH_MAIL_ENABLED: "false"
     depends_on: *needs-kafka
@@ -241,7 +243,7 @@ services:
     ports: ["127.0.0.1:8087:8087"]
     environment:
       <<: *env
-      SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=reviews
+      SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}
     depends_on: *needs-kafka
     healthcheck:
       <<: *healthcheck
@@ -352,7 +354,7 @@ services:
     ports: ["127.0.0.1:8091:8091"]
     environment:
       <<: *env
-      SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=messages
+      SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}
     depends_on: *needs-kafka
     healthcheck:
       <<: *healthcheck
@@ -388,7 +390,7 @@ services:
     ports: ["127.0.0.1:8096:8096"]
     environment:
       <<: *env
-      SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=supply
+      SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}
     depends_on: *needs-kafka
     healthcheck:
       <<: *healthcheck
