@@ -33,6 +33,7 @@ public class VendorLeadService {
     private final VendorInviteRepository inviteRepo;
     private final VendorInviteService inviteService;
     private final GooglePlacesClient places;
+    private final VendorCallListService callList;
 
     // ── Import ─────────────────────────────────────────────────────────────
 
@@ -109,7 +110,7 @@ public class VendorLeadService {
 
     static LeadView view(VendorLead l, VendorInvite inv) {
         String stage = l.getStatus();
-        if ("INVITED".equals(stage) && inv != null) {
+        if (("INVITED".equals(stage) || "NEW".equals(stage)) && inv != null) {
             if (inv.getCompletedAt() != null) stage = "ONBOARDED";
             else if (inv.getSubmittedAt() != null) stage = "SUBMITTED";
             else if (inv.getOnboardingStartedAt() != null) stage = "STARTED";
@@ -128,9 +129,24 @@ public class VendorLeadService {
 
     public record InviteResult(LeadView lead, String deepLink, String whatsAppMessage, String whatsAppUrl) {}
 
-    /** Creates (or reuses) the lead's invite and returns the WhatsApp click-to-chat link for the admin to send. */
+    /** Invite queue: gets the WhatsApp link and counts it as messaged straight away. */
     @Transactional
     public InviteResult invite(UUID leadId, UUID adminId) {
+        InviteResult r = prepareInvite(leadId, adminId);
+        VendorLead lead = r.lead().lead();
+        lead.setInvitedAt(OffsetDateTime.now());
+        lead.setInviteCount(lead.getInviteCount() + 1);
+        callList.record(leadId, "MESSAGED", null, null, adminId);
+        return new InviteResult(view(lead, inviteRepo.findById(lead.getInviteId()).orElse(null)),
+                r.deepLink(), r.whatsAppMessage(), r.whatsAppUrl());
+    }
+
+    /**
+     * Creates (or renews) the lead's invite and returns the WhatsApp click-to-chat link for the admin to send.
+     * Doesn't count as contacted: the call list asks whether it was really sent.
+     */
+    @Transactional
+    public InviteResult prepareInvite(UUID leadId, UUID adminId) {
         VendorLead lead = leadRepo.findById(leadId).orElseThrow(() -> new NoSuchElementException("Lead not found"));
         if ("NOT_INTERESTED".equals(lead.getStatus())) throw new IllegalStateException("This vendor said they're not interested; don't message them again");
         if ("INVALID".equals(lead.getStatus())) throw new IllegalStateException("This lead is marked invalid");
@@ -142,11 +158,10 @@ public class VendorLeadService {
         if (inv == null || !inviteService.isReusable(inv)) {
             inv = inviteService.create(lead.getPhone(), lead.getServiceType(), lead.getBusinessName(),
                     "lead " + lead.getId() + " (" + lead.getSource() + ")", "MANUAL", adminId);
+        } else {
+            inv = inviteService.renew(inv);
         }
         lead.setInviteId(inv.getId());
-        lead.setStatus("INVITED");
-        lead.setInvitedAt(OffsetDateTime.now());
-        lead.setInviteCount(lead.getInviteCount() + 1);
         leadRepo.save(lead);
 
         String msg = inviteService.buildWhatsAppMessage(inv);
@@ -161,6 +176,9 @@ public class VendorLeadService {
             throw new IllegalArgumentException("Status must be NEW, NOT_INTERESTED or INVALID");
         }
         lead.setStatus(s);
+        // Reopened: back on today's call list. Closed: nothing more is planned.
+        lead.setFollowUpOn("NEW".equals(s) && lead.getFirstContactedAt() != null ? java.time.LocalDate.now(IST) : null);
+        lead.setUnansweredCount(0);
         lead.setStatusNote(note == null ? null : note.length() > 300 ? note.substring(0, 300) : note);
         leadRepo.save(lead);
         VendorInvite inv = lead.getInviteId() == null ? null : inviteRepo.findById(lead.getInviteId()).orElse(null);

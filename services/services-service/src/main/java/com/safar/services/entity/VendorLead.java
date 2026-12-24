@@ -69,6 +69,23 @@ public class VendorLead {
     @Column(name = "status_note", length = 300)
     private String statusNote;
 
+    /** First and latest real call or message (see {@link VendorLeadContact}); null = never contacted. */
+    @Column(name = "first_contacted_at")
+    private OffsetDateTime firstContactedAt;
+
+    @Column(name = "last_contacted_at")
+    private OffsetDateTime lastContactedAt;
+
+    @Column(name = "last_outcome", length = 20)
+    private String lastOutcome;
+
+    @Builder.Default
+    @Column(name = "unanswered_count", nullable = false)
+    private int unansweredCount = 0;
+
+    @Column(name = "follow_up_on")
+    private java.time.LocalDate followUpOn;
+
     @Column(name = "created_by")
     private UUID createdBy;
 

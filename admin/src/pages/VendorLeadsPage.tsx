@@ -6,6 +6,7 @@ import {
 import { WhatsAppOutlined, SearchOutlined, UploadOutlined, StopOutlined, ReloadOutlined, DownloadOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { adminApi } from '../lib/api';
+import VendorCallList from './VendorCallList';
 
 const { Title, Paragraph, Text } = Typography;
 
@@ -221,7 +222,8 @@ export default function VendorLeadsPage() {
         When a vendor opens the link, starts, submits and gets approved, the stage updates here.
         If someone replies STOP or says no, mark them <i>Not interested</i> and they won't be messaged again.
       </Paragraph>
-      <Tabs items={[
+      <Tabs destroyInactiveTabPane onChange={k => { if (k === 'queue') load(); }} items={[
+        { key: 'calls', label: 'Call list', children: <VendorCallList token={token} types={SERVICE_TYPES} openWhatsApp={openWhatsApp} errMsg={errMsg} /> },
         { key: 'queue', label: 'Invite queue', children: queueTab },
         { key: 'google', label: 'Find on Google', children: <GoogleSearch token={token} onInvited={() => { setInvitedToday(n => n + 1); load(); }} /> },
         { key: 'import', label: 'Import numbers', children: <ImportBox token={token} onImported={load} /> },

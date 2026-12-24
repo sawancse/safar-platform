@@ -809,6 +809,16 @@ export const adminApi = {
   inviteVendorLead(id: string, token: string) {
     return axios.post(`${BASE}/services/admin/leads/${id}/invite`, {}, { headers: authHeaders(token) }).then(r => r.data);
   },
+  getVendorCallList(token: string, serviceType?: string, city?: string) {
+    const params = { serviceType: serviceType || undefined, city: city || undefined };
+    return axios.get(`${BASE}/services/admin/leads/call-list`, { params, headers: authHeaders(token) }).then(r => r.data);
+  },
+  getVendorLeadWhatsAppLink(id: string, token: string) {
+    return axios.post(`${BASE}/services/admin/leads/${id}/whatsapp-link`, {}, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  recordVendorLeadContact(id: string, body: { outcome: string; note?: string; followUpOn?: string }, token: string) {
+    return axios.post(`${BASE}/services/admin/leads/${id}/contacts`, body, { headers: authHeaders(token) }).then(r => r.data);
+  },
   setVendorLeadStatus(id: string, body: { status: string; note?: string }, token: string) {
     return axios.post(`${BASE}/services/admin/leads/${id}/status`, body, { headers: authHeaders(token) }).then(r => r.data);
   },

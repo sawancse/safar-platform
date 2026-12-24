@@ -150,6 +150,15 @@ public class VendorInviteService {
         return isActive(invite) && invite.getCompletedAt() == null;
     }
 
+    /** The link is about to be sent: count its 30 days from now, not from when the list was made. */
+    @Transactional
+    public VendorInvite renew(VendorInvite invite) {
+        OffsetDateTime now = OffsetDateTime.now();
+        invite.setSentAt(now);
+        invite.setExpiresAt(now.plusDays(30));
+        return repo.save(invite);
+    }
+
     @Transactional
     public VendorInvite cancel(UUID inviteId) {
         VendorInvite invite = repo.findById(inviteId)
