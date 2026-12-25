@@ -165,8 +165,76 @@ def test_private_numbers_are_not_kept():
 def test_refund_answer_matches_what_was_asked():
     both, _ = ask(None, "How do refunds work?")
     stay, _ = ask(None, "hotel cancel karna hai")
-    assert "Strict" in both.reply and "12 hours" in both.reply
-    assert "Strict" in stay.reply and "12 ghante" not in stay.reply
+    assert "5 to 10 business days" in both.reply and len(both.sections) == 2
+    assert "Strict" in both.sections[0].text and "12 hours" in both.sections[1].text
+    assert [x.title for x in stay.sections] == ["Stay ka refund"] and "Strict" in stay.sections[0].text
+
+
+@pytest.mark.parametrize("message", ["PG in Hyderabad", "Hyderabad mein PG chahiye", "हैदराबाद में पीजी चाहिए",
+                                     "makeup artist in Patna", "Patna mein makeup artist chahiye"])
+def test_every_next_step_is_understood_and_keeps_the_request(message):
+    handler = lambda p, q: stays([STAY]) if "search/listings" in p else services([VENDOR])
+    a, _ = ask(handler, message)
+    before = understand(message, TODAY)
+    kinds = [x.kind for x in a.actions]
+    assert kinds == (["city", "budget"] if before.is_stay else ["city"])
+    for action in a.actions:
+        assert before.city not in action.options
+        for option in action.options:
+            n = understand(option, TODAY, before)
+            assert (n.intent, n.kind, n.lang) == ("search", before.kind, before.lang), option
+            if action.kind == "budget":
+                assert n.city == before.city and n.max_rupees
+            else:
+                assert n.anywhere if option == "Anywhere" else n.city == option
+
+
+def test_a_typed_new_city_replaces_the_old_one():
+    n = understand("in Forbesganj", TODAY, understand("pandit in Patna", TODAY))
+    assert (n.kind, n.city) == ("PANDIT", "Forbesganj")
+
+
+def test_see_all_opens_the_same_search():
+    many = [{**STAY, "id": f"s{i}"} for i in range(6)]
+    reply = httpx.Response(200, json={"listings": many, "totalHits": 14})
+    a, _ = ask(lambda p, q: reply, "PG in Hyderabad under 12000")
+    assert a.actions[0].label == "See all 14"
+    assert a.actions[0].href == "/search?city=Hyderabad&maxPrice=12000&type=PG"
+    few, _ = ask(lambda p, q: stays([STAY]), "PG in Hyderabad")
+    assert all(x.kind != "link" for x in few.actions)
+
+
+def driver_site(offer=None, rates=None):
+    driver = {**VENDOR, "serviceType": "DRIVER_HIRE", "fromPricePaise": None}
+    card = rates or {"cars": [{"pricing": "PER_KM", "perKmPaise": 1200}, {"pricing": "PER_KM", "perKmPaise": 1000}]}
+
+    def handler(path, q):
+        if path.endswith("/search"):
+            return services([driver])
+        return httpx.Response(200, json=[{"id": driver["id"], "driverRates": {**card, **({"offer": offer} if offer else {})}}])
+    return handler
+
+
+def test_drivers_show_their_rate_and_running_offer():
+    from datetime import timedelta
+    from datetime import datetime
+    from assistant.engine import IST
+    today = datetime.now(IST).date()
+    on = {"title": "Wedding", "percentOff": 10, "from": str(today - timedelta(1)), "to": str(today + timedelta(9))}
+    a, _ = ask(driver_site(on), "driver in Supaul")
+    assert a.cards[0].price == "From ₹10 / km" and a.cards[0].offer.startswith("10% off trips until ")
+    a, _ = ask(driver_site({**on, "to": str(today - timedelta(1))}), "driver in Supaul")
+    assert a.cards[0].offer is None
+    a, _ = ask(driver_site(rates={"cars": [{"pricing": "DAILY", "dailyRentPaise": 450000}]}), "driver in Supaul")
+    assert a.cards[0].price == "From ₹4,500 / day"
+    a, _ = ask(driver_site(rates={"cars": [], "driverOnly": {"hourlyBasePaise": 49900, "baseHours": 4}}), "driver in Supaul")
+    assert a.cards[0].price == "Driver only, ₹499 for 4 hrs"
+
+
+def test_drivers_still_show_when_rates_fail():
+    ok = driver_site()
+    a, _ = ask(lambda p, q: ok(p, q) if p.endswith("/search") else httpx.Response(500), "driver in Supaul")
+    assert a.cards and a.cards[0].price is None
 
 
 def test_works_over_http_without_a_key(monkeypatch):

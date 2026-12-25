@@ -4,11 +4,12 @@ import asyncio
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 from zoneinfo import ZoneInfo
 
 import anthropic
 import httpx
+from pydantic import BaseModel
 
 from .config import Settings
 from .prompt import SYSTEM
@@ -28,6 +29,22 @@ class AssistantUnavailable(Exception):
     """The AI service could not answer. Safe to retry."""
 
 
+class Action(BaseModel):
+    """A next step. With a link it opens a page; otherwise it offers replies to tap."""
+
+    kind: Literal["city", "budget", "link"]
+    label: str
+    options: list[str] = []
+    href: Optional[str] = None
+
+
+class Section(BaseModel):
+    """Part of a long answer, shown closed under its title."""
+
+    title: str
+    text: str
+
+
 @dataclass
 class Answer:
     reply: str
@@ -35,6 +52,8 @@ class Answer:
     human_help: bool = False
     history: Optional[list[dict[str, Any]]] = None   # None: don't keep this turn
     suggestions: list[str] = field(default_factory=list)   # things to tap next
+    actions: list[Action] = field(default_factory=list)
+    sections: list[Section] = field(default_factory=list)
 
 
 def _usable(content: list[Any]) -> list[Any]:

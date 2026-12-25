@@ -13,14 +13,20 @@ import unicodedata
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Optional
+from urllib.parse import urlencode
 
 import httpx
 
 from .basic_words import (ANY_STAY, AREAS, CITIES, HINGLISH, NOT_PLACE, SERVICES, STAY_NAMES, STAYS, WEAK)
-from .engine import IST, Answer, AssistantUnavailable
+from .engine import IST, Action, Answer, AssistantUnavailable, Section
 from .tools import MAX_RESULTS, ToolBox, rupees
 
 EXAMPLES = ["PG in Hyderabad under ₹12,000", "Makeup artist for a wedding", "पूजा के लिए पंडित चाहिए", "How do refunds work?"]
+STAY_CITIES = ["Hyderabad", "Bengaluru", "Mumbai", "Delhi"]
+SERVICE_CITIES = ["Hyderabad", "Bengaluru", "Patna", "Supaul"]
+# Monthly rent for these, a nightly price for the rest.
+MONTHLY = {"PG", "COLIVING", "HOSTEL", "APARTMENT"}
+MONTHLY_BUDGETS, NIGHTLY_BUDGETS = (8000, 12000, 20000), (1500, 3000, 6000)
 
 # key -> (English, Hinglish, Hindi)
 SAY: dict[str, tuple[str, str, str]] = {
@@ -78,6 +84,12 @@ SAY: dict[str, tuple[str, str, str]] = {
                        "मैं सर्विस को बजट से नहीं छाँट सकता, कीमत हर पेज पर देख लीजिए।"),
     "past_date": ("That date has passed. Please send a future date.", "Ye date nikal chuki hai. Aage ki date bhejiye.",
                   "यह तारीख निकल चुकी है। आगे की तारीख भेजिए।"),
+    "change_city": ("Change city", "City badlein", "शहर बदलें"),
+    "set_budget": ("Set a budget", "Budget chunein", "बजट चुनें"),
+    "budget": ("Under {amount}", "{amount} tak", "{amount} तक"),
+    "see_all": ("See all {n}", "Sabhi {n} dekhein", "सभी {n} देखें"),
+    "title_stay": ("Refund for a stay", "Stay ka refund", "स्टे का रिफंड"),
+    "title_service": ("Refund for a service", "Service ka refund", "सर्विस का रिफंड"),
     "refund_stay": ("If you cancel a stay before check-in, the refund depends on the listing's policy:\n"
                     "• Free: 100% more than 48 hours before, otherwise 50%\n"
                     "• Moderate: 100% more than 48 hours before, 50% from 24 to 48 hours, then nothing\n"
@@ -400,10 +412,11 @@ class BasicAssistant:
             return SAY[key][need.lang].format(**values)
 
         if need.intent == "refund":
-            keys = ["refund_stay", "refund_service"]
+            keys = ["stay", "service"]
             if named:
-                keys = ["refund_stay" if named in STAY_NAMES else "refund_service"]
-            return Answer("\n\n".join(say(k) for k in [*keys, "refund_how"]))
+                keys = ["stay" if named in STAY_NAMES else "service"]
+            return Answer(say("refund_how"),
+                          sections=[Section(title=say("title_" + k), text=say("refund_" + k)) for k in keys])
         if need.intent != "search":
             return Answer(say(need.intent), human_help=need.intent in ("human", "emergency", "unclear"),
                           suggestions=EXAMPLES if need.intent in ("unclear", "about") else [])
@@ -411,12 +424,37 @@ class BasicAssistant:
             return Answer(say("ask_kind", place=need.place) if need.city else say("hello"),
                           suggestions=["PG", "Pandit", "Decorator"] if need.city else EXAMPLES)
         if need.is_stay and not need.city:
-            return Answer(say("ask_city"), suggestions=["Hyderabad", "Bengaluru", "Mumbai"])
+            return Answer(say("ask_city"), suggestions=STAY_CITIES)
         if not need.city and not need.anywhere:
-            return Answer(say("ask_place"), suggestions=["Anywhere"])
+            return Answer(say("ask_place"), suggestions=[*SERVICE_CITIES, "Anywhere"])
         if need.on and need.on < today:
             return Answer(say("past_date"))
-        return await (self._stays if need.is_stay else self._services)(need, today, say)
+        answer = await (self._stays if need.is_stay else self._services)(need, today, say)
+        answer.actions = [*answer.actions, *self._next(need, say)]
+        return answer
+
+    @staticmethod
+    def _next(need: Need, say: Any) -> list[Action]:
+        """Replies to tap after a search. Each must be one understand() reads as the same request, changed."""
+        cities = [c for c in (STAY_CITIES if need.is_stay else SERVICE_CITIES) if c != need.city][:3]
+        if not need.is_stay and not need.anywhere:
+            cities.append("Anywhere")
+        out = [Action(kind="city", label=say("change_city"), options=cities)]
+        if need.is_stay:       # services can't be filtered by budget
+            amounts = MONTHLY_BUDGETS if need.kind in MONTHLY else NIGHTLY_BUDGETS
+            out.append(Action(kind="budget", label=say("set_budget"),
+                              options=[say("budget", amount=rupees(a * 100)) for a in amounts if a != need.max_rupees]))
+        return out
+
+    @staticmethod
+    def _all_results(need: Need) -> str:
+        """The same search on the full results page."""
+        if need.is_stay:
+            page, args = "/search", {"city": need.city, "query": need.area, "maxPrice": need.max_rupees,
+                                     "type": None if need.kind == ANY_STAY else need.kind}
+        else:
+            page, args = "/services/search", {"type": need.kind, "where": need.place, "date": need.on}
+        return page + "?" + urlencode({k: v for k, v in args.items() if v})
 
     async def _search(self, need: Need, today: date) -> tuple[dict[str, Any], ToolBox]:
         box = ToolBox(self.http, today)
@@ -456,7 +494,8 @@ class BasicAssistant:
         lines = [say("found", n=total, **words)]
         if total > MAX_RESULTS:
             lines.append(say("more", n=MAX_RESULTS))
-        return Answer(" ".join([*lines, *notes]), cards=[c for g in box.cards.values() for c in g])
+        see_all = [Action(kind="link", label=say("see_all", n=total), href=self._all_results(need))] if total > MAX_RESULTS else []
+        return Answer(" ".join([*lines, *notes]), cards=[c for g in box.cards.values() for c in g], actions=see_all)
 
     def _instead(self, need: Need, box: ToolBox, say: Any, why: str, **values: Any) -> Answer:
         return Answer(say("near_miss", **self._describe(need)) + " " + say(why, **values),

@@ -491,6 +491,7 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ASSISTANT_MODEL: ${ASSISTANT_MODEL:-}
       ASSISTANT_MESSAGES_PER_DAY: ${ASSISTANT_MESSAGES_PER_DAY:-500}
+      ASSISTANT_MESSAGES_PER_VISITOR: ${ASSISTANT_MESSAGES_PER_VISITOR:-30}   # per 10 minutes; every tap counts
       ASSISTANT_API_BASE: http://api-gateway:8080
       REDIS_URL: redis://host.docker.internal:6379/0
     healthcheck:

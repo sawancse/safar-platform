@@ -130,6 +130,7 @@ class Card(BaseModel):
     price: Optional[str] = None
     rating: Optional[float] = None
     ratingCount: int = 0
+    offer: Optional[str] = None      # a driver's running offer, e.g. "10% off trips until 31 Jan"
     href: str
 
 
@@ -159,6 +160,32 @@ def _subtitle(code: Any, city: Any) -> str:
     kind = str(code or "")
     label = {"PG": "PG", "DJ": "DJ", "BNB": "B&B"}.get(kind, kind.replace("_", " ").capitalize())
     return " · ".join(x for x in (label, _short(city, 40)) if x)
+
+
+def driver_price(rates: Any) -> Optional[str]:
+    """Lowest published rate. The vendor search has none for drivers. Same rule as fromPrice in safar-web lib/driver-rates.ts."""
+    if not isinstance(rates, dict):
+        return None
+    cars = rates.get("cars") or []
+    for pricing, key, unit in (("PER_KM", "perKmPaise", "km"), ("DAILY", "dailyRentPaise", "day")):
+        low = min((c[key] for c in cars if c.get("pricing") == pricing and c.get(key)), default=None)
+        if low:
+            return f"From {rupees(low)} / {unit}"
+    alone = rates.get("driverOnly") or {}
+    base = rupees(alone.get("hourlyBasePaise"))
+    return f"Driver only, {base} for {alone.get('baseHours')} hrs" if base else None
+
+
+def driver_offer(rates: Any, today: date) -> Optional[str]:
+    try:
+        o = rates["offer"]
+        first, last = date.fromisoformat(o["from"]), date.fromisoformat(o["to"])
+        if last < today:
+            return None
+        start = f"from {first.day} {first:%b} " if first > today else ""
+        return f"{int(o['percentOff'])}% off trips {start}until {last.day} {last:%b}"
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 @dataclass
@@ -198,6 +225,17 @@ class ToolBox:
         r.raise_for_status()
         return r.json()
 
+    async def _driver_rates(self, found: list[dict[str, Any]]) -> dict[str, Any]:
+        """Driver id -> rate card, for the drivers found. Results still show without it."""
+        if not any(c.get("serviceType") == "DRIVER_HIRE" for c in found):
+            return {}
+        try:
+            rows = await self._get("/api/v1/services/listings", {"serviceType": "DRIVER_HIRE"})
+            return {r["id"]: r.get("driverRates") for r in rows}
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
+            log.warning("assistant: driver rates unavailable: %s", type(e).__name__)
+            return {}
+
     async def _services(self, a: SearchServices) -> dict[str, Any]:
         if a.available_on and a.available_on < self.today:
             raise ValueError("That date is in the past. Ask for a future date.")
@@ -212,16 +250,19 @@ class ToolBox:
             found = [c for c in found if c.get("match") != "ON_REQUEST"]
             total, place_found = len(found), bool(found)
         cards, rows = [], []
+        rates = await self._driver_rates(found[:MAX_RESULTS])
         for c in found[:MAX_RESULTS]:
             price = rupees(c.get("fromPricePaise"))
             if price:
                 price = " ".join(x for x in ("From", price, _short(c.get("priceUnit"), 30)) if x)
+            price = price or driver_price(rates.get(c["id"]))
+            offer = driver_offer(rates.get(c["id"]), self.today)
             page = "venues" if c.get("serviceType") == "VENUE" else "storefront"
             card = Card(
                 kind="service", id=c["id"], title=_short(c.get("businessName"), 80),
                 subtitle=_subtitle(c.get("serviceType"), c.get("homeCity")),
                 imageUrl=_image(c.get("heroImageUrl")), price=price,
-                rating=c.get("avgRating"), ratingCount=c.get("ratingCount") or 0,
+                rating=c.get("avgRating"), ratingCount=c.get("ratingCount") or 0, offer=offer,
                 href=f"/services/{page}/{quote(str(c.get('vendorSlug') or ''), safe='')}",
             )
             cards.append(card)
@@ -229,7 +270,7 @@ class ToolBox:
                 "id": c["id"], "name": card.title, "service_type": c.get("serviceType"),
                 "city": c.get("homeCity"), "price": price or "not published", "rating": c.get("avgRating"),
                 "rating_count": card.ratingCount, "distance_km": c.get("distanceKm"),
-                "travels_on_request": c.get("match") == "ON_REQUEST", "note": _short(c.get("matchNote")), "tagline": _short(c.get("tagline")),
+                "travels_on_request": c.get("match") == "ON_REQUEST", "note": _short(c.get("matchNote")), "offer": offer, "tagline": _short(c.get("tagline")),
             })
         self.cards["service"] = cards
         return {"total_found": total, "place_found": place_found, "shown": rows}

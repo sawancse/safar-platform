@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from .basic import BasicAssistant
 from .config import Settings
-from .engine import IST, Assistant, AssistantUnavailable
+from .engine import IST, Action, Assistant, AssistantUnavailable, Section
 from .store import MemoryStore, RedisStore, Store
 from .tools import Card
 
@@ -37,6 +37,8 @@ class ChatResponse(BaseModel):
     cards: list[Card] = []
     humanHelp: bool = False
     suggestions: list[str] = []
+    actions: list[Action] = []
+    sections: list[Section] = []
 
 
 @lru_cache
@@ -120,4 +122,5 @@ async def chat(
     finally:
         await store.unlock(locked)
     return ChatResponse(conversationId=chat_id, reply=answer.reply, cards=answer.cards,
-                        humanHelp=answer.human_help, suggestions=answer.suggestions)
+                        humanHelp=answer.human_help, suggestions=answer.suggestions,
+                        actions=answer.actions, sections=answer.sections)
