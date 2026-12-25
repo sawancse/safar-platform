@@ -3,6 +3,7 @@ package com.safar.notification.kafka;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.safar.notification.service.EmailGateway;
+import com.safar.notification.service.PlainMail;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -40,7 +41,7 @@ public class CustomerEnquiryConsumer {
             line(body, "Sent from", n, "page");
             line(body, "Came from", n, "source");
             body.append("\nAdmin: https://admin.bhramankaro.com/enquiries");
-            email.send(to, "New customer request: " + need + " in " + n.path("city").asText(), body.toString());
+            email.send(to, "New customer request: " + need + " in " + n.path("city").asText(), PlainMail.html(body.toString()));
         } catch (Exception e) {
             log.error("Enquiry alert email failed: {}", e.getMessage());
         }

@@ -164,7 +164,7 @@ public class VenueBookingService {
                 .status(VendorAssignmentStatus.ASSIGNED)
                 .source(EventBookingVendor.SOURCE_STOREFRONT)
                 .assignedAt(OffsetDateTime.now())
-                .respondBy(OffsetDateTime.now().plusHours(respondHours))
+                .respondBy(ReplyDeadline.of(OffsetDateTime.now(), respondHours, date, saved.getEventTime()))
                 .payoutPaise(s.vendorPayoutPaise())
                 .adminNotes("Venue request from /" + listing.getVendorSlug())
                 .build());

@@ -103,8 +103,10 @@ whatsapp:
 contact:
   show-number-after-payment: ${CONTACT_SHOW_NUMBER_AFTER_PAYMENT:true}
 
-# Service-booking reminders (reply, pay advance, visit, job tomorrow / today, balance). Off by default.
+# Service-booking reminders (pay advance, visit, job tomorrow / today, balance). Off by default.
 event-reminders:
   enabled: ${EVENT_REMINDERS_ENABLED:false}
+  # Tell the vendor to confirm a request before it closes by itself.
+  reply-enabled: ${EVENT_REPLY_REMINDERS_ENABLED:true}
   # Bookings made before this moment only get visit, tomorrow and today reminders.
   since: ${EVENT_REMINDERS_SINCE:}

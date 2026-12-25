@@ -1169,6 +1169,15 @@ public class EventBookingService {
         };
     }
 
+    /** Shown to the customer, and tells notification-service why the request closed. */
+    public static final String NO_REPLY_REASON = "The vendor didn't confirm in time";
+
+    /** Unpaid request that closed because the vendor never answered. */
+    static boolean closedWithoutReply(EventBooking e) {
+        return e.getStatus() == EventBookingStatus.CANCELLED && e.getAdvanceRazorpayPaymentId() == null
+                && NO_REPLY_REASON.equals(e.getCancellationReason());
+    }
+
     private String buildEventJson(EventBooking e) {
         String base = buildBaseEventJson(e);
         Map<String, Object> sf = storefrontEventFields(e);
@@ -1204,6 +1213,7 @@ public class EventBookingService {
                 .stream().map(EventBookingVendor::getRespondBy).filter(java.util.Objects::nonNull).findFirst()
                 .ifPresent(t -> m.put("respondBy", t.atZoneSameInstant(java.time.ZoneId.of("Asia/Kolkata"))
                         .format(java.time.format.DateTimeFormatter.ofPattern("d MMM, h:mm a"))));
+        if (closedWithoutReply(e)) m.put("cancelCause", "VENDOR_NO_REPLY");
         String items = storefrontItemsSummary(e.getMenuDescription());
         if (!items.isEmpty()) m.put("itemsSummary", items);
         m.putAll(storefrontQuoteFields(e.getMenuDescription()));

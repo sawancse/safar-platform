@@ -28,15 +28,17 @@ final class EventReminderRules {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final LocalTime DAY_START = LocalTime.of(8, 0);
     private static final LocalTime DAY_END = LocalTime.of(21, 0);
+    private static final LocalTime REPLY_START = LocalTime.of(7, 0);
+    private static final LocalTime REPLY_END = LocalTime.of(22, 0);
+    private static final Duration LAST_REPLY = Duration.ofHours(2);
     private static final LocalTime EVENING = LocalTime.of(18, 0);
 
     private EventReminderRules() {}
 
     /**
-     * @param assignment the live vendor assignment, or null
      * @param since      bookings made before this only get visit, tomorrow and today reminders (null = all of them)
      */
-    static List<Due> due(EventBooking b, EventBookingVendor assignment, ZonedDateTime now, OffsetDateTime since) {
+    static List<Due> due(EventBooking b, ZonedDateTime now, OffsetDateTime since) {
         List<Due> out = new ArrayList<>();
         ZonedDateTime ist = now.withZoneSameInstant(IST);
         LocalDate today = ist.toLocalDate();
@@ -68,17 +70,6 @@ final class EventReminderRules {
         // Nothing below for bookings made before reminders were switched on: no burst on day one
         if (since == null || b.getCreatedAt() == null || b.getCreatedAt().isBefore(since)) return out;
 
-        if (st == EventBookingStatus.INQUIRY && assignment != null
-                && assignment.getStatus() == VendorAssignmentStatus.ASSIGNED
-                && assignment.getRespondBy() != null && now.toOffsetDateTime().isBefore(assignment.getRespondBy())) {
-            OffsetDateTime deadline = assignment.getRespondBy();
-            OffsetDateTime asked = assignment.getAssignedAt() != null ? assignment.getAssignedAt() : b.getCreatedAt();
-            OffsetDateTime half = asked.plus(Duration.between(asked, deadline).dividedBy(2));
-            LocalDate day = deadline.atZoneSameInstant(IST).toLocalDate();
-            if (!now.toOffsetDateTime().isBefore(deadline.minusHours(2))) out.add(new Due(Kind.REPLY_2, day));
-            else if (!now.toOffsetDateTime().isBefore(half)) out.add(new Due(Kind.REPLY_1, day));
-        }
-
         OffsetDateTime quoted = b.getConfirmedAt() != null ? b.getConfirmedAt() : b.getQuotedAt();
         if (unpaid && st != EventBookingStatus.INQUIRY && quoted != null
                 && b.getAdvanceAmountPaise() != null && b.getAdvanceAmountPaise() > 0
@@ -98,6 +89,26 @@ final class EventReminderRules {
             out.add(new Due(Kind.BALANCE_2, b.getCompletedAt().atZoneSameInstant(IST).toLocalDate()));
         }
         return out;
+    }
+
+    /**
+     * The vendor still has to confirm a request: one reminder halfway, a last one shortly before the
+     * deadline. Sent 07:00-22:00, longer than the others, because the request closes by itself.
+     */
+    static Due replyDue(EventBooking b, EventBookingVendor assignment, ZonedDateTime now) {
+        if (b.getStatus() != EventBookingStatus.INQUIRY || assignment == null
+                || assignment.getStatus() != VendorAssignmentStatus.ASSIGNED || assignment.getRespondBy() == null) return null;
+        LocalTime clock = now.withZoneSameInstant(IST).toLocalTime();
+        if (clock.isBefore(REPLY_START) || !clock.isBefore(REPLY_END)) return null;
+        OffsetDateTime at = now.toOffsetDateTime();
+        OffsetDateTime deadline = assignment.getRespondBy();
+        OffsetDateTime asked = assignment.getAssignedAt() != null ? assignment.getAssignedAt() : b.getCreatedAt();
+        if (asked == null || !at.isBefore(deadline)) return null;
+        Duration window = Duration.between(asked, deadline);
+        Duration last = window.dividedBy(4).compareTo(LAST_REPLY) < 0 ? window.dividedBy(4) : LAST_REPLY;
+        LocalDate day = deadline.atZoneSameInstant(IST).toLocalDate();
+        if (!at.isBefore(deadline.minus(last))) return new Due(Kind.REPLY_2, day);
+        return at.isBefore(asked.plus(window.dividedBy(2))) ? null : new Due(Kind.REPLY_1, day);
     }
 
     static LocalDate visitDate(EventBooking b) {

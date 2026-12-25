@@ -50,6 +50,19 @@ class EventBookingStorefrontTest {
             + "\"respondBy\":\"4 Dec, 11:05 am\",\"itemsSummary\":\"Wedding sangeet x1 (Sufi, with sound, arrive 18:30)\"";
 
     @Test
+    void vendorNeverReplied_tellsBothWhy() {
+        when(userClient.getUser(customerId)).thenReturn(new UserClient.UserInfo("asha@example.com", "Asha", "9876543210"));
+        when(userClient.getUser(vendorId)).thenReturn(new UserClient.UserInfo("vendor@example.com", "Ravi", "9123456789"));
+        consumer.onEventBookingEvent(event(String.format(SF, vendorId) + ",\"bookingMode\":\"REQUEST_FIRST\",\"cancelCause\":\"VENDOR_NO_REPLY\""),
+                "event.booking.cancelled");
+        verify(inApp).create(eq(UUID.fromString(customerId)), any(), contains("You haven't been charged"), any(), any(), any());
+        verify(inApp).create(eq(UUID.fromString(vendorId)), any(), contains("didn't confirm the request"), any(), any(), any());
+        verify(emailGateway).send(eq("asha@example.com"), any(), any());
+        verify(emailGateway).send(eq("vendor@example.com"), any(), any());
+        verifyNoInteractions(emailTemplates);
+    }
+
+    @Test
     void storefrontAdvancePaid_notifiesCustomerAndVendor_onAllChannels() {
         when(userClient.getUser(customerId)).thenReturn(new UserClient.UserInfo("asha@example.com", "Asha", "9876543210"));
         when(userClient.getUser(vendorId)).thenReturn(new UserClient.UserInfo("vendor@example.com", "Ravi", "9123456789"));

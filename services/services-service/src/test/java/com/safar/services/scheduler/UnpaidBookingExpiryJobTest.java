@@ -74,7 +74,7 @@ class UnpaidBookingExpiryJobTest {
         verify(eventBookingService).expireUnpaid(eq(recent.getId()),
                 eq("Expired: the advance was not paid before the service time"), eq(true));
         verify(eventBookingService).expireUnpaid(eq(old.getId()),
-                eq("Expired: the vendor did not accept before the service time"), eq(false));
+                eq("The vendor didn't confirm in time"), eq(false));
         // 23:59 today: only expired if the test runs in the last IST minute of the day
         if (ZonedDateTime.now(UnpaidBookingExpiryJob.IST).toLocalTime().isBefore(LocalTime.of(23, 58))) {
             verify(eventBookingService, never()).expireUnpaid(eq(later.getId()), anyString(), anyBoolean());

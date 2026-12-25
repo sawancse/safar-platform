@@ -202,7 +202,7 @@ public class ContactAccess {
                 a.vendorServiceType(), a.vendorRatingAvg(), a.vendorJobsCompleted(), a.vendorRatingCount(),
                 a.vendorSlug(), a.vendorCity(), a.status(), a.assignedAt(), a.confirmedAt(), a.deliveredAt(),
                 a.cancelledAt(), own ? a.payoutPaise() : null, own ? a.payoutStatus() : null,
-                own ? a.payoutRef() : null, own ? a.payoutAt() : null, null);
+                own ? a.payoutRef() : null, own ? a.payoutAt() : null, null, a.respondBy());
     }
 
     public EventStaffAssignmentResponse view(EventStaffAssignmentResponse s, EventBooking b, Role role) {

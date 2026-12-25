@@ -56,4 +56,17 @@ class StorefrontRequestFirstTest {
         assertEquals("PAY_ADVANCE", EventBookingService.storefrontQuoteFields("{\"type\":\"LIVE_MUSIC\"}").get("bookingMode"));
         assertEquals("PAY_ADVANCE", EventBookingService.storefrontQuoteFields(null).get("bookingMode"));
     }
+
+    @Test
+    void onlyAnUnpaidUnansweredRequestSaysNobodyReplied() {
+        var b = com.safar.services.entity.EventBooking.builder()
+                .status(com.safar.services.entity.enums.EventBookingStatus.CANCELLED)
+                .cancellationReason(EventBookingService.NO_REPLY_REASON).build();
+        assertTrue(EventBookingService.closedWithoutReply(b));
+        b.setAdvanceRazorpayPaymentId("pay_1");
+        assertFalse(EventBookingService.closedWithoutReply(b), "paid: must not say 'not charged'");
+        b.setAdvanceRazorpayPaymentId(null);
+        b.setCancellationReason("Customer changed plans");
+        assertFalse(EventBookingService.closedWithoutReply(b));
+    }
 }

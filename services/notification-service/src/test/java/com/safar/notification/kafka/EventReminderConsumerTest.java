@@ -18,7 +18,7 @@ class EventReminderConsumerTest {
     private final InAppNotificationService inApp = mock(InAppNotificationService.class);
     private final EmailGateway email = mock(EmailGateway.class);
     private final UserClient users = mock(UserClient.class);
-    private final EventReminderConsumer consumer = new EventReminderConsumer(inApp, email, users, new ObjectMapper());
+    private final EventReminderConsumer consumer = new EventReminderConsumer(inApp, email, users, new ObjectMapper(), "team@example.com");
     private final UUID customer = UUID.randomUUID();
     private final UUID vendor = UUID.randomUUID();
 
@@ -45,6 +45,14 @@ class EventReminderConsumerTest {
         send("TOMORROW");
         verify(inApp).create(eq(customer), any(), contains("Asha Music is coming tomorrow at 19:00"), any(), any(), any());
         verify(inApp).create(eq(vendor), any(), contains("Varthur"), any(), any(), any());
+    }
+
+    @Test
+    void lastReminder_alsoTellsTheTeamToCall() {
+        send("REPLY_1");
+        verifyNoInteractions(email);
+        send("REPLY_2");
+        verify(email).send(eq("team@example.com"), contains("Call Asha Music"), contains("cancelled automatically at 25 Dec, 8:00 pm"));
     }
 
     @Test

@@ -176,12 +176,13 @@ class ContactAccessTest {
     void customerSeesTheVendorsNumberOnlyAfterPaying_andNeverPayoutOrNotes() {
         VendorAssignmentResponse a = new VendorAssignmentResponse(UUID.randomUUID(), b.getId(), vendorRow, vendor, "Asha Music",
                 "9000000002", "v@example.com", null, null, null, null, "asha", "Bangalore", VendorAssignmentStatus.CONFIRMED,
-                null, null, null, null, 5000L, "PENDING", "ref", null, "note");
+                null, null, null, null, 5000L, "PENDING", "ref", null, "note", java.time.OffsetDateTime.parse("2026-12-25T20:00:00+05:30"));
         VendorAssignmentResponse before = contact.view(a, b, ContactAccess.Role.CUSTOMER);
         assertThat(before.vendorPhone()).isNull();
         assertThat(before.vendorEmail()).isNull();
         assertThat(before.payoutPaise()).isNull();
         assertThat(before.adminNotes()).isNull();
+        assertThat(before.respondBy()).isEqualTo(a.respondBy());
         assertThat(before.vendorBusinessName()).isEqualTo("Asha Music");
         paid();
         assertThat(contact.view(a, b, ContactAccess.Role.CUSTOMER).vendorPhone()).isEqualTo("9000000002");

@@ -20,6 +20,7 @@ import org.springframework.stereotype.Component;
 import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -47,12 +48,14 @@ public class EventReminderJob {
     private final BookingReminderRepository reminders;
     private final ResilientKafkaService kafka;
     private final boolean enabled;
+    private final boolean replyEnabled;
     private final OffsetDateTime since;
 
     public EventReminderJob(EventBookingRepository events, EventBookingVendorRepository assignments,
                             PartnerVendorRepository vendors, ChefProfileRepository cooks,
                             BookingReminderRepository reminders, ResilientKafkaService kafka,
                             @Value("${event-reminders.enabled:false}") boolean enabled,
+                            @Value("${event-reminders.reply-enabled:false}") boolean replyEnabled,
                             @Value("${event-reminders.since:}") String since) {
         this.events = events;
         this.assignments = assignments;
@@ -61,6 +64,7 @@ public class EventReminderJob {
         this.reminders = reminders;
         this.kafka = kafka;
         this.enabled = enabled;
+        this.replyEnabled = replyEnabled;
         this.since = since == null || since.isBlank() ? null : OffsetDateTime.parse(since.trim());
         if (enabled && this.since == null) {
             log.warn("EVENT_REMINDERS_SINCE is not set: only visit, tomorrow and today reminders will be sent");
@@ -69,7 +73,7 @@ public class EventReminderJob {
 
     @Scheduled(fixedDelayString = "${event-reminders.check-ms:600000}", initialDelay = 180000)
     public void run() {
-        if (enabled) run(ZonedDateTime.now(IST));
+        if (enabled || replyEnabled) run(ZonedDateTime.now(IST));
     }
 
     int run(ZonedDateTime now) {
@@ -80,7 +84,11 @@ public class EventReminderJob {
             try {
                 EventBookingVendor a = assignments
                         .findFirstByEventBookingIdAndStatusNot(b.getId(), VendorAssignmentStatus.CANCELLED).orElse(null);
-                for (EventReminderRules.Due due : EventReminderRules.due(b, a, now, since)) {
+                List<EventReminderRules.Due> all = new ArrayList<>();
+                EventReminderRules.Due reply = replyEnabled ? EventReminderRules.replyDue(b, a, now) : null;
+                if (reply != null) all.add(reply);
+                if (enabled) all.addAll(EventReminderRules.due(b, now, since));
+                for (EventReminderRules.Due due : all) {
                     if (reminders.claim(b.getId(), due.kind().name(), due.forDate()) == 0) continue;
                     kafka.send(TOPIC, b.getId().toString(), JSON.writeValueAsString(message(b, a, due)));
                     sent++;

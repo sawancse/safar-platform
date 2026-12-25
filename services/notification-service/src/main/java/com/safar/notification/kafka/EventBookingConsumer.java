@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.safar.notification.dto.EmailContext;
 import com.safar.notification.service.EmailGateway;
+import com.safar.notification.service.PlainMail;
 import com.safar.notification.service.EmailTemplateService;
 import com.safar.notification.service.InAppNotificationService;
 import com.safar.notification.service.UserClient;
@@ -149,6 +150,10 @@ public class EventBookingConsumer {
                 return;
             }
 
+            if (topic.equals("event.booking.cancelled") && "VENDOR_NO_REPLY".equals(txt(node, "cancelCause", ""))) {
+                handleNoReply(bookingId, customerId, vendorUserId, vendorName, bookingRef, eventDate);
+                return;
+            }
             if (storefront && requestFirst && topic.equals("event.booking.created")) {
                 handleStorefrontRequested(bookingId, customerId, vendorUserId, vendorName, customerName,
                         bookingRef, eventDate, ctx);
@@ -278,6 +283,29 @@ public class EventBookingConsumer {
             log.warn("Storefront request {} has no vendorUserId — vendor not notified", bookingRef);
         }
         log.info("Storefront request notifications sent: {} customer={} vendor={}", bookingRef, customerId, vendorUserId);
+    }
+
+    // ── Storefront request closed because the vendor never answered (nothing was paid) ──
+
+    private void handleNoReply(String bookingId, String customerId, String vendorUserId, String vendorName,
+                               String bookingRef, String eventDate) {
+        noReplyMessage(customerId, bookingId, "Request " + bookingRef + " closed",
+                vendorName + " didn't confirm your request for " + eventDate + " in time, so we closed it. "
+                        + "You haven't been charged. You can book someone else now.",
+                "https://bhramankaro.com/services");
+        noReplyMessage(vendorUserId, bookingId, "Request " + bookingRef + " was cancelled",
+                "You didn't confirm the request for " + eventDate + " in time, so it was cancelled. "
+                        + "Reply before the deadline to keep your next customer.",
+                "https://bhramankaro.com/vendor/dashboard");
+        log.info("No-reply notifications sent: {} customer={} vendor={}", bookingRef, customerId, vendorUserId);
+    }
+
+    private void noReplyMessage(String userId, String bookingId, String title, String body, String link) {
+        if (userId == null) return;
+        inAppNotificationService.create(UUID.fromString(userId), title, body,
+                "EVENT_BOOKING_CANCELLED", bookingId, "EVENT_BOOKING");
+        String to = emailOf(userId);
+        if (to != null) emailGateway.send(to, title, PlainMail.html(body + "\n\n" + link + "\n\nBhramanKaro"));
     }
 
     // ── Carpentry / interiors: vendor fixed a site visit (before quoting) ──

@@ -237,7 +237,7 @@ public class StorefrontBookingService {
                 .source(EventBookingVendor.SOURCE_STOREFRONT)
                 .assignedAt(OffsetDateTime.now())
                 // A request pages the vendor right away; a pay-first booking only once paid.
-                .respondBy(request ? OffsetDateTime.now().plusHours(respondHours) : null)
+                .respondBy(request ? ReplyDeadline.of(OffsetDateTime.now(), respondHours, start, booking.getEventTime()) : null)
                 .payoutPaise(amounts.vendorPayoutPaise())
                 .adminNotes((request ? "Booking request" : "Booked directly") + " from storefront /" + listing.getVendorSlug())
                 .build());
@@ -481,7 +481,7 @@ public class StorefrontBookingService {
         List<EventBookingVendor> expired = assignmentRepo.findByStatusAndSourceAndRespondByBefore(
                 VendorAssignmentStatus.ASSIGNED, EventBookingVendor.SOURCE_STOREFRONT, OffsetDateTime.now());
         for (EventBookingVendor row : expired) {
-            release(row, "Vendor did not respond in time — released to BhramanKaro");
+            release(row, EventBookingService.NO_REPLY_REASON);
         }
         if (!expired.isEmpty()) log.info("Released {} unanswered storefront booking(s) to the platform pool", expired.size());
     }

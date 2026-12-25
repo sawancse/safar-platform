@@ -3,10 +3,11 @@ package com.safar.notification.kafka;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.safar.notification.service.EmailGateway;
+import com.safar.notification.service.PlainMail;
 import com.safar.notification.service.InAppNotificationService;
 import com.safar.notification.service.UserClient;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
@@ -14,7 +15,6 @@ import java.util.UUID;
 
 /** Service-booking reminders from services-service: in-app and email. No phone numbers in the text. */
 @Component
-@RequiredArgsConstructor
 @Slf4j
 public class EventReminderConsumer {
 
@@ -24,6 +24,16 @@ public class EventReminderConsumer {
     private final EmailGateway email;
     private final UserClient users;
     private final ObjectMapper json;
+    private final String team;
+
+    public EventReminderConsumer(InAppNotificationService inApp, EmailGateway email, UserClient users, ObjectMapper json,
+                                 @Value("${notification.enquiry-email:contact@bhramankaro.com}") String team) {
+        this.inApp = inApp;
+        this.email = email;
+        this.users = users;
+        this.json = json;
+        this.team = team;
+    }
 
     record Text(String title, String body) {}
 
@@ -40,6 +50,21 @@ public class EventReminderConsumer {
         send(n.path("customerId").asText(""), customerText(n), id, SITE + "/cooks/my-bookings/" + id);
         send(n.path("partnerId").asText(""), partnerText(n), id, n.path("partnerIsCook").asBoolean(false)
                 ? SITE + "/cooks/dashboard" : SITE + "/vendor/bookings/" + id);
+        if ("REPLY_2".equals(n.path("kind").asText())) alertTeam(n);
+    }
+
+    /** Last chance before the request closes: the team can still phone the vendor. */
+    private void alertTeam(JsonNode n) {
+        try {
+            String ref = n.path("bookingRef").asText();
+            String vendor = n.path("partnerName").asText("The vendor");
+            email.send(team, "Call " + vendor + ": request " + ref + " not confirmed", PlainMail.html(
+                    vendor + " has not confirmed request " + ref + " for " + n.path("date").asText() + at(n) + ".\n\n"
+                    + "It will be cancelled automatically at " + n.path("deadline").asText() + ".\n\n"
+                    + "The vendor's number is in admin, under Vendors: https://admin.bhramankaro.com"));
+        } catch (Exception e) {
+            log.warn("Team alert failed for booking {}: {}", n.path("bookingId").asText(), e.getMessage());
+        }
     }
 
     /** null = this reminder isn't for the customer. */
@@ -67,9 +92,9 @@ public class EventReminderConsumer {
         String date = n.path("date").asText("");
         String locality = n.path("locality").asText("");
         return switch (n.path("kind").asText()) {
-            case "REPLY_1", "REPLY_2" -> new Text("Request " + ref + " is waiting for you", "Request " + ref
-                    + (date.isEmpty() ? "" : " for " + date) + " is waiting. Reply by " + n.path("deadline").asText()
-                    + ", or it closes for you.");
+            case "REPLY_1", "REPLY_2" -> new Text(("REPLY_2".equals(n.path("kind").asText()) ? "Last reminder: confirm " : "Please confirm ")
+                    + ref, "A customer is waiting for you to confirm request " + ref + (date.isEmpty() ? "" : " for " + date + at(n))
+                    + ". Reply by " + n.path("deadline").asText() + ", or it will be cancelled automatically.");
             case "VISIT" -> new Text("Site visit tomorrow", "Your site visit for " + ref + " is tomorrow" + at(n)
                     + ". Open the booking for the address.");
             case "TOMORROW" -> new Text("Job tomorrow", "Job " + ref + " is tomorrow" + at(n)
@@ -90,7 +115,7 @@ public class EventReminderConsumer {
         try {
             UserClient.UserInfo u = users.getUser(userId);
             if (u != null && u.email() != null && !u.email().isBlank()) {
-                email.send(u.email(), text.title(), text.body() + "\n\n" + link + "\n\nBhramanKaro");
+                email.send(u.email(), text.title(), PlainMail.html(text.body() + "\n\n" + link + "\n\nBhramanKaro"));
             }
         } catch (Exception e) {
             log.warn("Email reminder failed for booking {}: {}", bookingId, e.getMessage());

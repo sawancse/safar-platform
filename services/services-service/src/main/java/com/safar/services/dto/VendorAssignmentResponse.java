@@ -32,7 +32,8 @@ public record VendorAssignmentResponse(
         String payoutStatus,
         String payoutRef,
         OffsetDateTime payoutAt,
-        String adminNotes
+        String adminNotes,
+        OffsetDateTime respondBy   // a request closes by itself when this passes unanswered
 ) {
     public static VendorAssignmentResponse from(EventBookingVendor a, PartnerVendor v) {
         return from(a, v, null, null);
@@ -65,7 +66,8 @@ public record VendorAssignmentResponse(
                 a.getPayoutStatus(),
                 a.getPayoutRef(),
                 a.getPayoutAt(),
-                a.getAdminNotes()
+                a.getAdminNotes(),
+                a.getRespondBy()
         );
     }
 }

@@ -78,7 +78,7 @@ public class UnpaidBookingExpiryJob {
 
     static String reasonFor(EventBookingStatus status) {
         return switch (status) {
-            case INQUIRY -> "Expired: the vendor did not accept before the service time";
+            case INQUIRY -> EventBookingService.NO_REPLY_REASON;
             case QUOTED -> "Expired: the quote was not confirmed before the service time";
             default -> "Expired: the advance was not paid before the service time";
         };

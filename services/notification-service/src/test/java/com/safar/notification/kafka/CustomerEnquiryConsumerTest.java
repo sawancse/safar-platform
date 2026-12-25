@@ -24,6 +24,12 @@ class CustomerEnquiryConsumerTest {
     }
 
     @Test
+    void typedTextCannotActAsHtml() {
+        consumer.onEnquiry("{\"name\":\"<b>x</b>\",\"phone\":\"+919876543210\",\"serviceType\":\"PANDIT\",\"city\":\"Patna\"}");
+        verify(email).send(any(), any(), contains("Name: &lt;b&gt;x&lt;/b&gt;<br>"));
+    }
+
+    @Test
     void aBadMessageIsSkipped() {
         assertThatCode(() -> consumer.onEnquiry("not json")).doesNotThrowAnyException();
         verifyNoInteractions(email);

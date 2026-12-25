@@ -172,7 +172,7 @@ public class DriverBookingService {
                 .status(VendorAssignmentStatus.ASSIGNED)
                 .source(EventBookingVendor.SOURCE_STOREFRONT)
                 .assignedAt(OffsetDateTime.now())
-                .respondBy(OffsetDateTime.now().plusHours(respondHours))
+                .respondBy(ReplyDeadline.of(OffsetDateTime.now(), respondHours, date, pickup))
                 .payoutPaise(s.vendorPayoutPaise())
                 .adminNotes("Driver trip request from /" + listing.getVendorSlug())
                 .build());
