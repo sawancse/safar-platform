@@ -118,7 +118,7 @@ public class DriverBookingService {
         String service = upper(req.service());
         DriverRateCard.Card card = DriverRateCard.parse(driver.getRateCard());
         DriverRateCard.Trip trip = new DriverRateCard.Trip(service, req.carId(), mode, hours, days, km, pickup);
-        DriverRateCard.Estimate est = DriverRateCard.estimate(card, trip);
+        DriverRateCard.Estimate est = DriverRateCard.estimate(card, trip, card.offerFor(date));
 
         Map<String, Object> customerCar = null;
         if ("DRIVER_ONLY".equals(service)) {
@@ -134,7 +134,7 @@ public class DriverBookingService {
                 .orElseThrow(() -> new IllegalStateException("This partner isn't set up to take bookings yet"));
 
         StorefrontPricing.Split s = StorefrontPricing.split(est.total(), commissionRateService.effectiveRate(listing));
-        Map<String, Object> md = menuDescription(listing, card, trip, est, s, destination, customerCar);
+        Map<String, Object> md = menuDescription(listing, card, trip, est, s, destination, customerCar, card.offerFor(date));
 
         EventBooking booking = EventBooking.builder()
                 .bookingRef(generateRef())
@@ -238,7 +238,7 @@ public class DriverBookingService {
         DriverRateCard.Card card = DriverRateCard.parse((Map<String, Object>) rates);
         DriverRateCard.Trip actual = new DriverRateCard.Trip(String.valueOf(t.get("service")),
                 (String) t.get("carId"), mode, hours, days, km, b.getEventTime());
-        DriverRateCard.Estimate fin = DriverRateCard.estimate(card, actual);
+        DriverRateCard.Estimate fin = DriverRateCard.estimate(card, actual, card.offer());   // snapshot has an offer only if this trip got it
 
         // Keep the partner's accept-time revision as a ratio (e.g. quoted 10% under the card → final 10% under).
         long estimated = md.get("estimate") instanceof Map<?, ?> e ? num(((Map<String, Object>) e).get("total")) : 0;
@@ -436,7 +436,8 @@ public class DriverBookingService {
 
     private static Map<String, Object> menuDescription(ServiceListing l, DriverRateCard.Card card, DriverRateCard.Trip trip,
                                                        DriverRateCard.Estimate est, StorefrontPricing.Split s,
-                                                       String destination, Map<String, Object> customerCar) {
+                                                       String destination, Map<String, Object> customerCar,
+                                                       DriverRateCard.Offer offer) {
         boolean local = "LOCAL".equals(trip.mode());
         boolean withCar = "WITH_CAR".equals(trip.service());
         Map<String, Object> md = new LinkedHashMap<>();
@@ -468,7 +469,7 @@ public class DriverBookingService {
         // Snapshot only the rates this trip uses, so later rate-card edits can't change the bill.
         Map<String, Object> rates = new LinkedHashMap<>();
         if (withCar) {
-            DriverRateCard.Car car = card.car(trip.carId());
+            DriverRateCard.Car car = card.car(trip.carId()).withoutPhotos();
             rates.put("cars", java.util.List.of(DriverRateCard.carMap(car)));
             md.put("serviceLabel", "Car with driver");
             md.put("car", DriverRateCard.carMap(car));
@@ -485,6 +486,10 @@ public class DriverBookingService {
                 default -> "Luxury";
             });
             md.put("transmission", customerCar.get("transmission"));
+        }
+        if (offer != null) {
+            rates.put("offer", offer.toMap());
+            md.put("offer", offer.toMap());
         }
         md.put("rates", rates);
         md.put("estimate", est.toMap());

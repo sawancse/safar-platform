@@ -112,4 +112,53 @@ class DriverRateCardTest {
         var again = DriverRateCard.parse(DriverRateCard.toMap(card()));
         assertThat(again).isEqualTo(card());
     }
+
+    static final String PHOTO = "https://api.bhramankaro.com/api/v1/media/files/service-items/u1/1735100000000-ab12.jpeg";
+
+    static Map<String, Object> offer(int pct) {
+        return new HashMap<>(Map.of("title", "Wedding season offer", "percentOff", pct, "from", "2027-01-01", "to", "2027-01-31"));
+    }
+
+    static DriverRateCard.Card cardWithExtras() {
+        Map<String, Object> car = innovaPerKm();
+        car.put("photos", List.of(PHOTO));
+        return DriverRateCard.parse(Map.of("cars", List.of(car), "photos", List.of(PHOTO), "offer", offer(10)));
+    }
+
+    @Test
+    void offerComesOffBeforeGstAndOnlyInsideItsDates() {
+        var card = cardWithExtras();
+        var trip = new DriverRateCard.Trip("WITH_CAR", "innova", "LOCAL", 8, 1, 40, "10:00");
+        long full = 80 * 1_600 + 30_000;
+        var e = DriverRateCard.estimate(card, trip, card.offerFor(java.time.LocalDate.of(2027, 1, 31)));
+        assertThat(e.subtotal()).isEqualTo(full - full / 10);
+        assertThat(e.gst()).isEqualTo(Math.round((full - full / 10) * 0.05));
+        assertThat(e.lines().stream().mapToLong(DriverRateCard.Line::paise).sum()).isEqualTo(e.subtotal());
+        assertThat(card.offerFor(java.time.LocalDate.of(2026, 12, 31))).isNull();
+        assertThat(card.offerFor(java.time.LocalDate.of(2027, 2, 1))).isNull();
+        assertThat(DriverRateCard.estimate(card, trip, null).subtotal()).isEqualTo(full);
+    }
+
+    @Test
+    void photosAndOfferRoundTripAndSnapshotsDropPhotos() {
+        var card = cardWithExtras();
+        assertThat(DriverRateCard.parse(DriverRateCard.toMap(card))).isEqualTo(card);
+        assertThat(DriverRateCard.carMap(card.car("innova").withoutPhotos())).doesNotContainKey("photos");
+    }
+
+    @Test
+    void refusesBadPhotosAndOffers() {
+        for (String bad : List.of("https://evil.example/a.jpg", "javascript:alert(1)", "http://api.bhramankaro.com/a.jpg", PHOTO + "?x=1")) {
+            assertThatThrownBy(() -> DriverRateCard.parse(Map.of("cars", List.of(innovaPerKm()), "photos", List.of(bad))))
+                    .hasMessageContaining("upload it again");
+        }
+        var nine = java.util.stream.IntStream.range(0, 9).mapToObj(i -> PHOTO.replace("ab12", "ab" + i)).toList();
+        assertThatThrownBy(() -> DriverRateCard.parse(Map.of("cars", List.of(innovaPerKm()), "photos", nine))).hasMessageContaining("at most 8");
+        for (var bad : List.of(Map.of("percentOff", 51), Map.of("percentOff", 0), Map.of("title", ""), Map.of("to", "2026-12-01"),
+                Map.of("to", "2027-12-01"), Map.of("from", "soon"))) {
+            Map<String, Object> o = offer(10);
+            o.putAll(bad);
+            assertThatThrownBy(() -> DriverRateCard.parse(Map.of("cars", List.of(innovaPerKm()), "offer", o))).hasMessageContaining("Offer");
+        }
+    }
 }

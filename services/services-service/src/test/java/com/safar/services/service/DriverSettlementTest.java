@@ -212,4 +212,61 @@ class DriverSettlementTest {
         assertThat(refund.path("attempts").asInt()).isEqualTo(2);
         verify(kafka, times(2)).send(eq("event.booking.refund.requested"), anyString(), anyString());
     }
+
+    @Test
+    void offerCarriesFromTheRequestToTheFinalBill() throws Exception {
+        var date = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).plusDays(5);
+        for (boolean inside : new boolean[]{true, false}) {
+            Map<String, Object> car = DriverRateCardTest.innovaPerKm();
+            car.put("photos", List.of(DriverRateCardTest.PHOTO));
+            var card = DriverRateCard.parse(Map.of("cars", List.of(car), "offer", Map.of("title", "New year offer", "percentOff", 20,
+                    "from", date.plusDays(inside ? 0 : 1).toString(), "to", date.plusDays(9).toString())));
+            var listing = new com.safar.services.entity.DriverAttributes();
+            listing.setId(UUID.randomUUID());
+            listing.setVendorUserId(vendorUser);
+            listing.setBusinessName("Test cars");
+            listing.setStatus(com.safar.services.entity.enums.ServiceListingStatus.VERIFIED);
+            listing.setCities(List.of("Supaul"));
+            listing.setRateCard(DriverRateCard.toMap(card));
+            PartnerVendor pv = new PartnerVendor();
+            pv.setId(stub);
+            when(listingRepo.findById(listing.getId())).thenReturn(Optional.of(listing));
+            when(partnerVendorRepo.findByServiceListingId(listing.getId())).thenReturn(Optional.of(pv));
+            when(commissionRateService.effectiveRate(any())).thenReturn(java.math.BigDecimal.TEN);
+
+            var req = JSON.convertValue(Map.of("service", "WITH_CAR", "carId", "innova", "mode", "LOCAL", "hours", 8, "estKm", 100,
+                    "pickupTime", "10:00", "pickupAddress", "Main road", "city", "Supaul", "customerName", "A", "customerPhone", "9"),
+                    com.safar.services.dto.DriverBookingRequest.class);
+            req = withDate(req, date);
+            var b = service.book(UUID.randomUUID(), listing.getId(), req);
+
+            long full = 100 * 1_600 + 30_000;
+            long sub = inside ? full - full / 5 : full;
+            assertThat(b.getTotalAmountPaise()).isEqualTo(sub + Math.round(sub * 0.05));
+            var md = JSON.readTree(b.getMenuDescription());
+            assertThat(md.has("offer")).isEqualTo(inside);
+            assertThat(md.path("rates").path("cars").get(0).has("photos")).isFalse();
+
+            // The partner has since ended the offer; this trip still gets what it was quoted.
+            listing.setRateCard(DriverRateCard.toMap(DriverRateCard.parse(Map.of("cars", List.of(DriverRateCardTest.innovaPerKm())))));
+            b.setId(bookingId);
+            b.setStatus(EventBookingStatus.ADVANCE_PAID);
+            when(eventRepo.findById(bookingId)).thenReturn(Optional.of(b));
+            var out = service.settle(vendorUser, bookingId, new DriverBookingService.Settlement(0, 200, null, null, 100_00L, 0L, null));
+            long fin = 200 * 1_600 + 30_000;
+            if (inside) fin -= fin / 5;
+            assertThat(out.getTotalAmountPaise()).isEqualTo(fin + Math.round(fin * 0.05) + 100_00);   // no discount on tolls
+        }
+    }
+
+    private static com.safar.services.dto.DriverBookingRequest withDate(com.safar.services.dto.DriverBookingRequest r, java.time.LocalDate d) throws Exception {
+        var parts = com.safar.services.dto.DriverBookingRequest.class.getRecordComponents();
+        Object[] args = new Object[parts.length];
+        Class<?>[] types = new Class<?>[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            types[i] = parts[i].getType();
+            args[i] = parts[i].getName().equals("date") ? d : parts[i].getAccessor().invoke(r);
+        }
+        return com.safar.services.dto.DriverBookingRequest.class.getDeclaredConstructor(types).newInstance(args);
+    }
 }

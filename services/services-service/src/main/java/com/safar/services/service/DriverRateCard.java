@@ -1,5 +1,8 @@
 package com.safar.services.service;
 
+import java.net.URI;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,6 +25,10 @@ import java.util.Set;
  *  Tolls, parking and state permits are never in the estimate; the partner adds
  *  what they paid at settlement (pass-through, no GST).
  *
+ * The partner can also add photos (per car, plus a general gallery) and one seasonal
+ * {@link Offer}: a percentage off the trip price before GST, for trips that start inside
+ * its dates. A booking keeps the offer it was quoted with, through to the final bill.
+ *
  * The same engine prices the estimate (estimated km) and the final bill (odometer km).
  * Keep in sync with safar-web lib/driver-rates.ts.
  */
@@ -34,6 +41,13 @@ public final class DriverRateCard {
     public static final int MAX_CARS = 10;
     public static final int MAX_KM_PER_DAY = 1500;
     public static final int MAX_DAYS = 15;
+
+    public static final int MAX_PHOTOS = 8;             // per car, and in the gallery
+    public static final int MAX_OFFER_PCT = 50;
+    public static final int MAX_OFFER_DAYS = 184;
+
+    /** Photos must be files on our own media storage, never an outside site. */
+    private static final Set<String> PHOTO_HOSTS = Set.of("api.bhramankaro.com", "localhost", "d1pei2hufbgxoj.cloudfront.net");
 
     static final Set<String> CAR_TYPES = Set.of("HATCHBACK", "SEDAN", "SUV", "MUV", "LUXURY", "TEMPO_TRAVELLER");
     static final Set<String> FUEL_TYPES = Set.of("PETROL", "DIESEL", "CNG", "EV");
@@ -49,9 +63,34 @@ public final class DriverRateCard {
                       String pricing, long perKmPaise, int minKmLocal, int minKmPerDay,
                       long dailyRentPaise, int kmIncludedPerDay, long extraKmPaise,
                       long driverAllowancePaise, long nightAllowancePaise,
-                      String fuel, double mileageKmpl, long fuelPricePaise) {}
+                      String fuel, double mileageKmpl, long fuelPricePaise, List<String> photos) {
+        /** For booking snapshots, which only need the prices. */
+        public Car withoutPhotos() {
+            return new Car(id, name, carType, seats, fuelType, ac, pricing, perKmPaise, minKmLocal, minKmPerDay,
+                    dailyRentPaise, kmIncludedPerDay, extraKmPaise, driverAllowancePaise, nightAllowancePaise,
+                    fuel, mileageKmpl, fuelPricePaise, List.of());
+        }
+    }
 
-    public record Card(DriverOnly driverOnly, List<Car> cars, String terms) {
+    /** Percentage off trips that start between two dates (both included). */
+    public record Offer(String title, int percentOff, LocalDate from, LocalDate to) {
+        public boolean covers(LocalDate tripDate) {
+            return tripDate != null && !tripDate.isBefore(from) && !tripDate.isAfter(to);
+        }
+        public Map<String, Object> toMap() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("title", title);
+            m.put("percentOff", percentOff);
+            m.put("from", from.toString());
+            m.put("to", to.toString());
+            return m;
+        }
+    }
+
+    public record Card(DriverOnly driverOnly, List<Car> cars, String terms, List<String> photos, Offer offer) {
+        public Card(DriverOnly driverOnly, List<Car> cars, String terms) { this(driverOnly, cars, terms, List.of(), null); }
+        /** The offer for a trip starting on this date, or null. */
+        public Offer offerFor(LocalDate tripDate) { return offer != null && offer.covers(tripDate) ? offer : null; }
         public boolean offersDriverOnly() { return driverOnly != null; }
         public Car car(String id) {
             if (cars != null) for (Car c : cars) if (c.id().equals(id)) return c;
@@ -89,7 +128,51 @@ public final class DriverRateCard {
         }
         String terms = str(m.get("terms"));
         if (terms != null && terms.length() > 1000) throw new IllegalArgumentException("Keep the terms under 1000 characters");
-        return new Card(d, List.copyOf(cars), terms);
+        return new Card(d, List.copyOf(cars), terms, photos(m.get("photos"), "Gallery"), parseOffer(m.get("offer")));
+    }
+
+    private static Offer parseOffer(Object o) {
+        if (!(o instanceof Map<?, ?> raw)) return null;
+        Map<String, Object> x = new LinkedHashMap<>();
+        raw.forEach((k, v) -> x.put(String.valueOf(k), v));
+        String title = str(x.get("title"));
+        if (title == null || title.length() < 3 || title.length() > 60) {
+            throw new IllegalArgumentException("Offer: give it a name of 3 to 60 characters");
+        }
+        int pct = intVal(x, "percentOff", 1, MAX_OFFER_PCT, "Offer: percentage off");
+        LocalDate from = date(x.get("from"), "Offer: choose the first trip date");
+        LocalDate to = date(x.get("to"), "Offer: choose the last trip date");
+        if (to.isBefore(from)) throw new IllegalArgumentException("Offer: the last date is before the first date");
+        if (ChronoUnit.DAYS.between(from, to) > MAX_OFFER_DAYS) {
+            throw new IllegalArgumentException("Offer: it can run for up to 6 months");
+        }
+        return new Offer(title, pct, from, to);
+    }
+
+    private static LocalDate date(Object o, String error) {
+        try { return LocalDate.parse(String.valueOf(o)); } catch (Exception e) { throw new IllegalArgumentException(error); }
+    }
+
+    private static List<String> photos(Object o, String label) {
+        if (!(o instanceof List<?> list)) return List.of();
+        List<String> urls = list.stream().map(DriverRateCard::str).filter(u -> u != null && !u.isEmpty()).distinct().toList();
+        if (urls.size() > MAX_PHOTOS) throw new IllegalArgumentException(label + ": add at most " + MAX_PHOTOS + " photos");
+        for (String u : urls) {
+            if (!isOurPhoto(u)) throw new IllegalArgumentException(label + ": one of the photos could not be added. Please upload it again");
+        }
+        return urls;
+    }
+
+    private static boolean isOurPhoto(String url) {
+        try {
+            URI u = URI.create(url);
+            String host = u.getHost() == null ? "" : u.getHost().toLowerCase(java.util.Locale.ROOT);
+            boolean scheme = "https".equals(u.getScheme()) || ("http".equals(u.getScheme()) && "localhost".equals(host));
+            return url.length() <= 500 && scheme && PHOTO_HOSTS.contains(host)
+                    && u.getUserInfo() == null && u.getQuery() == null && u.getFragment() == null;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     private static Car parseCar(Map<String, Object> x, int n) {
@@ -127,7 +210,7 @@ public final class DriverRateCard {
             fuelPrice = money(x, "fuelPricePaise", 5_00, 250_00, label + ": fuel price per litre" + ("EV".equals(fuelType) ? "/kWh" : ""));
         }
         return new Car(id, name.trim(), carType, seats, fuelType, ac, pricing, perKm, minLocal, minDay,
-                daily, kmIncl, extraKm, da, na, fuel, kmpl, fuelPrice);
+                daily, kmIncl, extraKm, da, na, fuel, kmpl, fuelPrice, photos(x.get("photos"), label));
     }
 
     /** Rate card back to plain JSON (stored and served). */
@@ -149,6 +232,8 @@ public final class DriverRateCard {
         for (Car car : c.cars()) cars.add(carMap(car));
         m.put("cars", cars);
         if (c.terms() != null) m.put("terms", c.terms());
+        if (!c.photos().isEmpty()) m.put("photos", c.photos());
+        if (c.offer() != null) m.put("offer", c.offer().toMap());
         return m;
     }
 
@@ -177,6 +262,7 @@ public final class DriverRateCard {
             cm.put("mileageKmpl", car.mileageKmpl());
             cm.put("fuelPricePaise", car.fuelPricePaise());
         }
+        if (!car.photos().isEmpty()) cm.put("photos", car.photos());
         return cm;
     }
 
@@ -203,6 +289,11 @@ public final class DriverRateCard {
     }
 
     public static Estimate estimate(Card card, Trip t) {
+        return estimate(card, t, null);
+    }
+
+    /** @param offer the offer this trip gets ({@link Card#offerFor}), or null for full price */
+    public static Estimate estimate(Card card, Trip t, Offer offer) {
         boolean local = "LOCAL".equals(t.mode());
         if (!local && !"OUTSTATION".equals(t.mode())) throw new IllegalArgumentException("Choose in-city or outstation");
         int days = local ? 1 : t.days();
@@ -270,6 +361,11 @@ public final class DriverRateCard {
         }
 
         long subtotal = lines.stream().mapToLong(Line::paise).sum();
+        if (offer != null) {
+            long off = Math.round(subtotal * offer.percentOff() / 100.0);
+            lines.add(new Line(offer.title() + " (" + offer.percentOff() + "% off)", -off));
+            subtotal -= off;
+        }
         long gst = Math.round(subtotal * gstPct / 100.0);
         return new Estimate(List.copyOf(lines), subtotal, gstPct, gst, subtotal + gst, List.copyOf(notes));
     }
@@ -277,6 +373,7 @@ public final class DriverRateCard {
     // ── helpers ──────────────────────────────────────────────
 
     static String rupees(long paise) {
+        if (paise < 0) return "-" + rupees(-paise);
         long r = paise / 100, p = paise % 100;
         String s = String.format(java.util.Locale.ENGLISH, "%,d", r);
         return "₹" + (p == 0 ? s : s + "." + String.format("%02d", p));

@@ -173,7 +173,14 @@ public class ServiceListingService {
         if (existing.getStatus() == ServiceListingStatus.SUSPENDED) {
             throw new IllegalStateException("Cannot edit a SUSPENDED listing — contact support");
         }
-        d.setRateCard(DriverRateCard.toMap(DriverRateCard.parse(body)));
+        DriverRateCard.Card card = DriverRateCard.parse(body);
+        if (card.offer() != null) {
+            if (card.offer().to().isBefore(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")))) {
+                throw new IllegalArgumentException("Offer: the last trip date has already passed");
+            }
+            com.safar.services.privacy.PublicText.check("offer name", card.offer().title(), null);
+        }
+        d.setRateCard(DriverRateCard.toMap(card));
         ServiceListing saved = repo.save(d);
         log.info("Driver rate card updated on listing {} by vendor {}", listingId, vendorUserId);
         return saved;
@@ -211,10 +218,13 @@ public class ServiceListingService {
             (MATERIAL_FIELDS.contains(entry.getKey()) ? material : nonMaterial).put(entry.getKey(), entry.getValue());
         }
 
+        boolean nameCancelled = checkNewName(existing, material);
+
         // Non-material edits apply immediately
         if (!nonMaterial.isEmpty()) applyPatch(existing, nonMaterial);
 
         // Material edits go into pending_changes JSON; admin must approve
+        if (nameCancelled) dropPendingName(existing);
         if (!material.isEmpty()) {
             try {
                 Map<String, Object> existingPending = readPendingChanges(existing);
@@ -235,6 +245,38 @@ public class ServiceListingService {
         log.info("Updated {} listing {} by vendor {} ({} non-material applied, {} material pending)",
                 existing.getStatus(), saved.getId(), vendorUserId, nonMaterial.size(), material.size());
         return saved;
+    }
+
+    /**
+     * A new business name must be usable. Asking for the name the listing already has is not a
+     * change: it is taken out of the edit, and true is returned so a waiting rename is withdrawn.
+     */
+    private static boolean checkNewName(ServiceListing existing, Map<String, Object> material) {
+        if (!material.containsKey("businessName")) return false;
+        String name = String.valueOf(material.get("businessName")).trim().replaceAll("\\s+", " ");
+        if (name.equals(existing.getBusinessName())) {
+            material.remove("businessName");
+            return true;
+        }
+        if (name.length() < 3 || name.length() > 100) {
+            throw new IllegalArgumentException("Business name must be 3 to 100 characters");
+        }
+        material.put("businessName", name);
+        return false;
+    }
+
+    private void dropPendingName(ServiceListing existing) {
+        Map<String, Object> pending = readPendingChanges(existing);
+        if (pending.remove("businessName") == null) return;
+        try {
+            existing.setPendingChanges(pending.isEmpty() ? null : objectMapper.writeValueAsString(pending));
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Could not withdraw the new name: " + e.getMessage(), e);
+        }
+        if (pending.isEmpty()) {
+            existing.setHasPendingChanges(false);
+            existing.setPendingChangesSubmittedAt(null);
+        }
     }
 
     private void applyPatch(ServiceListing existing, Map<String, Object> patch) {
@@ -270,6 +312,12 @@ public class ServiceListingService {
         listing.setPendingChanges(null);
         listing.setPendingChangesSubmittedAt(null);
         ServiceListing saved = repo.save(listing);
+        if (changes.containsKey("businessName")) {   // booking screens read the name from the vendor record
+            partnerVendorRepo.findByServiceListingId(listingId).ifPresent(v -> {
+                v.setBusinessName(saved.getBusinessName());
+                partnerVendorRepo.save(v);
+            });
+        }
         log.info("Approved pending changes ({} fields) on listing {} by admin {}",
                 changes.size(), listingId, adminUserId);
         return saved;
