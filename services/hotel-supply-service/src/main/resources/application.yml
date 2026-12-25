@@ -69,7 +69,7 @@ hotels:
     base-url: ${LITEAPI_BASE_URL:https://api.liteapi.travel/v3.0}
     book-url: ${LITEAPI_BOOK_URL:https://book.liteapi.travel/v3.0}
     payment-method: ${LITEAPI_PAYMENT_METHOD:ACC_CREDIT_CARD}   # ACC_CREDIT_CARD | WALLET | CREDIT
-    use-payment-sdk: ${LITEAPI_USE_PAYMENT_SDK:true}   # usePaymentSdk flag sent at prebook
+    use-payment-sdk: ${LITEAPI_USE_PAYMENT_SDK:false}   # true only when the guest pays in LiteAPI's own form
     timeout-seconds: ${LITEAPI_TIMEOUT_SECONDS:20}
     max-rates-per-hotel: 5
     margin: ${LITEAPI_MARGIN:3}                     # % LiteAPI adds to its price; 0 is refused at prebook

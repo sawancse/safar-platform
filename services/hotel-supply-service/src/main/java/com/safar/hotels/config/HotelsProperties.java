@@ -41,8 +41,8 @@ public class HotelsProperties {
         private String baseUrl = "https://api.liteapi.travel/v3.0";
         private String bookUrl = "https://book.liteapi.travel/v3.0";
         private String paymentMethod = "ACC_CREDIT_CARD";
-        /** Sent as usePaymentSdk at prebook. true since 2026-12-21 (user request, after book code 5000). */
-        private boolean usePaymentSdk = true;
+        /** Sent as usePaymentSdk at prebook. false: guests pay us, LiteAPI charges our card (their advice, 2026-12-25). */
+        private boolean usePaymentSdk = false;
         private int timeoutSeconds = 20;
         private int maxRatesPerHotel = 5;
         /** LiteAPI's own margin in % on search prices. 0 is refused at prebook (code 2001,
