@@ -800,6 +800,12 @@ export const adminApi = {
   listVendorLeads(token: string) {
     return axios.get(`${BASE}/services/admin/leads`, { headers: authHeaders(token) }).then(r => r.data);
   },
+  listEnquiries(token: string) {
+    return axios.get(`${BASE}/services/admin/enquiries`, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  updateEnquiry(id: number, body: { status: string; note?: string }, token: string) {
+    return axios.post(`${BASE}/services/admin/enquiries/${id}`, body, { headers: authHeaders(token) }).then(r => r.data);
+  },
   listWhatsAppConsents(token: string) {
     return axios.get(`${BASE}/services/admin/whatsapp-consents`, { headers: authHeaders(token) }).then(r => r.data);
   },

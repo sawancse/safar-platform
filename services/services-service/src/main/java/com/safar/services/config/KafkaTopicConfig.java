@@ -13,6 +13,11 @@ public class KafkaTopicConfig {
     }
 
     @Bean
+    public NewTopic customerEnquiryCreatedTopic() {
+        return new NewTopic("customer.enquiry.created", 1, (short) 1);
+    }
+
+    @Bean
     public NewTopic chefBookingCreatedTopic() {
         return new NewTopic("chef.booking.created", 1, (short) 1);
     }

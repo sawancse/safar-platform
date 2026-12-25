@@ -244,6 +244,14 @@ class JwtAuthFilterTest {
     }
 
     @Test
+    void customerEnquiry_onlySendingIsPublic() {
+        assertThat(forwarded(MockServerHttpRequest.post("/api/v1/services/enquiries").build())).isNotNull();
+        assertThat(forwarded(MockServerHttpRequest.get("/api/v1/services/enquiries").build())).isNull();
+        assertThat(forwarded(MockServerHttpRequest.get("/api/v1/services/admin/enquiries").build())).isNull();
+        assertThat(forwarded(MockServerHttpRequest.post("/api/v1/services/admin/enquiries/1").build())).isNull();
+    }
+
+    @Test
     void internalPaths_blockedEvenWithToken() {
         for (String p : new String[]{"/api/v1/internal/bookings/x", "/api/v1/%69nternal/bookings/x",
                 "/api/v1/internal;a=b/bookings/x", "/api/v1/messages/internal",

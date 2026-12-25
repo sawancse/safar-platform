@@ -450,7 +450,7 @@ spring:
         - id: service-qr
           uri: ${CHEF_SERVICE_URL:http://localhost:8093}
           predicates:
-            - Path=/api/v1/services/qr/**,/api/v1/services/whatsapp/**
+            - Path=/api/v1/services/qr/**,/api/v1/services/whatsapp/**,/api/v1/services/enquiries
 
         # ── Flights (flight-service) ──────────────────────────────────────
         - id: flights

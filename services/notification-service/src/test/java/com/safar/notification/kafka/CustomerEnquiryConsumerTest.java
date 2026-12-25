@@ -1,0 +1,31 @@
+package com.safar.notification.kafka;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.safar.notification.service.EmailGateway;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+class CustomerEnquiryConsumerTest {
+
+    private final EmailGateway email = mock(EmailGateway.class);
+    private final CustomerEnquiryConsumer consumer = new CustomerEnquiryConsumer(email, new ObjectMapper(), "team@example.com");
+
+    @Test
+    void emailsTheTeamWithoutEmptyLines() {
+        consumer.onEnquiry("{\"name\":\"Asha\",\"phone\":\"+919876543210\",\"serviceType\":\"DRIVER_HIRE\",\"city\":\"Supaul\",\"eventDate\":\"\"}");
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(email).send(eq("team@example.com"), eq("New customer request: driver hire in Supaul"), body.capture());
+        assertThat(body.getValue()).contains("Phone: +919876543210").doesNotContain("Date:");
+    }
+
+    @Test
+    void aBadMessageIsSkipped() {
+        assertThatCode(() -> consumer.onEnquiry("not json")).doesNotThrowAnyException();
+        verifyNoInteractions(email);
+    }
+}

@@ -20,6 +20,7 @@ import {
   FormatPainterOutlined,
   BuildOutlined,
   ToolOutlined,
+  CustomerServiceOutlined,
 } from '@ant-design/icons';
 import Logo from './Logo';
 
@@ -45,6 +46,7 @@ const menuItems = [
   { key: '/service-listings',icon: <SafetyOutlined />,    label: 'Service Listings' },
   { key: '/commission-rates', icon: <FundOutlined />,     label: 'Commission Rates' },
   { key: '/hotel-supply',    icon: <span>🏨</span>,         label: 'Hotel Supply' },
+  { key: '/enquiries',       icon: <CustomerServiceOutlined />, label: 'Customer Requests' },
   { key: '/vendor-leads',    icon: <ShopOutlined />,       label: 'Vendor Leads' },
   { key: '/vendor-invites',  icon: <ApiOutlined />,        label: 'Vendor Invites' },
   { key: '/insurance-leads', icon: <SafetyOutlined />,     label: 'Insurance Leads' },
