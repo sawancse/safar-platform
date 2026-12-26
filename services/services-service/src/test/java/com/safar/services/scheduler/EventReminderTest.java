@@ -3,6 +3,7 @@ package com.safar.services.scheduler;
 import com.safar.services.entity.EventBooking;
 import com.safar.services.entity.EventBookingVendor;
 import com.safar.services.entity.PartnerVendor;
+import com.safar.services.entity.ServiceListing;
 import com.safar.services.entity.enums.EventBookingStatus;
 import com.safar.services.entity.enums.VendorAssignmentStatus;
 import com.safar.services.repository.BookingReminderRepository;
@@ -10,6 +11,7 @@ import com.safar.services.repository.ChefProfileRepository;
 import com.safar.services.repository.EventBookingRepository;
 import com.safar.services.repository.EventBookingVendorRepository;
 import com.safar.services.repository.PartnerVendorRepository;
+import com.safar.services.repository.ServiceListingRepository;
 import com.safar.services.scheduler.EventReminderRules.Kind;
 import com.safar.services.service.ResilientKafkaService;
 import org.junit.jupiter.api.Test;
@@ -86,16 +88,17 @@ class EventReminderTest {
     }
 
     private static Kind reply(EventBooking b, EventBookingVendor a, String now) {
-        EventReminderRules.Due d = EventReminderRules.replyDue(b, a, at(now));
+        EventReminderRules.Due d = EventReminderRules.replyDue(b, a, at(now), 12);
         return d == null ? null : d.kind();
     }
 
     @Test
-    void vendorReply_halfwayThenTwoHoursBefore() {
+    void vendorReply_afterTwoHoursThenTwoHoursBefore() {
         EventBooking b = paid("2026-12-30", "19:00");
         b.setStatus(EventBookingStatus.INQUIRY);
         EventBookingVendor a = asked("2026-12-25T08:00", "2026-12-25T20:00");
-        assertThat(reply(b, a, "2026-12-25T13:59")).isNull();
+        assertThat(reply(b, a, "2026-12-25T09:59")).isNull();
+        assertThat(reply(b, a, "2026-12-25T10:00")).isEqualTo(Kind.REPLY_1);
         assertThat(reply(b, a, "2026-12-25T14:00")).isEqualTo(Kind.REPLY_1);
         assertThat(reply(b, a, "2026-12-25T18:00")).isEqualTo(Kind.REPLY_2);
         assertThat(reply(b, a, "2026-12-25T20:00")).as("already closed").isNull();
@@ -126,14 +129,66 @@ class EventReminderTest {
         EventBookingVendorRepository assignments = mock(EventBookingVendorRepository.class);
         BookingReminderRepository reminders = mock(BookingReminderRepository.class);
         ResilientKafkaService kafka = mock(ResilientKafkaService.class);
-        when(events.findForReminders(any(), any(), any())).thenReturn(List.of(request, booked));
-        when(assignments.findFirstByEventBookingIdAndStatusNot(request.getId(), VendorAssignmentStatus.CANCELLED))
-                .thenReturn(Optional.of(asked("2026-12-25T08:00", "2026-12-25T20:00")));
+        ServiceListingRepository listings = mock(ServiceListingRepository.class);
+        EventBookingVendor waiting = asked("2026-12-25T08:00", "2026-12-25T20:00");
+        waiting.setEventBookingId(request.getId());
+        when(assignments.findByStatusAndRespondByAfter(eq(VendorAssignmentStatus.ASSIGNED), any())).thenReturn(List.of(waiting));
+        when(events.findById(request.getId())).thenReturn(Optional.of(request));
         when(reminders.claim(any(), any(), any())).thenReturn(1);
         EventReminderJob job = new EventReminderJob(events, assignments, mock(PartnerVendorRepository.class),
-                mock(ChefProfileRepository.class), reminders, kafka, false, true, "");
+                mock(ChefProfileRepository.class), reminders, listings, kafka, 12, false, true, "");
         assertThat(job.run(at("2026-12-25T18:10"))).isEqualTo(1);
         verify(kafka).send(any(), eq(request.getId().toString()), contains("REPLY_2"));
+        verify(events, never()).findForReminders(any(), any(), any());
+    }
+
+    @Test
+    void paidBooking_countsFromThePayment() {
+        EventBooking b = paid("2026-12-30", "19:00");
+        EventBookingVendor a = asked("2026-12-24T08:00", "2026-12-25T21:00");   // ordered a day earlier, paid at 09:00
+        assertThat(reply(b, a, "2026-12-25T10:59")).isNull();
+        assertThat(reply(b, a, "2026-12-25T11:00")).isEqualTo(Kind.REPLY_1);
+    }
+
+    @Test
+    void firstAlert_suggestsOtherVendors_butNotTheSamePerson() {
+        EventBooking b = paid("2026-12-30", "19:00");
+        b.setStatus(EventBookingStatus.INQUIRY);
+        b.setCity("Supaul");
+        ServiceListing mine = listing(UUID.randomUUID(), "Mine", "mine"), sameOwner = listing(mine.getVendorUserId(), "Mine 2", "mine-2"),
+                other = listing(UUID.randomUUID(), "Sharma Tent", "sharma-tent");
+        UUID mineId = mine.getId(), otherId = other.getId();   // read before stubbing: these are mocks too
+        b.setServiceListingId(mineId);
+        EventBookingVendor a = asked("2026-12-25T08:00", "2026-12-25T20:00");
+        a.setEventBookingId(b.getId());
+        EventBookingRepository events = mock(EventBookingRepository.class);
+        EventBookingVendorRepository assignments = mock(EventBookingVendorRepository.class);
+        BookingReminderRepository reminders = mock(BookingReminderRepository.class);
+        ServiceListingRepository listings = mock(ServiceListingRepository.class);
+        ResilientKafkaService kafka = mock(ResilientKafkaService.class);
+        when(assignments.findByStatusAndRespondByAfter(any(), any())).thenReturn(List.of(a));
+        when(events.findById(b.getId())).thenReturn(Optional.of(b));
+        when(reminders.claim(any(), any(), any())).thenReturn(1);
+        when(listings.findById(mineId)).thenReturn(Optional.of(mine));
+        when(listings.findVerifiedIdsAvailableOn(b.getEventDate(), "TENT_HOUSE", "Supaul")).thenReturn(List.of(otherId));
+        when(listings.findAllById(any())).thenReturn(List.of(mine, sameOwner, other));
+        EventReminderJob job = new EventReminderJob(events, assignments, mock(PartnerVendorRepository.class),
+                mock(ChefProfileRepository.class), reminders, listings, kafka, 12, false, true, "");
+        assertThat(job.run(at("2026-12-25T10:05"))).isEqualTo(1);
+        ArgumentCaptor<String> sent = ArgumentCaptor.forClass(String.class);
+        verify(kafka).send(any(), any(), sent.capture());
+        assertThat(sent.getValue()).contains("REPLY_1", "sharma-tent", "\"paid\":false").doesNotContain("mine");
+    }
+
+    private static ServiceListing listing(UUID owner, String name, String slug) {
+        ServiceListing l = mock(ServiceListing.class);
+        UUID id = UUID.randomUUID();
+        lenient().when(l.getId()).thenReturn(id);
+        lenient().when(l.getVendorUserId()).thenReturn(owner);
+        lenient().when(l.getServiceType()).thenReturn("TENT_HOUSE");
+        lenient().when(l.getBusinessName()).thenReturn(name);
+        lenient().when(l.getVendorSlug()).thenReturn(slug);
+        return l;
     }
 
     @Test
@@ -195,7 +250,7 @@ class EventReminderTest {
         Set<String> claimed = new HashSet<>();
         when(reminders.claim(any(), any(), any())).thenAnswer(i -> claimed.add("" + i.getArgument(0) + i.getArgument(1) + i.getArgument(2)) ? 1 : 0);
         EventReminderJob job = new EventReminderJob(events, assignments, vendors, mock(ChefProfileRepository.class),
-                reminders, kafka, true, true, "2026-12-01T00:00:00+05:30");
+                reminders, mock(ServiceListingRepository.class), kafka, 12, true, true, "2026-12-01T00:00:00+05:30");
 
         assertThat(job.run(at("2026-12-25T18:00"))).isEqualTo(1);
         assertThat(job.run(at("2026-12-25T18:10"))).isZero();
@@ -207,7 +262,7 @@ class EventReminderTest {
     @Test
     void switchedOff_readsNothing() {
         EventBookingRepository events = mock(EventBookingRepository.class);
-        new EventReminderJob(events, null, null, null, null, null, false, false, "").run();
+        new EventReminderJob(events, null, null, null, null, null, null, 12, false, false, "").run();
         verifyNoInteractions(events);
     }
 }

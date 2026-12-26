@@ -24,6 +24,9 @@ public interface EventBookingVendorRepository extends JpaRepository<EventBooking
                                                                      String source,
                                                                      java.time.OffsetDateTime cutoff);
 
+    /** Assignments the vendor can still answer. */
+    List<EventBookingVendor> findByStatusAndRespondByAfter(VendorAssignmentStatus status, java.time.OffsetDateTime now);
+
     List<EventBookingVendor> findByEventBookingIdAndStatusAndSource(UUID eventBookingId,
                                                                     VendorAssignmentStatus status,
                                                                     String source);

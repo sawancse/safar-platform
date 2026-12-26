@@ -35,7 +35,10 @@ public class EventReminderConsumer {
         this.team = team;
     }
 
-    record Text(String title, String body) {}
+    /** @param more only in the email, e.g. links */
+    record Text(String title, String body, String more) {
+        Text(String title, String body) { this(title, body, ""); }
+    }
 
     @KafkaListener(topics = "event.booking.reminder", groupId = "notification-event-reminder-group")
     public void onReminder(String message) {
@@ -50,17 +53,22 @@ public class EventReminderConsumer {
         send(n.path("customerId").asText(""), customerText(n), id, SITE + "/cooks/my-bookings/" + id);
         send(n.path("partnerId").asText(""), partnerText(n), id, n.path("partnerIsCook").asBoolean(false)
                 ? SITE + "/cooks/dashboard" : SITE + "/vendor/bookings/" + id);
-        if ("REPLY_2".equals(n.path("kind").asText())) alertTeam(n);
+        String kind = n.path("kind").asText();
+        if ("REPLY_1".equals(kind) || "REPLY_2".equals(kind)) alertTeam(n, "REPLY_2".equals(kind));
     }
 
-    /** Last chance before the request closes: the team can still phone the vendor. */
-    private void alertTeam(JsonNode n) {
+    /** The vendor has been silent for two hours, or the time is nearly up: the team can still phone them. */
+    private void alertTeam(JsonNode n, boolean last) {
         try {
             String ref = n.path("bookingRef").asText();
             String vendor = n.path("partnerName").asText("The vendor");
-            email.send(team, "Call " + vendor + ": request " + ref + " not confirmed", PlainMail.html(
-                    vendor + " has not confirmed request " + ref + " for " + n.path("date").asText() + at(n) + ".\n\n"
-                    + "It will be cancelled automatically at " + n.path("deadline").asText() + ".\n\n"
+            boolean paid = n.path("paid").asBoolean(false);
+            String what = paid ? "paid booking" : "request";
+            email.send(team, (last ? "Last chance: call " : "Call ") + vendor + ": " + what + " " + ref + " not confirmed", PlainMail.html(
+                    vendor + " has not confirmed " + what + " " + ref + " for " + n.path("date").asText() + at(n) + ".\n\n"
+                    + (paid ? "The customer has already paid. If the vendor doesn't accept by " + n.path("deadline").asText()
+                            + ", you must find another partner.\n\n"
+                            : "It will be cancelled automatically at " + n.path("deadline").asText() + ".\n\n")
                     + "The vendor's number is in admin, under Vendors: https://admin.bhramankaro.com"));
         } catch (Exception e) {
             log.warn("Team alert failed for booking {}: {}", n.path("bookingId").asText(), e.getMessage());
@@ -73,6 +81,7 @@ public class EventReminderConsumer {
         String vendor = n.path("partnerName").asText("Your vendor");
         String date = n.path("date").asText("");
         return switch (n.path("kind").asText()) {
+            case "REPLY_1" -> waiting(n, ref, vendor, date);
             case "ADVANCE_1", "ADVANCE_2" -> new Text("Pay the advance to confirm " + ref, "Your booking " + ref + " with "
                     + vendor + " is waiting. Pay " + inr(n, "advancePaise") + " to confirm"
                     + (date.isEmpty() ? "." : " " + date + "."));
@@ -86,6 +95,24 @@ public class EventReminderConsumer {
         };
     }
 
+    /** Tells the customer nobody has forgotten them, and who else they could ask. */
+    private static Text waiting(JsonNode n, String ref, String vendor, String date) {
+        String body = vendor + " hasn't confirmed " + ref + (date.isEmpty() ? "" : " for " + date)
+                + " yet. We have reminded them and told our team. They can reply until " + n.path("deadline").asText() + ".";
+        if (n.path("paid").asBoolean(false)) {
+            return new Text("Still waiting for " + vendor, body + " If they can't take it, we will look for another partner for you.");
+        }
+        StringBuilder names = new StringBuilder();
+        StringBuilder links = new StringBuilder();
+        for (JsonNode o : n.path("others")) {
+            names.append(names.isEmpty() ? "" : ", ").append(o.path("name").asText());
+            links.append("\n").append(o.path("name").asText()).append(": ").append(SITE).append("/services/storefront/").append(o.path("slug").asText());
+        }
+        return names.isEmpty() ? new Text("Still waiting for " + vendor, body)
+                : new Text("Still waiting for " + vendor, body + " Don't want to wait? You can also ask " + names
+                        + ". Please cancel this request before you book someone else.", "\n\nOther vendors near you:" + links);
+    }
+
     /** null = this reminder isn't for the vendor or cook. */
     static Text partnerText(JsonNode n) {
         String ref = n.path("bookingRef").asText();
@@ -93,8 +120,10 @@ public class EventReminderConsumer {
         String locality = n.path("locality").asText("");
         return switch (n.path("kind").asText()) {
             case "REPLY_1", "REPLY_2" -> new Text(("REPLY_2".equals(n.path("kind").asText()) ? "Last reminder: confirm " : "Please confirm ")
-                    + ref, "A customer is waiting for you to confirm request " + ref + (date.isEmpty() ? "" : " for " + date + at(n))
-                    + ". Reply by " + n.path("deadline").asText() + ", or it will be cancelled automatically.");
+                    + ref, "A customer is waiting for you to confirm " + (n.path("paid").asBoolean(false) ? "paid booking " : "request ") + ref + (date.isEmpty() ? "" : " for " + date + at(n))
+                    + ". Reply by " + n.path("deadline").asText()
+                    + (n.path("paid").asBoolean(false) ? ", or we will give the job to another partner."
+                            : ", or it will be cancelled automatically."));
             case "VISIT" -> new Text("Site visit tomorrow", "Your site visit for " + ref + " is tomorrow" + at(n)
                     + ". Open the booking for the address.");
             case "TOMORROW" -> new Text("Job tomorrow", "Job " + ref + " is tomorrow" + at(n)
@@ -115,7 +144,7 @@ public class EventReminderConsumer {
         try {
             UserClient.UserInfo u = users.getUser(userId);
             if (u != null && u.email() != null && !u.email().isBlank()) {
-                email.send(u.email(), text.title(), PlainMail.html(text.body() + "\n\n" + link + "\n\nBhramanKaro"));
+                email.send(u.email(), text.title(), PlainMail.html(text.body() + text.more() + "\n\nYour booking: " + link + "\n\nBhramanKaro"));
             }
         } catch (Exception e) {
             log.warn("Email reminder failed for booking {}: {}", bookingId, e.getMessage());

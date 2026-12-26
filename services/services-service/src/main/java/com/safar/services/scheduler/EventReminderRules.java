@@ -30,6 +30,8 @@ final class EventReminderRules {
     private static final LocalTime DAY_END = LocalTime.of(21, 0);
     private static final LocalTime REPLY_START = LocalTime.of(7, 0);
     private static final LocalTime REPLY_END = LocalTime.of(22, 0);
+    /** A vendor silent for this long is reminded, and our team and the customer are told. */
+    private static final Duration FIRST_REPLY = Duration.ofHours(2);
     private static final Duration LAST_REPLY = Duration.ofHours(2);
     private static final LocalTime EVENING = LocalTime.of(18, 0);
 
@@ -92,23 +94,29 @@ final class EventReminderRules {
     }
 
     /**
-     * The vendor still has to confirm a request: one reminder halfway, a last one shortly before the
-     * deadline. Sent 07:00-22:00, longer than the others, because the request closes by itself.
+     * The vendor still has to confirm a request or a paid booking: one reminder after two hours (halfway
+     * if there is less time), a last one shortly before the deadline. Sent 07:00-22:00, longer than the
+     * others, because the request closes by itself.
+     *
+     * @param paidHours time a vendor gets to accept a paid booking; it starts at the payment, not at the order
      */
-    static Due replyDue(EventBooking b, EventBookingVendor assignment, ZonedDateTime now) {
-        if (b.getStatus() != EventBookingStatus.INQUIRY || assignment == null
+    static Due replyDue(EventBooking b, EventBookingVendor assignment, ZonedDateTime now, long paidHours) {
+        boolean paid = b.getStatus() == EventBookingStatus.ADVANCE_PAID;
+        if ((b.getStatus() != EventBookingStatus.INQUIRY && !paid) || assignment == null
                 || assignment.getStatus() != VendorAssignmentStatus.ASSIGNED || assignment.getRespondBy() == null) return null;
         LocalTime clock = now.withZoneSameInstant(IST).toLocalTime();
         if (clock.isBefore(REPLY_START) || !clock.isBefore(REPLY_END)) return null;
         OffsetDateTime at = now.toOffsetDateTime();
         OffsetDateTime deadline = assignment.getRespondBy();
         OffsetDateTime asked = assignment.getAssignedAt() != null ? assignment.getAssignedAt() : b.getCreatedAt();
+        if (paid && (asked == null || asked.isBefore(deadline.minusHours(paidHours)))) asked = deadline.minusHours(paidHours);
         if (asked == null || !at.isBefore(deadline)) return null;
         Duration window = Duration.between(asked, deadline);
         Duration last = window.dividedBy(4).compareTo(LAST_REPLY) < 0 ? window.dividedBy(4) : LAST_REPLY;
         LocalDate day = deadline.atZoneSameInstant(IST).toLocalDate();
         if (!at.isBefore(deadline.minus(last))) return new Due(Kind.REPLY_2, day);
-        return at.isBefore(asked.plus(window.dividedBy(2))) ? null : new Due(Kind.REPLY_1, day);
+        Duration first = window.dividedBy(2).compareTo(FIRST_REPLY) < 0 ? window.dividedBy(2) : FIRST_REPLY;
+        return at.isBefore(asked.plus(first)) ? null : new Due(Kind.REPLY_1, day);
     }
 
     static LocalDate visitDate(EventBooking b) {

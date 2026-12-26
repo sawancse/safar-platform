@@ -11,6 +11,7 @@ import java.util.UUID;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.*;
 
 class EventReminderConsumerTest {
@@ -37,7 +38,7 @@ class EventReminderConsumerTest {
         verify(inApp).create(eq(customer), any(), contains("\u20B95,000"), any(), any(), any());
         send("BALANCE_2");
         verify(inApp).create(eq(customer), any(), contains("\u20B92,500"), any(), any(), any());
-        verify(inApp, times(3)).create(any(), any(), any(), any(), any(), any());
+        verify(inApp, times(4)).create(any(), any(), any(), any(), any(), any());   // REPLY_1 also tells the customer
     }
 
     @Test
@@ -48,11 +49,25 @@ class EventReminderConsumerTest {
     }
 
     @Test
-    void lastReminder_alsoTellsTheTeamToCall() {
+    void bothReplyReminders_tellTheTeamToCall() {
         send("REPLY_1");
-        verifyNoInteractions(email);
+        verify(email).send(eq("team@example.com"), startsWith("Call Asha Music"), contains("cancelled automatically at 25 Dec, 8:00 pm"));
         send("REPLY_2");
-        verify(email).send(eq("team@example.com"), contains("Call Asha Music"), contains("cancelled automatically at 25 Dec, 8:00 pm"));
+        verify(email).send(eq("team@example.com"), startsWith("Last chance: call Asha Music"), contains("cancelled automatically at 25 Dec, 8:00 pm"));
+    }
+
+    @Test
+    void customerSeesOtherVendors_onlyWhenNothingIsPaid() {
+        String msg = """
+                {"kind":"REPLY_1","bookingId":"b1","bookingRef":"SF-1","customerId":"%s","partnerId":"","partnerName":"Asha Music",
+                 "date":"26 Dec","deadline":"25 Dec, 8:00 pm","paid":%s%s}""";
+        when(users.getUser(customer.toString())).thenReturn(new UserClient.UserInfo("c@example.com", "Ravi", null));
+        consumer.onReminder(msg.formatted(customer, false, ",\"others\":[{\"name\":\"Ravi Band\",\"slug\":\"ravi-band\"}]"));
+        verify(inApp).create(eq(customer), contains("Still waiting"), contains("ask Ravi Band"), any(), any(), any());
+        verify(email).send(eq("c@example.com"), any(), contains("https://bhramankaro.com/services/storefront/ravi-band"));
+        consumer.onReminder(msg.formatted(customer, true, ""));
+        verify(inApp).create(eq(customer), any(), contains("look for another partner"), any(), any(), any());
+        verify(email).send(eq("team@example.com"), contains("paid booking"), contains("find another partner"));
     }
 
     @Test
