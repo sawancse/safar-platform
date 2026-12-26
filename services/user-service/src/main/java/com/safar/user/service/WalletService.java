@@ -35,9 +35,8 @@ public class WalletService {
                 .creditsPaise(29900L)
                 .status(ShareStatus.PENDING)
                 .build();
-        SocialShare saved = shareRepo.save(share);
-        awardCredits(guestId, saved.getId(), 29900L);
-        return shareRepo.findById(saved.getId()).orElse(saved);
+        // Only recorded. Crediting it here gave ₹299 to anyone who called this, with nothing checked.
+        return shareRepo.save(share);
     }
 
     @Transactional

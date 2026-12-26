@@ -49,6 +49,7 @@ public class TrustTierScheduler {
     @Scheduled(cron = "0 0 2 * * *")
     @Transactional
     public void recomputeAll() {
+        repo.recountCompletedBookings();   // both tiers below depend on this number
         List<ServiceListing> verified = repo.findByStatus(ServiceListingStatus.VERIFIED);
         int trustChanged = 0, commissionPromoted = 0, unchanged = 0;
         for (ServiceListing l : verified) {

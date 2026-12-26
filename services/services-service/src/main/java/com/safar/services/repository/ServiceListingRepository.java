@@ -80,4 +80,21 @@ public interface ServiceListingRepository extends JpaRepository<ServiceListing, 
      */
     @Query(value = "SELECT id FROM services.service_listings WHERE id = :id FOR UPDATE", nativeQuery = true)
     java.util.Optional<UUID> lockById(@org.springframework.data.repository.query.Param("id") UUID id);
+
+    /**
+     * Sets completed_bookings_count from the finished jobs that were paid online, so nobody can reach
+     * a lower commission with invented bookings. Never lowers a count.
+     */
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true, clearAutomatically = true)
+    @org.springframework.data.jpa.repository.Query(value = """
+        UPDATE services.service_listings l SET completed_bookings_count = c.jobs
+        FROM (SELECT pv.service_listing_id AS listing_id, COUNT(DISTINCT eb.id) AS jobs
+              FROM chefs.event_bookings eb
+              JOIN chefs.event_booking_vendor v ON v.event_booking_id = eb.id AND v.status <> 'CANCELLED'
+              JOIN chefs.partner_vendors pv ON pv.id = v.vendor_id
+              WHERE eb.status = 'COMPLETED' AND COALESCE(eb.advance_razorpay_payment_id, '') <> ''
+              GROUP BY pv.service_listing_id) c
+        WHERE c.listing_id = l.id AND l.completed_bookings_count < c.jobs
+        """, nativeQuery = true)
+    int recountCompletedBookings();
 }

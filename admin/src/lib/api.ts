@@ -806,6 +806,28 @@ export const adminApi = {
   updateEnquiry(id: number, body: { status: string; note?: string }, token: string) {
     return axios.post(`${BASE}/services/admin/enquiries/${id}`, body, { headers: authHeaders(token) }).then(r => r.data);
   },
+  // ── Vendor wallet: first-booking reward ──
+  listVendorRewards(token: string) {
+    return axios.get(`${BASE}/services/admin/vendor-rewards`, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  vendorRewardAvailable(vendorUserId: string, token: string): Promise<number> {
+    return axios.get(`${BASE}/services/admin/vendor-rewards/available/${vendorUserId}`, { headers: authHeaders(token) }).then(r => r.data.availablePaise);
+  },
+  setVendorRewardActive(active: boolean, token: string) {
+    return axios.put(`${BASE}/services/admin/vendor-rewards/active`, { active }, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  saveVendorRewardRule(body: {
+    validFrom: string | null; validUntil: string | null; amountPaise: number; minBookingPaise: number;
+    bigAmountPaise: number; bigMinBookingPaise: number; monthlyBudgetPaise: number;
+  }, token: string) {
+    return axios.put(`${BASE}/services/admin/vendor-rewards/rule`, body, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  approveVendorReward(id: string, token: string) {
+    return axios.post(`${BASE}/services/admin/vendor-rewards/${id}/approve`, {}, { headers: authHeaders(token) });
+  },
+  rejectVendorReward(id: string, reason: string, token: string) {
+    return axios.post(`${BASE}/services/admin/vendor-rewards/${id}/reject`, { reason }, { headers: authHeaders(token) });
+  },
   listWhatsAppConsents(token: string) {
     return axios.get(`${BASE}/services/admin/whatsapp-consents`, { headers: authHeaders(token) }).then(r => r.data);
   },
@@ -885,7 +907,7 @@ export const adminApi = {
     const qs = reason ? `?reason=${encodeURIComponent(reason)}` : '';
     return axios.post(`${BASE}/chef-events/${bookingId}/vendor/${assignmentId}/cancel${qs}`, {}, { headers: authHeaders(token) }).then(r => r.data);
   },
-  markBookingVendorPaid(bookingId: string, assignmentId: string, data: { payoutRef: string; payoutPaise?: number }, token: string) {
+  markBookingVendorPaid(bookingId: string, assignmentId: string, data: { payoutRef: string; payoutPaise?: number; rewardPaise?: number }, token: string) {
     return axios.post(`${BASE}/chef-events/${bookingId}/vendor/${assignmentId}/mark-paid`, data, { headers: authHeaders(token) }).then(r => r.data);
   },
 

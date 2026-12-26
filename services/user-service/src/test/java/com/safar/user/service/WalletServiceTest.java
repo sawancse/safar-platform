@@ -33,26 +33,13 @@ class WalletServiceTest {
     }
 
     @Test
-    void submitShare_awardsCredits() {
-        UUID bookingId = UUID.randomUUID();
-        UUID shareId   = UUID.randomUUID();
+    void submitShare_isRecordedButGivesNoMoney() {
+        when(shareRepo.save(any())).thenAnswer(i -> i.getArgument(0));
 
-        GuestWallet wallet = emptyWallet();
-        when(walletRepo.findByGuestId(GUEST_ID)).thenReturn(Optional.of(wallet));
-        when(walletRepo.save(any())).thenAnswer(i -> i.getArgument(0));
+        SocialShare share = walletService.submitShare(GUEST_ID, UUID.randomUUID(), "INSTAGRAM", "https://ig.com/post");
 
-        SocialShare savedShare = SocialShare.builder()
-                .id(shareId).guestId(GUEST_ID).bookingId(bookingId)
-                .platform("INSTAGRAM").creditsPaise(29900L)
-                .status(ShareStatus.PENDING).build();
-        when(shareRepo.save(any())).thenReturn(savedShare);
-        when(shareRepo.findById(shareId)).thenReturn(Optional.of(savedShare));
-
-        walletService.submitShare(GUEST_ID, bookingId, "INSTAGRAM", "https://ig.com/post");
-
-        assertThat(wallet.getBalancePaise()).isEqualTo(29900L);
-        assertThat(wallet.getLifetimeEarnedPaise()).isEqualTo(29900L);
-        assertThat(savedShare.getStatus()).isEqualTo(ShareStatus.VERIFIED);
+        assertThat(share.getStatus()).isEqualTo(ShareStatus.PENDING);
+        verifyNoInteractions(walletRepo);
     }
 
     @Test

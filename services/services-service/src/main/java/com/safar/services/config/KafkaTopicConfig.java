@@ -100,6 +100,12 @@ public class KafkaTopicConfig {
         return new NewTopic("event.booking.reminder", 1, (short) 1);
     }
 
+    /** A vendor's first-booking reward can be paid with the next payout (V56). */
+    @Bean
+    public NewTopic vendorRewardAvailableTopic() {
+        return new NewTopic("vendor.reward.available", 1, (short) 1);
+    }
+
     @Bean
     public NewTopic eventBookingConfirmedTopic() {
         return new NewTopic("event.booking.confirmed", 1, (short) 1);

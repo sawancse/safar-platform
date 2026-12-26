@@ -31,10 +31,10 @@ public class WhatsAppConsentService {
 
     private final JdbcTemplate jdbc;
 
-    public record OptIn(String phone, String name, String category, String city, String pincode,
+    public record OptIn(String phone, String name, String email, String category, String city, String pincode,
                         String consentVersion, String source) {}
 
-    public record Consent(String phone, String action, String name, String category, String city, String pincode,
+    public record Consent(String phone, String action, String name, String email, String category, String city, String pincode,
                           String source, OffsetDateTime at) {}
 
     @Transactional
@@ -47,6 +47,7 @@ public class WhatsAppConsentService {
         String category = req.category() == null ? "" : req.category().trim().toLowerCase(Locale.ROOT);
         if (!CATEGORIES.contains(category)) throw new IllegalArgumentException("Please choose your type of business");
         String pincode = pincode(req.pincode());
+        String email = email(req.email());
 
         Integer today = jdbc.queryForObject("select count(*) from services.whatsapp_consents "
                 + "where phone = ? and action = 'OPT_IN' and created_at > now() - interval '1 day'", Integer.class, phone);
@@ -59,7 +60,7 @@ public class WhatsAppConsentService {
             log.warn("WhatsApp opt-in hourly cap reached");
             throw new IllegalStateException("We're getting a lot of sign-ups right now. Please try again in an hour.");
         }
-        insert(phone, "OPT_IN", name, category, clean(req.city(), 80), pincode, text, source(req.source()));
+        insert(phone, "OPT_IN", name, email, category, clean(req.city(), 80), pincode, text, source(req.source()));
     }
 
     /** Always accepted. Also takes the number out of the admin's manual invite queue. */
@@ -69,7 +70,7 @@ public class WhatsAppConsentService {
         List<String> last = jdbc.queryForList("select action from services.whatsapp_consents where phone = ? "
                 + "order by id desc limit 1", String.class, phone);
         if (last.isEmpty() || !"OPT_OUT".equals(last.get(0))) {
-            insert(phone, "OPT_OUT", null, null, null, null, null, source(source));
+            insert(phone, "OPT_OUT", null, null, null, null, null, null, source(source));
         }
         jdbc.update("update services.vendor_leads set status = 'NOT_INTERESTED', "
                 + "status_note = 'Asked to stop WhatsApp messages', updated_at = now() "
@@ -81,15 +82,15 @@ public class WhatsAppConsentService {
     public List<Consent> current() {
         return jdbc.query("select * from (select distinct on (phone) * from services.whatsapp_consents "
                 + "order by phone, id desc) c order by id desc", (rs, i) -> new Consent(
-                rs.getString("phone"), rs.getString("action"), rs.getString("name"), rs.getString("category"),
+                rs.getString("phone"), rs.getString("action"), rs.getString("name"), rs.getString("email"), rs.getString("category"),
                 rs.getString("city"), rs.getString("pincode"), rs.getString("source"),
                 rs.getObject("created_at", OffsetDateTime.class)));
     }
 
-    private void insert(String phone, String action, String name, String category, String city, String pincode,
-                        String text, String source) {
-        jdbc.update("insert into services.whatsapp_consents (phone, action, name, category, city, pincode, consent_text, source) "
-                + "values (?, ?, ?, ?, ?, ?, ?, ?)", phone, action, name, category, city, pincode, text, source);
+    private void insert(String phone, String action, String name, String email, String category, String city,
+                        String pincode, String text, String source) {
+        jdbc.update("insert into services.whatsapp_consents (phone, action, name, email, category, city, pincode, consent_text, source) "
+                + "values (?, ?, ?, ?, ?, ?, ?, ?, ?)", phone, action, name, email, category, city, pincode, text, source);
     }
 
     private static String mobile(String raw) {
@@ -104,6 +105,16 @@ public class WhatsAppConsentService {
         if (p.isEmpty()) return null;
         if (!p.matches("[1-9][0-9]{5}")) throw new IllegalArgumentException("Please enter a 6-digit PIN code");
         return p;
+    }
+
+    /** Blank is allowed for the same reason as the PIN code. */
+    static String email(String raw) {
+        String e = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if (e.isEmpty()) return null;
+        if (e.length() > 160 || !e.matches("[a-z0-9._%+-]+@[a-z0-9-]+(\\.[a-z0-9-]+)*\\.[a-z]{2,}")) {
+            throw new IllegalArgumentException("Please enter a valid email address");
+        }
+        return e;
     }
 
     static String clean(String s, int max) {

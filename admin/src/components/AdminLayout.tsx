@@ -21,6 +21,7 @@ import {
   BuildOutlined,
   ToolOutlined,
   CustomerServiceOutlined,
+  GiftOutlined,
 } from '@ant-design/icons';
 import Logo from './Logo';
 
@@ -49,6 +50,7 @@ const menuItems = [
   { key: '/enquiries',       icon: <CustomerServiceOutlined />, label: 'Customer Requests' },
   { key: '/vendor-leads',    icon: <ShopOutlined />,       label: 'Vendor Leads' },
   { key: '/vendor-invites',  icon: <ApiOutlined />,        label: 'Vendor Invites' },
+  { key: '/vendor-rewards',  icon: <GiftOutlined />,       label: 'Vendor Rewards' },
   { key: '/insurance-leads', icon: <SafetyOutlined />,     label: 'Insurance Leads' },
   { key: '/coupons',         icon: <FundOutlined />,       label: 'Coupons' },
   { key: '/suppliers',       icon: <ShopOutlined />,       label: 'Suppliers' },

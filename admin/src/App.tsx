@@ -24,6 +24,7 @@ import HotelSupplyPage from './pages/HotelSupplyPage';
 import VendorInvitesPage from './pages/VendorInvitesPage';
 import VendorLeadsPage from './pages/VendorLeadsPage';
 import EnquiriesPage from './pages/EnquiriesPage';
+import VendorRewardsPage from './pages/VendorRewardsPage';
 import InsuranceLeadsPage from './pages/InsuranceLeadsPage';
 import CouponsPage from './pages/CouponsPage';
 import SuppliersPage from './pages/SuppliersPage';
@@ -82,6 +83,7 @@ export default function App() {
         <Route path="hotel-supply" element={<HotelSupplyPage />} />
         <Route path="vendor-invites" element={<VendorInvitesPage />} />
         <Route path="enquiries" element={<EnquiriesPage />} />
+        <Route path="vendor-rewards" element={<VendorRewardsPage />} />
         <Route path="vendor-leads" element={<VendorLeadsPage />} />
         <Route path="insurance-leads" element={<InsuranceLeadsPage />} />
         <Route path="coupons" element={<CouponsPage />} />

@@ -32,6 +32,7 @@ public class EventBookingVendorService {
     private final PartnerVendorService vendorService;
     private final VendorAssignmentNotifier notifier;
     private final ServiceListingRepository serviceListingRepo;
+    private final VendorRewardService rewards;
 
     @Transactional(readOnly = true)
     public List<VendorAssignmentResponse> listForBooking(UUID bookingId) {
@@ -137,6 +138,13 @@ public class EventBookingVendorService {
         }
         if (req.payoutPaise() != null) a.setPayoutPaise(req.payoutPaise());
         a.setPayoutRef(req.payoutRef());
+        if (req.rewardPaise() != null && req.rewardPaise() != 0) {
+            long job = a.getPayoutPaise() == null ? 0 : a.getPayoutPaise();
+            if (job + req.rewardPaise() < 0) throw new IllegalStateException("This payout is too small to take back the reward");
+            UUID vendorUserId = vendorRepo.findById(a.getVendorId()).map(PartnerVendor::getUserId)
+                    .orElseThrow(() -> new IllegalStateException("This vendor has no account, so no reward to pay"));
+            rewards.settle(vendorUserId, req.rewardPaise(), req.payoutRef());
+        }
         a.setPayoutStatus("PAID");
         a.setPayoutAt(OffsetDateTime.now());
         a = assignmentRepo.save(a);
