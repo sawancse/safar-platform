@@ -10,7 +10,8 @@ import java.util.List;
 import java.util.UUID;
 
 public interface ScheduledEmailRepository extends JpaRepository<ScheduledEmail, UUID> {
-    @Query("SELECT s FROM ScheduledEmail s WHERE s.sent = false AND s.cancelled = false AND s.scheduledFor <= :now")
+    @Query("SELECT s FROM ScheduledEmail s WHERE s.sent = false AND s.cancelled = false AND s.scheduledFor <= :now "
+            + "AND (s.nextAttemptAt IS NULL OR s.nextAttemptAt <= :now)")
     List<ScheduledEmail> findPendingEmails(OffsetDateTime now);
 
     @Modifying

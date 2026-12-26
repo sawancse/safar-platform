@@ -30,6 +30,11 @@ public class ScheduledEmail {
     @Column(nullable = false)
     private boolean cancelled = false;
 
+    @Column(nullable = false)
+    private int attempts = 0;
+
+    private OffsetDateTime nextAttemptAt;
+
     @Column(columnDefinition = "TEXT")
     private String contextJson;
 
@@ -52,6 +57,10 @@ public class ScheduledEmail {
     public void setSentAt(OffsetDateTime sentAt) { this.sentAt = sentAt; }
     public boolean isCancelled() { return cancelled; }
     public void setCancelled(boolean cancelled) { this.cancelled = cancelled; }
+    public int getAttempts() { return attempts; }
+    public void setAttempts(int attempts) { this.attempts = attempts; }
+    public OffsetDateTime getNextAttemptAt() { return nextAttemptAt; }
+    public void setNextAttemptAt(OffsetDateTime nextAttemptAt) { this.nextAttemptAt = nextAttemptAt; }
     public String getContextJson() { return contextJson; }
     public void setContextJson(String contextJson) { this.contextJson = contextJson; }
     public OffsetDateTime getCreatedAt() { return createdAt; }

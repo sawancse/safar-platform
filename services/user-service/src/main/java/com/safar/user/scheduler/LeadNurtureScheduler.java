@@ -24,6 +24,10 @@ import java.util.List;
 @Slf4j
 public class LeadNurtureScheduler {
 
+    /** "We miss you" goes out at most this many times, this many days apart, per quiet period. */
+    private static final int RE_ENGAGEMENT_MAX = 3;
+    private static final int RE_ENGAGEMENT_GAP_DAYS = 30;
+
     private final UserLeadRepository leadRepo;
     private final KafkaTemplate<String, String> kafka;
 
@@ -138,13 +142,15 @@ public class LeadNurtureScheduler {
 
         int sent = 0;
         for (UserLead lead : coldLeads) {
-            if ("COLD".equals(lead.getSegment()) || "NEW".equals(lead.getSegment())) {
+            if (("COLD".equals(lead.getSegment()) || "NEW".equals(lead.getSegment())) && reEngagementDue(lead)) {
                 try {
                     String city = lead.getLastSearchCity() != null ? lead.getLastSearchCity()
                             : (lead.getCity() != null ? lead.getCity() : "India");
                     kafka.send("lead.nurture.re-engagement", lead.getId().toString(),
                             buildNurtureJson(lead, "RE_ENGAGEMENT", "We miss you! New stays in " + city));
                     lead.setSegment("COLD");
+                    lead.setReEngagementCount(lead.getReEngagementCount() + 1);
+                    lead.setReEngagementSentAt(OffsetDateTime.now());
                     leadRepo.save(lead);
                     sent++;
                 } catch (Exception e) {
@@ -153,6 +159,16 @@ public class LeadNurtureScheduler {
             }
         }
         if (sent > 0) log.info("Re-engagement sent to {} cold leads", sent);
+    }
+
+    private boolean reEngagementDue(UserLead lead) {
+        OffsetDateTime last = lead.getReEngagementSentAt();
+        if (last == null) return true;
+        if (lead.getLastActiveAt() != null && lead.getLastActiveAt().isAfter(last)) {
+            lead.setReEngagementCount(0); // came back since the last one, so start again
+        }
+        return lead.getReEngagementCount() < RE_ENGAGEMENT_MAX
+                && last.isBefore(OffsetDateTime.now().minusDays(RE_ENGAGEMENT_GAP_DAYS));
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────

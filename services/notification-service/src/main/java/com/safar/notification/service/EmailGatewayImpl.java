@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
 public class EmailGatewayImpl implements EmailGateway {
 
     private final JavaMailSender mailSender;
+    private final EmailFailureGuard failureGuard;
 
     @Value("${notification.from-email}")
     private String fromEmail;
@@ -27,6 +28,10 @@ public class EmailGatewayImpl implements EmailGateway {
             log.warn("No recipient email — skipping: subject={}", subject);
             return;
         }
+        if (failureGuard.isBlocked(to)) {
+            log.info("Email to {} skipped, address keeps failing | subject: {}", to, subject);
+            return;
+        }
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, false, "UTF-8");
@@ -37,6 +42,7 @@ public class EmailGatewayImpl implements EmailGateway {
             mailSender.send(message);
             log.info("Email sent to {} | subject: {}", to, subject);
         } catch (Exception e) {
+            failureGuard.recordSendFailure(to, e);
             log.error("Failed to send email to {}: {}", to, e.getMessage(), e);
         }
     }

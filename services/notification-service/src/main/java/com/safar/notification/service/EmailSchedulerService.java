@@ -21,6 +21,7 @@ import java.util.UUID;
 public class EmailSchedulerService {
 
     private static final Logger log = LoggerFactory.getLogger(EmailSchedulerService.class);
+    private static final int MAX_ATTEMPTS = 3;
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
 
     // Production: set NOTIFICATION_BASE_URL=https://bhramankaro.com
@@ -108,10 +109,11 @@ public class EmailSchedulerService {
     }
 
     /**
-     * Process scheduled email queue every 5 minutes.
+     * Process scheduled email queue every 5 minutes. A failed email is tried again after 15 minutes and
+     * 2 hours, then dropped. No transaction around the loop: each result must be saved on its own, or one
+     * bad row would undo the others and send them again.
      */
     @Scheduled(fixedRate = 300000) // 5 minutes
-    @Transactional
     public void processScheduledEmails() {
         List<ScheduledEmail> pending = scheduledEmailRepo.findPendingEmails(OffsetDateTime.now());
         if (pending.isEmpty()) return;
@@ -120,17 +122,33 @@ public class EmailSchedulerService {
 
         for (ScheduledEmail scheduled : pending) {
             try {
-                processScheduledEmail(scheduled);
-                scheduled.setSent(true);
-                scheduled.setSentAt(OffsetDateTime.now());
-                scheduledEmailRepo.save(scheduled);
+                if (processScheduledEmail(scheduled)) {
+                    scheduled.setSent(true);
+                    scheduled.setSentAt(OffsetDateTime.now());
+                } else {
+                    scheduled.setCancelled(true);
+                }
             } catch (Exception e) {
                 log.error("Failed to process scheduled email {}: {}", scheduled.getId(), e.getMessage());
+                int attempts = scheduled.getAttempts() + 1;
+                scheduled.setAttempts(attempts);
+                if (attempts >= MAX_ATTEMPTS) {
+                    log.warn("Giving up on scheduled email {} after {} tries", scheduled.getId(), attempts);
+                    scheduled.setCancelled(true);
+                } else {
+                    scheduled.setNextAttemptAt(OffsetDateTime.now().plusMinutes(attempts == 1 ? 15 : 120));
+                }
+            }
+            try {
+                scheduledEmailRepo.save(scheduled);
+            } catch (Exception e) {
+                log.error("Could not save scheduled email {}: {}", scheduled.getId(), e.getMessage());
             }
         }
     }
 
-    private void processScheduledEmail(ScheduledEmail scheduled) {
+    /** @return false when the address can't be emailed, so the email should be dropped */
+    private boolean processScheduledEmail(ScheduledEmail scheduled) {
         String type = scheduled.getEmailType();
         UUID bookingId = scheduled.getBookingId();
         UUID userId = scheduled.getUserId();
@@ -141,7 +159,7 @@ public class EmailSchedulerService {
 
         if (booking == null || user == null) {
             log.warn("Cannot process scheduled email {} — booking or user data unavailable", scheduled.getId());
-            return;
+            return true;
         }
 
         EmailContext ctx = buildContextFromBooking(booking, user);
@@ -161,8 +179,9 @@ public class EmailSchedulerService {
         };
 
         if (chapter > 0) {
-            journeyChapterService.sendChapter(chapter, ctx, bookingId, userId, hostId, listingId, email);
+            return journeyChapterService.sendChapter(chapter, ctx, bookingId, userId, hostId, listingId, email);
         }
+        return true;
     }
 
     private void scheduleEmail(UUID bookingId, UUID userId, String type, OffsetDateTime scheduledFor, String contextJson) {

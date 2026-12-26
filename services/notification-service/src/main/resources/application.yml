@@ -61,6 +61,15 @@ notification:
   # Laptop-as-server runs the default profile and serves real customers, so the
   # base-url must be the public domain (override via NOTIFICATION_BASE_URL for true local dev).
   base-url: ${NOTIFICATION_BASE_URL:https://bhramankaro.com}
+  # An address that fails this many times gets no email for pause-days, then one new try.
+  email-failures:
+    max: ${EMAIL_MAX_FAILURES:3}
+    pause-days: ${EMAIL_FAILURE_PAUSE_DAYS:30}
+  # Reads delivery-failure reports from our own inbox (read-only) to find bad addresses.
+  bounces:
+    enabled: ${EMAIL_BOUNCES_ENABLED:false}
+    host: ${EMAIL_BOUNCES_HOST:mail.privateemail.com}
+    trusted-domains: ${EMAIL_BOUNCES_TRUSTED_DOMAINS:jellyfish.systems,privateemail.com}
   # Platform GSTIN shown on customer tax invoices. Blank until GST registration is
   # finalized → the GSTIN line is hidden on the invoice rather than printing a fake one.
   company-gstin: ${NOTIFICATION_COMPANY_GSTIN:}

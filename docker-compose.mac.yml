@@ -303,6 +303,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=notifications
       # An outage at the mail provider must not mark this service as down.
       MANAGEMENT_HEALTH_MAIL_ENABLED: "false"
+      EMAIL_BOUNCES_ENABLED: "true"
     depends_on: *needs-kafka
     healthcheck:
       <<: *healthcheck

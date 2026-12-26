@@ -19,6 +19,7 @@ public class EmailTemplateService {
 
     private final TemplateEngine templateEngine;
     private final JavaMailSender mailSender;
+    private final EmailFailureGuard failureGuard;
 
     @Value("${notification.from-email}")
     private String fromEmail;
@@ -26,9 +27,11 @@ public class EmailTemplateService {
     @Value("${notification.from-name:BhramanKaro}")
     private String fromName;
 
-    public EmailTemplateService(TemplateEngine templateEngine, JavaMailSender mailSender) {
+    public EmailTemplateService(TemplateEngine templateEngine, JavaMailSender mailSender,
+                                EmailFailureGuard failureGuard) {
         this.templateEngine = templateEngine;
         this.mailSender = mailSender;
+        this.failureGuard = failureGuard;
     }
 
     public String render(String templateName, EmailContext ctx) {
@@ -37,10 +40,15 @@ public class EmailTemplateService {
         return templateEngine.process("email/" + templateName, thymeleafCtx);
     }
 
-    public void sendHtmlEmail(String to, String subject, String templateName, EmailContext ctx) {
+    /** @return false when nothing was sent: no address, or the address keeps failing */
+    public boolean sendHtmlEmail(String to, String subject, String templateName, EmailContext ctx) {
         if (to == null || to.isBlank()) {
             log.warn("Skipping email — no recipient for template {}", templateName);
-            return;
+            return false;
+        }
+        if (failureGuard.isBlocked(to)) {
+            log.info("HTML email [{}] to {} skipped, address keeps failing", templateName, to);
+            return false;
         }
         try {
             String html = render(templateName, ctx);
@@ -52,7 +60,9 @@ public class EmailTemplateService {
             helper.setText(html, true);
             mailSender.send(message);
             log.info("Sent HTML email [{}] to {}", templateName, to);
+            return true;
         } catch (Exception e) {
+            failureGuard.recordSendFailure(to, e);
             log.error("Failed to send HTML email [{}] to {}: {}", templateName, to, e.getMessage(), e);
             throw new RuntimeException("HTML email failed: " + templateName, e);
         }

@@ -94,6 +94,11 @@ public class UserLead {
     @Column(name = "nurture_day7_sent")
     private Boolean nurtureDay7Sent = false;
 
+    @Builder.Default
+    @Column(nullable = false)
+    private Integer reEngagementCount = 0;
+    private OffsetDateTime reEngagementSentAt;
+
     private OffsetDateTime convertedAt;
 
     @Column(length = 20)

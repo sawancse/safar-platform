@@ -56,10 +56,11 @@ public class JourneyChapterService {
         return chapterRepository.existsByBookingIdAndChapterNumber(bookingId, chapter);
     }
 
-    public void sendChapter(int chapterNum, EmailContext ctx, UUID bookingId, UUID guestId, UUID hostId, UUID listingId, String email) {
+    /** @return false when the email was skipped because the address is missing or keeps failing */
+    public boolean sendChapter(int chapterNum, EmailContext ctx, UUID bookingId, UUID guestId, UUID hostId, UUID listingId, String email) {
         if (hasChapterBeenSent(bookingId, chapterNum)) {
             log.info("Chapter {} already sent for booking {}", chapterNum, bookingId);
-            return;
+            return true;
         }
 
         String chapterName = CHAPTER_NAMES.getOrDefault(chapterNum, "Update");
@@ -73,7 +74,7 @@ public class JourneyChapterService {
                 chapterNum, ctx.getListingCity() != null ? ctx.getListingCity() : "BhramanKaro", chapterName
         );
 
-        emailTemplateService.sendHtmlEmail(email, subject, template, ctx);
+        if (!emailTemplateService.sendHtmlEmail(email, subject, template, ctx)) return false;
 
         // Record chapter sent
         EmailChapter record = new EmailChapter();
@@ -86,8 +87,14 @@ public class JourneyChapterService {
         record.setEmailTo(email);
         record.setTone(ctx.getTone());
         record.setSentAt(OffsetDateTime.now());
-        chapterRepository.save(record);
+        try {
+            chapterRepository.save(record);
+        } catch (Exception e) {
+            // The email is already out: failing here would make the scheduler send it again.
+            log.error("Chapter {} sent for booking {} but not recorded: {}", chapterNum, bookingId, e.getMessage());
+        }
 
         log.info("Sent chapter {} [{}] for booking {} to {}", chapterNum, chapterName, bookingId, email);
+        return true;
     }
 }
