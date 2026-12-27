@@ -34,6 +34,7 @@ class AuthControllerTest {
     @MockitoBean AuthService authService;
     @MockitoBean PasswordService passwordService;
     @MockitoBean PinService pinService;
+    @MockitoBean com.safar.auth.service.EmailConfirmService emailConfirmService;
     @MockitoBean UserRepository userRepository;
 
     private static final String VALID_PHONE = "+919876543210";
@@ -138,5 +139,15 @@ class AuthControllerTest {
                 .andExpect(status().isNoContent());
 
         verify(authService).logout("valid_refresh");
+    }
+
+    @Test
+    void wrongEmailCode_is400_not401() throws Exception {
+        when(emailConfirmService.confirm(any(), any(), any()))
+                .thenThrow(new com.safar.auth.service.EmailConfirmException("wrong code"));
+        mockMvc.perform(post("/api/v1/auth/email/confirm").header("X-User-Id", java.util.UUID.randomUUID())
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"a@example.com\",\"code\":\"123456\"}"))
+                .andExpect(status().isBadRequest());
     }
 }

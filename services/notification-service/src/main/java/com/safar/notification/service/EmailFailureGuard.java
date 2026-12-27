@@ -42,7 +42,9 @@ public class EmailFailureGuard {
             Instant now = Instant.now();
             Boolean blocked = jdbc.queryForObject("""
                     SELECT count(*) >= ? AND max(failed_at) > ?
-                    FROM notifications.email_failures WHERE email = ? AND failed_at > ?""",
+                    FROM notifications.email_failures f WHERE email = ? AND failed_at > ?
+                      AND NOT EXISTS (SELECT 1 FROM notifications.email_confirmations c
+                                      WHERE c.email = f.email AND c.confirmed_at >= f.failed_at)""",
                     Boolean.class, maxFailures, Timestamp.from(now.minus(pauseDays, ChronoUnit.DAYS)),
                     normalize(email), Timestamp.from(now.minus(COUNT_DAYS, ChronoUnit.DAYS)));
             return Boolean.TRUE.equals(blocked);
@@ -50,6 +52,28 @@ public class EmailFailureGuard {
             log.warn("Could not check email failures, sending anyway: {}", e.getMessage());
             return false;
         }
+    }
+
+    /**
+     * One permanent failure since the owner last confirmed the address is enough to warn them.
+     * Temporary ones (4xx, such as a full inbox that may be emptied) are not.
+     */
+    public boolean isNotWorking(String email) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM notifications.email_failures f
+                WHERE email = ? AND failed_at > ?
+                  AND (source_ref LIKE 'smtp:%' OR reason ~ '^(smtp; *)?5[0-9][0-9][ -]')
+                  AND NOT EXISTS (SELECT 1 FROM notifications.email_confirmations c
+                                  WHERE c.email = f.email AND c.confirmed_at >= f.failed_at))""",
+                Boolean.class, normalize(email),
+                Timestamp.from(Instant.now().minus(COUNT_DAYS, ChronoUnit.DAYS))));
+    }
+
+    public void confirm(String email) {
+        jdbc.update("""
+                INSERT INTO notifications.email_confirmations (email, confirmed_at) VALUES (?, ?)
+                ON CONFLICT (email) DO UPDATE SET confirmed_at = EXCLUDED.confirmed_at""",
+                normalize(email), Timestamp.from(Instant.now()));
     }
 
     /** Counts the failure if the address was refused; connection and login problems are ignored. */

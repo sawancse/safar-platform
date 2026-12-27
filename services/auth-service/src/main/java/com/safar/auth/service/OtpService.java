@@ -41,6 +41,7 @@ public class OtpService {
     private static final String TRY_PREFIX    = "otp:attempts:";
     private static final String DEV_OTP       = "123456";
     private static final int    MAX_ATTEMPTS  = 3;
+    private static final int    MAX_CONFIRM_SENDS = 5;  // per user per hour, leaves room to fix a typo
 
     /**
      * Send OTP via configured provider.
@@ -91,11 +92,6 @@ public class OtpService {
             log.info("Email OTP sent to {}", email);
         } catch (Exception e) {
             log.error("Failed to send email OTP to {}: {}", email, e.getMessage(), e);
-            // Still store OTP in Redis so dev can verify with logged OTP
-            log.info("Email OTP for {} (fallback — email delivery failed): {}", email, otp);
-            // Don't throw — OTP is still valid via console in dev mode
-            // In production, uncomment the throw below:
-            // throw new IllegalStateException("Failed to send OTP email. Please try again.");
         }
     }
 
@@ -108,7 +104,7 @@ public class OtpService {
         // In production: send via WhatsApp Business API (Meta Cloud API)
         // Requires WhatsApp Business Account + approved message template
         // WhatsApp Business API template: "Your BhramanKaro verification code is: {{1}}. Valid for {{2}} minutes."
-        log.info("WhatsApp OTP for {}: {} (dev mode — integrate WhatsApp Business API in prod)", phone, otp);
+        log.info("WhatsApp OTP requested for {} but not sent: WhatsApp Business API is not connected", maskPhone(phone));
     }
 
     /** Verify and consume in one step (single-call flows: password reset, forgot PIN). */
@@ -172,21 +168,76 @@ public class OtpService {
         return identifier == null ? "" : identifier.trim().toLowerCase(java.util.Locale.ROOT);
     }
 
+    /**
+     * Code that proves a signed-in user can read this inbox. Kept apart from login codes, so
+     * neither can be used in place of the other, and tied to the user who asked for it.
+     */
+    public void sendEmailConfirmCode(java.util.UUID userId, String email) {
+        checkRateLimit("email-confirm:" + userId, MAX_CONFIRM_SENDS);
+        String key = confirmKey(userId, email);
+        String otp = generateOtp();
+        storeOtp(key, otp);
+        try {
+            sendPlainEmail(email, "Confirm your email for BhramanKaro",
+                    "Your code to confirm this email on BhramanKaro is: " + otp
+                    + "\n\nEnter it on the BhramanKaro website within " + otpExpiryMinutes + " minutes."
+                    + "\nNever share this code with anyone, not even someone who says they are from BhramanKaro."
+                    + "\n\nIf you didn't ask for this, please ignore this email."
+                    + "\n\n— BhramanKaro Team");
+        } catch (org.springframework.mail.MailException e) {
+            redis.delete(OTP_PREFIX + normalize(key));
+            log.warn("Could not send an email confirmation code: {}", e.getMessage());
+            throw new EmailConfirmException("We couldn't send an email to that address. Check the spelling and try again.");
+        }
+    }
+
+    public boolean verifyEmailConfirmCode(java.util.UUID userId, String email, String code) {
+        return verifyOtp(confirmKey(userId, email), code);
+    }
+
+    /** Warns the previous, working address in case the owner didn't make the change. */
+    public void sendEmailChangedNotice(String oldEmail) {
+        try {
+            sendPlainEmail(oldEmail, "Your BhramanKaro email was changed",
+                    "The email address on your BhramanKaro account was changed, so we will no longer write to you here."
+                    + "\n\nIf you didn't do this, reply to this email straight away."
+                    + "\n\n— BhramanKaro Team");
+        } catch (org.springframework.mail.MailException e) {
+            log.warn("Could not send the email-changed notice: {}", e.getMessage());
+        }
+    }
+
+    private void sendPlainEmail(String to, String subject, String text) {
+        SimpleMailMessage msg = new SimpleMailMessage();
+        msg.setFrom(fromEmail);
+        msg.setTo(to);
+        msg.setSubject(subject);
+        msg.setText(text);
+        mailSender.send(msg);
+    }
+
+    private static String confirmKey(java.util.UUID userId, String email) {
+        return "email-confirm:" + userId + ":" + email;
+    }
+
     private void checkRateLimit(String identifier) {
+        checkRateLimit(identifier, MAX_ATTEMPTS);
+    }
+
+    private void checkRateLimit(String identifier, int max) {
         String key = RATE_PREFIX + normalize(identifier);
         Long count = redis.opsForValue().increment(key);
         if (count == 1) {
             redis.expire(key, Duration.ofHours(1));
         }
-        if (count > MAX_ATTEMPTS) {
+        if (count > max) {
             throw new IllegalStateException(
                     "Too many OTP requests. Try again in 1 hour.");
         }
     }
 
     private String generateOtp() {
-        String otp = String.format("%06d", new SecureRandom().nextInt(999999));
-        log.info("Generated OTP: {}", otp);
-        return otp;
+        // Never log the code: anyone who can read the log could sign in with it.
+        return String.format("%06d", new SecureRandom().nextInt(1_000_000));
     }
 }

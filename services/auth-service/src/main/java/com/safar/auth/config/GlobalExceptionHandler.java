@@ -1,6 +1,7 @@
 package com.safar.auth.config;
 
 import com.safar.auth.service.DuplicateAccountException;
+import com.safar.auth.service.EmailConfirmException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -16,6 +17,14 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleDuplicate(DuplicateAccountException ex) {
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.CONFLICT);
         pd.setTitle("Account Already Exists");
+        pd.setDetail(ex.getMessage());
+        return pd;
+    }
+
+    @ExceptionHandler(EmailConfirmException.class)
+    public ProblemDetail handleEmailConfirm(EmailConfirmException ex) {
+        ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
+        pd.setTitle("Email Not Confirmed");
         pd.setDetail(ex.getMessage());
         return pd;
     }

@@ -159,6 +159,7 @@ public class ProfileService {
                 )).toList();
     }
 
+    @CacheEvict(value = "users", key = "#userId") // or emails keep going to the old address for 5 minutes
     @Transactional
     public void syncFromAuth(UUID userId, SyncProfileRequest req) {
         UserProfile profile = profileRepository.findById(userId)

@@ -28,6 +28,9 @@ public class User {
     @Column(unique = true)
     private String email;
 
+    /** When the owner last proved the email works; null = never checked. */
+    private OffsetDateTime emailVerifiedAt;
+
     @Column(unique = true)
     private String googleId;
 

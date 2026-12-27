@@ -3,6 +3,7 @@ package com.safar.auth.controller;
 import com.safar.auth.dto.*;
 import com.safar.auth.repository.UserRepository;
 import com.safar.auth.service.AuthService;
+import com.safar.auth.service.EmailConfirmService;
 import com.safar.auth.service.OtpService;
 import com.safar.auth.service.PasswordService;
 import com.safar.auth.service.PinService;
@@ -23,6 +24,7 @@ public class AuthController {
     private final AuthService     authService;
     private final PasswordService passwordService;
     private final PinService      pinService;
+    private final EmailConfirmService emailConfirmService;
     private final UserRepository  userRepository;
 
     @PostMapping("/otp/send")
@@ -149,6 +151,28 @@ public class AuthController {
             @RequestHeader("X-User-Id") UUID userId) {
         authService.revokeAllDevices(userId);
         return ResponseEntity.noContent().build();
+    }
+
+    // ── Confirm or change my email ────────────────────────────────────
+
+    @GetMapping("/email/status")
+    public ResponseEntity<EmailStatusResponse> emailStatus(@RequestHeader("X-User-Id") UUID userId) {
+        return ResponseEntity.ok(emailConfirmService.status(userId));
+    }
+
+    @PostMapping("/email/code")
+    public ResponseEntity<Void> sendEmailCode(
+            @RequestHeader("X-User-Id") UUID userId,
+            @Valid @RequestBody SendEmailOtpRequest request) {
+        emailConfirmService.sendCode(userId, request.email());
+        return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/email/confirm")
+    public ResponseEntity<EmailStatusResponse> confirmEmail(
+            @RequestHeader("X-User-Id") UUID userId,
+            @Valid @RequestBody ConfirmEmailRequest request) {
+        return ResponseEntity.ok(emailConfirmService.confirm(userId, request.email(), request.code()));
     }
 
     // ── Password authentication endpoints ──────────────────────────────

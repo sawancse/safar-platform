@@ -87,6 +87,8 @@ google:
 services:
   user-service:
     url: ${USER_SERVICE_URL:http://localhost:8092}
+  notification-service:
+    url: ${NOTIFICATION_SERVICE_URL:http://localhost:8089}
 
 server:
   port: ${SERVER_PORT:8888}

@@ -77,6 +77,7 @@ public class AuthService {
             user = signupNewUserWithEmail(email, request.name(),
                     normalizePhone(request.phone()));
         }
+        user = markEmailVerified(user, email); // the code just proved it
 
         syncProfile(user, isNew);
         otpService.consumeOtp(request.email());
@@ -126,6 +127,17 @@ public class AuthService {
                 .build());
     }
 
+    private User markEmailVerified(User user, String provenEmail) {
+        if (user.getEmailVerifiedAt() != null || !provenEmail.equalsIgnoreCase(user.getEmail())) return user;
+        user.setEmailVerifiedAt(java.time.OffsetDateTime.now());
+        return userRepository.save(user);
+    }
+
+    /** Best effort: every later login syncs the profile again. */
+    void syncExistingProfile(User user) {
+        syncProfile(user, false);
+    }
+
     private static String normalizeEmail(String email) {
         if (email == null) return null;
         String trimmed = email.trim();
@@ -154,6 +166,7 @@ public class AuthService {
                         .orElseGet(() -> createGoogleUser(info)));
 
         boolean isNew = !existedByGoogle && !existedByEmail;
+        user = markEmailVerified(user, info.email());
         syncProfile(user, isNew);
         return buildAuthResponse(user);
     }
