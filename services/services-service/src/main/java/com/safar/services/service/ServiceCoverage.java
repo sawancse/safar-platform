@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -30,6 +31,16 @@ public final class ServiceCoverage {
     }
 
     private static final Pattern PINCODE = Pattern.compile("^[1-9][0-9]{5}$");
+
+    /** Other name or spelling → the one we compare with. */
+    private static final Map<String, String> OTHER_NAMES = Map.of(
+            "bengaluru", "bangalore",
+            "gurugram", "gurgaon",
+            "bombay", "mumbai",
+            "madras", "chennai",
+            "calcutta", "kolkata",
+            "new delhi", "delhi",
+            "tribeniganj", "triveniganj");   // Google Maps writes it with a b, most vendors with a v
 
     private ServiceCoverage() {}
 
@@ -89,15 +100,17 @@ public final class ServiceCoverage {
     static String normalizeCity(String city) {
         if (city == null || city.isBlank()) return null;
         String c = city.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
-        return switch (c) {
-            case "bengaluru" -> "bangalore";
-            case "gurugram" -> "gurgaon";
-            case "bombay" -> "mumbai";
-            case "madras" -> "chennai";
-            case "calcutta" -> "kolkata";
-            case "new delhi" -> "delhi";
-            default -> c;
-        };
+        return OTHER_NAMES.getOrDefault(c, c);
+    }
+
+    /** Every lowercase name of this city, for database lookups: "Tribeniganj" → tribeniganj, triveniganj. */
+    static String[] cityNames(String city) {
+        String main = normalizeCity(city);
+        if (main == null) return new String[0];
+        Set<String> out = new LinkedHashSet<>();
+        out.add(main);
+        OTHER_NAMES.forEach((other, name) -> { if (name.equals(main)) out.add(other); });
+        return out.toArray(String[]::new);
     }
 
     static String normalizePincode(String pincode) {

@@ -33,7 +33,7 @@ public class PartnerVendorService {
         if (city == null || city.isBlank()) {
             return vendorRepo.findByServiceTypeActiveOrderedByRating(type);
         }
-        return vendorRepo.findEligible(type.name(), city.trim());
+        return vendorRepo.findEligible(type.name(), ServiceCoverage.cityNames(city));
     }
 
     @Transactional(readOnly = true)

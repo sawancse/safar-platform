@@ -38,7 +38,7 @@ public interface PartnerVendorRepository extends JpaRepository<PartnerVendor, UU
     /**
      * Eligible vendors for assignment: active, KYC verified, service_type matches,
      * and either serves anywhere (empty cities array) or includes the booking city
-     * (case-insensitive).
+     * under any of its names (lowercase, see ServiceCoverage.cityNames).
      */
     @Query(value = """
         SELECT * FROM chefs.partner_vendors v
@@ -47,12 +47,13 @@ public interface PartnerVendorRepository extends JpaRepository<PartnerVendor, UU
           AND v.kyc_status = 'VERIFIED'
           AND (
                 cardinality(v.service_cities) = 0
-             OR LOWER(:city) = ANY(v.service_cities)
+             OR EXISTS (SELECT 1 FROM unnest(v.service_cities) c
+                        WHERE LOWER(TRIM(c)) = ANY(CAST(:cityNames AS text[])))
           )
         ORDER BY v.rating_avg DESC NULLS LAST, v.jobs_completed DESC, v.created_at DESC
         """, nativeQuery = true)
     List<PartnerVendor> findEligible(@Param("serviceType") String serviceType,
-                                     @Param("city") String city);
+                                     @Param("cityNames") String[] cityNames);
 
     /**
      * Self-service vendor stubs created via ensurePartnerVendorStub before

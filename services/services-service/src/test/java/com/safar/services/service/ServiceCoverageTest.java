@@ -76,4 +76,22 @@ class ServiceCoverageTest {
                 .hasMessageContaining("012345");
         assertThat(ServiceCoverage.cleanPincodes(null)).isNull();
     }
+
+    @Test
+    void tribeniganjAndTriveniganjAreTheSameTown() {
+        assertThat(ServiceCoverage.cityNames(" Tribeniganj ")).containsExactlyInAnyOrder("tribeniganj", "triveniganj");
+        assertThat(ServiceCoverage.cityNames("TRIVENIGANJ")).containsExactlyInAnyOrder("tribeniganj", "triveniganj");
+        assertThat(ServiceCoverage.cityNames("Bengaluru")).containsExactlyInAnyOrder("bangalore", "bengaluru");
+        assertThat(ServiceCoverage.cityNames("Supaul")).containsExactly("supaul");
+        assertThat(ServiceCoverage.cityNames(" ")).isEmpty();
+    }
+
+    @Test
+    void theAssignListAsksForEveryNameOfTheTown() {
+        var repo = org.mockito.Mockito.mock(com.safar.services.repository.PartnerVendorRepository.class);
+        new PartnerVendorService(repo).findEligible(com.safar.services.entity.enums.VendorServiceType.PANDIT_PUJA, "Tribeniganj");
+        var names = org.mockito.ArgumentCaptor.forClass(String[].class);
+        org.mockito.Mockito.verify(repo).findEligible(org.mockito.ArgumentMatchers.eq("PANDIT_PUJA"), names.capture());
+        assertThat(names.getValue()).containsExactlyInAnyOrder("tribeniganj", "triveniganj");
+    }
 }
