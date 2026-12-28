@@ -71,6 +71,16 @@ class EventReminderConsumerTest {
     }
 
     @Test
+    void anOverduePaidBooking_isOnlyForTheTeam() {
+        consumer.onReminder("""
+                {"kind":"OVERDUE","bookingId":"b1","bookingRef":"SE-1","customerId":"","partnerId":"","date":"30 Apr 2026",
+                 "daysOver":1,"onlinePayment":false,"advancePaise":76700,"balancePaise":76700}""");
+        verify(email).send(eq("team@example.com"), contains("SE-1"), contains("no online payment ID"));
+        verifyNoMoreInteractions(email);
+        verifyNoInteractions(inApp);
+    }
+
+    @Test
     void anUnreadableMessage_isSkipped() {
         consumer.onReminder("not json");
         verifyNoInteractions(inApp, email);

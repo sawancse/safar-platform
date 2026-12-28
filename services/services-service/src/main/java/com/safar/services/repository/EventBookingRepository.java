@@ -98,6 +98,7 @@ public interface EventBookingRepository extends JpaRepository<EventBooking, UUID
         SELECT eb.* FROM chefs.event_bookings eb
         WHERE eb.chef_id IS NULL
           AND eb.status NOT IN ('CANCELLED', 'COMPLETED')
+          AND (eb.event_date IS NULL OR eb.event_date >= (now() AT TIME ZONE 'Asia/Kolkata')::date)
           AND NOT EXISTS (
                 SELECT 1 FROM chefs.event_booking_vendor v
                 WHERE v.event_booking_id = eb.id
@@ -123,6 +124,9 @@ public interface EventBookingRepository extends JpaRepository<EventBooking, UUID
                END) IN ('REQUESTED', 'FAILED')
         """, nativeQuery = true)
     List<EventBooking> findDriverTripsWithOpenRefund();
+
+    /** Paid bookings still open although their service date has passed. */
+    List<EventBooking> findByStatusInAndEventDateBefore(java.util.Collection<EventBookingStatus> statuses, LocalDate day);
 
     /** V40 — bookings whose refundable deposit still needs attention. */
     List<EventBooking> findByDepositStatusIn(java.util.Collection<String> statuses);

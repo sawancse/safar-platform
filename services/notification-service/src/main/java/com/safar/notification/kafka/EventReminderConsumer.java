@@ -55,6 +55,27 @@ public class EventReminderConsumer {
                 ? SITE + "/cooks/dashboard" : SITE + "/vendor/bookings/" + id);
         String kind = n.path("kind").asText();
         if ("REPLY_1".equals(kind) || "REPLY_2".equals(kind)) alertTeam(n, "REPLY_2".equals(kind));
+        if ("OVERDUE".equals(kind)) alertOverdue(n);
+    }
+
+    /** A booking marked as paid is still open after its date: only a person can say if the job was done. */
+    private void alertOverdue(JsonNode n) {
+        try {
+            String ref = n.path("bookingRef").asText();
+            long days = n.path("daysOver").asLong(1);
+            long balance = n.path("balancePaise").asLong(0);
+            email.send(team, "Close or refund: paid booking " + ref + " is past its date", PlainMail.html(
+                    "Booking " + ref + " was for " + n.path("date").asText() + " and is still open, " + days
+                    + (days == 1 ? " day" : " days") + " after it should have ended.\n\n"
+                    + (n.path("onlinePayment").asBoolean(false) ? "Advance of " + inr(n, "advancePaise") + " was paid online."
+                            : "It is marked as advance paid, but has no online payment ID. Check whether the money was received.")
+                    + (balance > 0 ? " Balance of " + inr(n, "balancePaise") + " is not recorded as paid." : "")
+                    + "\n\nIf the job was done, mark it completed. If not, cancel it and check the refund. "
+                    + "Nothing happens automatically; you get this again every week until it is closed.\n\n"
+                    + "https://admin.bhramankaro.com"));
+        } catch (Exception e) {
+            log.warn("Overdue alert failed for booking {}: {}", n.path("bookingId").asText(), e.getMessage());
+        }
     }
 
     /** The vendor has been silent for two hours, or the time is nearly up: the team can still phone them. */

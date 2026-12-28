@@ -1093,6 +1093,9 @@ public class EventBookingService {
             }
         }
 
+        String closed = claimClosedReason(booking, java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Kolkata")));
+        if (closed != null) throw new IllegalStateException(closed);
+
         PartnerVendor stub = stubForBooking(stubs, booking);
         EventBookingVendor row = EventBookingVendor.builder()
                 .eventBookingId(bookingId)
@@ -1105,6 +1108,18 @@ public class EventBookingService {
         EventBookingVendor saved = eventBookingVendorRepo.save(row);
         log.info("Vendor user={} stub={} self-claimed booking={}", vendorUserId, stub.getId(), bookingId);
         return saved;
+    }
+
+    /** Why a vendor can't take this booking any more, or null when it is still open. */
+    static String claimClosedReason(EventBooking b, java.time.ZonedDateTime now) {
+        if (b.getStatus() == EventBookingStatus.CANCELLED || b.getStatus() == EventBookingStatus.COMPLETED) {
+            return "This booking is already closed";
+        }
+        if (b.getEventDate() != null
+                && !now.isBefore(b.getEventDate().atTime(BookingTime.parse(b.getEventTime())).atZone(java.time.ZoneId.of("Asia/Kolkata")))) {
+            return "The date of this booking has passed";
+        }
+        return null;
     }
 
     /** Publish a booking lifecycle event (best-effort — never fails the caller). */
