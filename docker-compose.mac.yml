@@ -422,7 +422,7 @@ services:
     build:
       context: ./services/api-gateway/target
       dockerfile: ../../../docker/java-service.Dockerfile
-    ports: ["127.0.0.1:8080:8080"]
+    stop_grace_period: 40s   # lets running requests finish
     environment:
       <<: *env
     depends_on:
@@ -444,6 +444,34 @@ services:
     mem_limit: 1g
     networks: { default: { ipv4_address: 172.30.0.25 } }
 
+  # Owns the public ports of the website and the gateway, see docker/front.nginx.conf.
+  # Leave it running: updating the front itself is the one thing that gives a short gap.
+  front:
+    restart: unless-stopped
+    image: safar/front
+    build:
+      context: .
+      dockerfile: docker/front.Dockerfile
+    ports: ["127.0.0.1:3000:3000", "127.0.0.1:8080:8080"]
+    networks: { default: { ipv4_address: 172.30.0.30 } }
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8099/"]
+    mem_limit: 128m
+    logging: *logging
+
+  # Second copies, only there while scripts/mac/switch.sh puts a new version live.
+  api-gateway-next:
+    extends: { service: api-gateway }
+    profiles: [switch]
+    build: !reset null
+    networks: !override { default: { ipv4_address: 172.30.0.27 } }
+  web-next:
+    extends: { service: web }
+    profiles: [switch]
+    build: !reset null
+    networks: !override { default: { ipv4_address: 172.30.0.42 } }
+
   # Website, from the safar-web checkout next to this one. NEXT_PUBLIC_* values are
   # fixed when the image is built (safar-web/.env.production and .env.local).
   web:
@@ -452,9 +480,9 @@ services:
     build:
       context: ../safar-web
       dockerfile: ../safar-platform/docker/web.Dockerfile
-    ports: ["127.0.0.1:3000:3000"]
+    stop_grace_period: 20s
     environment:
-      API_INTERNAL_URL: http://api-gateway:8080
+      API_INTERNAL_URL: http://front:8080   # through the front, so a gateway update has no gap here either
     networks: { default: { ipv4_address: 172.30.0.40 } }
     healthcheck:
       <<: *healthcheck
@@ -493,7 +521,7 @@ services:
       ASSISTANT_MODEL: ${ASSISTANT_MODEL:-}
       ASSISTANT_MESSAGES_PER_DAY: ${ASSISTANT_MESSAGES_PER_DAY:-500}
       ASSISTANT_MESSAGES_PER_VISITOR: ${ASSISTANT_MESSAGES_PER_VISITOR:-30}   # per 10 minutes; every tap counts
-      ASSISTANT_API_BASE: http://api-gateway:8080
+      ASSISTANT_API_BASE: http://front:8080
       REDIS_URL: redis://host.docker.internal:6379/0
     healthcheck:
       <<: *healthcheck

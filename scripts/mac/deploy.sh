@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build the JARs on the Mac, then build and (re)start the containers.
-#   scripts/mac/deploy.sh                    every live service
+#   scripts/mac/deploy.sh                    every live service (restarts everything: short gap)
 #   scripts/mac/deploy.sh booking-service    one or more services
-#   scripts/mac/deploy.sh web admin          website and admin panel (ai-service works the same way)
+#   scripts/mac/deploy.sh web admin          website (no gap, see switch.sh) and admin panel
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home -v 25)}"
@@ -24,6 +24,10 @@ if [ $# -eq 0 ]; then
 else
   # Only the named services: leave everything they depend on alone.
   docker compose -f docker-compose.mac.yml build "$@"
-  docker compose -f docker-compose.mac.yml up -d --no-deps "$@"
+  # The website and the gateway switch over without a gap; the rest restarts in place.
+  rest=()
+  for s in "$@"; do case "$s" in web|api-gateway) ;; *) rest+=("$s") ;; esac; done
+  [ ${#rest[@]} -eq 0 ] || docker compose -f docker-compose.mac.yml up -d --no-deps "${rest[@]}"
+  for s in "$@"; do case "$s" in web|api-gateway) scripts/mac/switch.sh "$s" ;; esac; done
 fi
 docker compose -f docker-compose.mac.yml ps

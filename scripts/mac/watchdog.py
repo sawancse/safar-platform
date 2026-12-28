@@ -86,7 +86,7 @@ def boot_time():
 
 def deploying():
     # Anchored at the program name, so a command that only mentions a deploy does not count.
-    return sh("pgrep", "-f", r"^([^ ]*bash )?[^ ]*deploy\.sh( |$)"
+    return sh("pgrep", "-f", r"^([^ ]*bash )?[^ ]*(deploy|switch)\.sh( |$)"
               r"|^[^ ]*docker(-compose)? (compose )?.*-f [^ ]*docker-compose[^ ]* (up|build|restart|down|stop)( |$)")[0]
 
 
