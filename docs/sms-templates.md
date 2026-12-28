@@ -1,9 +1,12 @@
 # MSG91 / DLT SMS templates
 
-Status as of 2026-12-05: only the login OTP SMS is live. Every other SMS is skipped silently
+Status as of 2026-12-28: only the login OTP SMS is live. Every other SMS is skipped silently
 until its template-id env var is set. Template text for groups A comes from the comments in
 `services/notification-service/src/main/java/com/safar/notification/service/SmsService.java`;
-groups B and C are suggested wording (variable names are fixed by the code).
+groups B, C and D are suggested wording (variable names are fixed by the code).
+
+**Do next:** #17 (vendor job from our team), then group A. #17 is the only automatic message that
+reaches a vendor who has no login and no email address.
 
 ## How to register each template
 
@@ -11,8 +14,9 @@ groups B and C are suggested wording (variable names are fixed by the code).
    every `##var##` as `{#var#}`.
 2. **MSG91 Flow:** create a template with the same text, keeping the `##var##` names exactly as
    below, and link the DLT template ID.
-3. Set the MSG91 template ID in the env var (`.env` + user env vars) and restart
-   notification-service with `run_notification-service.sh`.
+3. On the Mac, add the MSG91 template ID to `.env` as `ENV_VAR=id` (never commit `.env`), then run
+   `scripts/mac/deploy.sh notification-service`.
+4. Send one real SMS to your own phone, then fill in the progress table below.
 
 Amounts are sent as plain text like "Rs 1,500" (the rupee sign forces Unicode and doubles the
 cost). Variables are trimmed to 30 ASCII characters.
@@ -65,7 +69,14 @@ These env vars are NOT yet mapped in notification-service `application.yml`
 |---|---|---|---|
 | 17 | `MSG91_SMS_VENDOR_JOB_ASSIGNED_TEMPLATE` | Admin assigns a vendor | `New job ##ref## on ##date##. Address and details: https://bhramankaro.com/job/##token## - BhramanKaro` |
 
-Transactional. The link `https://bhramankaro.com/job/` must also be whitelisted on the DLT portal. The token is 24 characters (limit 30).
+Transactional. Code live since 2026-12-28; only the ID is missing.
+
+- **DLT portal text:** `New job {#var#} on {#var#}. Address and details: https://bhramankaro.com/job/{#var#} - BhramanKaro`
+- **Sample:** `New job SE-ABCD1234 on 2026-12-31. Address and details: https://bhramankaro.com/job/AbCdEfGhIjKlMnOpQrStUvWx - BhramanKaro`
+- Whitelist the link `https://bhramankaro.com/job/` on the DLT portal too, or operators can block the SMS.
+- `##token##` is 24 characters, within the 30-character limit. It opens the vendor's private job
+  page, so never use a real one in a sample or screenshot.
+- In MSG91, keep link shortening and click tracking off: the link must arrive unchanged.
 
 ## Not coded yet (no SMS at all today)
 
