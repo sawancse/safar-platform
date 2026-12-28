@@ -137,6 +137,15 @@ class VendorJobLinkServiceTest {
     }
 
     @Test
+    void aJobCannotBeStartedDaysBefore() {
+        at(ZonedDateTime.now(INDIA).plusDays(3));
+        assertThat(service.view(TOKEN).canStart()).isFalse();
+        refused(HttpStatus.CONFLICT, () -> service.start(TOKEN, "4321"));
+        assertThat(b.getStatus()).isEqualTo(EventBookingStatus.ADVANCE_PAID);
+        verify(assignments, never()).useCodeAttempt(any(), anyInt());
+    }
+
+    @Test
     void onlyTheRightCodeStartsTheJob_andTriesRunOut() {
         refused(HttpStatus.BAD_REQUEST, () -> service.start(TOKEN, "1111"));
         refused(HttpStatus.BAD_REQUEST, () -> service.start(TOKEN, null));

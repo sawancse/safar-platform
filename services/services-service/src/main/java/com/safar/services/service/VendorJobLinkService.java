@@ -151,7 +151,9 @@ public class VendorJobLinkService {
         Job job = open(token);
         EventBooking b = job.booking();
         if (b.getJobStartedAt() != null) return view(job);
-        if (!canStart(b)) throw new JobLinkException(HttpStatus.CONFLICT, "This job can't be started yet");
+        if (!canStart(b, ZonedDateTime.now(INDIA))) {
+            throw new JobLinkException(HttpStatus.CONFLICT, "You can start the job from " + SHARE_HOURS_BEFORE + " hours before its time");
+        }
         if (assignmentRepo.useCodeAttempt(job.assignment().getId(), MAX_CODE_ATTEMPTS) == 0) {
             throw new JobLinkException(HttpStatus.TOO_MANY_REQUESTS, "Too many wrong codes. Please call BhramanKaro.");
         }
@@ -192,10 +194,9 @@ public class VendorJobLinkService {
         return live && (b.getEventDate() == null || !now.isBefore(startOf(b).minusHours(SHARE_HOURS_BEFORE)));
     }
 
-    /** The same statuses as a vendor who starts the job from their own login. */
-    private static boolean canStart(EventBooking b) {
-        return b.getJobStartedAt() == null && (b.getStatus() == EventBookingStatus.CONFIRMED
-                || b.getStatus() == EventBookingStatus.ADVANCE_PAID || b.getStatus() == EventBookingStatus.IN_PROGRESS);
+    /** Not days before: a started job gets no more reminders and no longer asks for the location. */
+    static boolean canStart(EventBooking b, ZonedDateTime now) {
+        return b.getJobStartedAt() == null && canShare(b, now);
     }
 
     private static ZonedDateTime startOf(EventBooking b) {
@@ -211,7 +212,7 @@ public class VendorJobLinkService {
                 b.getEventDate(), b.getEventTime(), b.getDurationHours(), b.getGuestCount(),
                 b.getCustomerName(), b.getCustomerPhone(), b.getVenueAddress(), b.getCity(), b.getPincode(),
                 b.getSpecialRequests(), job.assignment().getPayoutPaise(),
-                b.getJobStartedAt() != null, canStart(b), canShare(b, ZonedDateTime.now(INDIA)),
+                b.getJobStartedAt() != null, canStart(b, ZonedDateTime.now(INDIA)), canShare(b, ZonedDateTime.now(INDIA)),
                 b.getEventDate() == null ? null : startOf(b).minusHours(SHARE_HOURS_BEFORE).toOffsetDateTime(),
                 b.getLocationUpdatedAt());
     }
