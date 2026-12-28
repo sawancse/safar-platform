@@ -991,10 +991,10 @@ public class EventBookingService {
             if (mappedType != null) typesSet.add(mappedType);
             if (l.getCities() != null && !l.getCities().isEmpty()) {
                 for (String c : l.getCities()) {
-                    if (c != null && !c.isBlank()) citiesSet.add(c.toLowerCase());
+                    citiesSet.addAll(List.of(ServiceCoverage.cityNames(c)));
                 }
             } else if (l.getHomeCity() != null && !l.getHomeCity().isBlank()) {
-                citiesSet.add(l.getHomeCity().toLowerCase());
+                citiesSet.addAll(List.of(ServiceCoverage.cityNames(l.getHomeCity())));
             } else {
                 // No city info → treat as serve-everywhere for this listing
                 serveEverywhere = true;

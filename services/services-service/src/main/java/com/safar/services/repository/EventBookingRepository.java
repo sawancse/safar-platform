@@ -93,7 +93,7 @@ public interface EventBookingRepository extends JpaRepository<EventBooking, UUID
      *     vendor service-types (e.g. PANDIT_PUJA, DESIGNER_CAKE)
      *   - city matches (vendor's serving cities) OR vendor accepts everywhere
      *
-     * Cities arrive lowercased. An empty cities list disables the city filter
+     * Cities arrive lowercased, under all their names (ServiceCoverage.cityNames). An empty cities list disables the city filter
      * (vendor serves everywhere).
      */
     @Query(value = """
@@ -110,7 +110,7 @@ public interface EventBookingRepository extends JpaRepository<EventBooking, UUID
           AND (eb.menu_description::jsonb ->> 'type') = ANY(CAST(:types AS text[]))
           AND (
                 cardinality(CAST(:cities AS text[])) = 0
-             OR LOWER(eb.city) = ANY(CAST(:cities AS text[]))
+             OR LOWER(TRIM(eb.city)) = ANY(CAST(:cities AS text[]))
           )
         ORDER BY eb.event_date ASC NULLS LAST, eb.created_at DESC
         """, nativeQuery = true)
