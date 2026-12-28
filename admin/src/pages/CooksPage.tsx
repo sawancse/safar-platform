@@ -350,6 +350,30 @@ export default function CooksPage() {
     }
   };
 
+  // Opens WhatsApp with the message filled in; the admin presses send there.
+  const handleSendJob = async (bookingId: string, assignmentId: string) => {
+    const tab = window.open('', '_blank');   // opened during the click, or the browser blocks it
+    try {
+      const { url, phone, message: text } = await adminApi.getVendorJobLink(bookingId, assignmentId, token);
+      const digits = (phone || '').replace(/\D/g, '').replace(/^0+/, '');
+      const number = digits.length === 10 ? `91${digits}` : digits;
+      if (tab && number.length >= 11) {
+        tab.opener = null;
+        tab.location.href = `https://wa.me/${number}?text=${encodeURIComponent(text)}`;
+        return;
+      }
+      tab?.close();
+      Modal.info({
+        title: number.length >= 11 ? 'Send this to the vendor' : 'This vendor has no usable phone number',
+        width: 520,
+        content: <Text copyable={{ text }} style={{ whiteSpace: 'pre-wrap' }}>{text || url}</Text>,
+      });
+    } catch (e: any) {
+      tab?.close();
+      message.error(e?.response?.data?.message || 'Could not create the job link');
+    }
+  };
+
   const handleVendorDelivered = async (bookingId: string, assignmentId: string) => {
     try {
       const result = await adminApi.markBookingVendorDelivered(bookingId, assignmentId, token);
@@ -834,6 +858,12 @@ export default function CooksPage() {
                 {v.status}
               </Tag>
               {v.payoutStatus === 'PAID' && <Tag color="green">PAID</Tag>}
+              {(v.status === 'ASSIGNED' || v.status === 'CONFIRMED') && !['COMPLETED', 'CANCELLED'].includes(r.status) && (
+                <Button size="small" type="link" style={{ padding: 0, fontSize: 11, color: '#16a34a' }}
+                  onClick={() => handleSendJob(r.id, v.id)}>
+                  Send job on WhatsApp
+                </Button>
+              )}
               {v.status !== 'DELIVERED' && v.status !== 'CANCELLED' && (
                 <Button size="small" type="link" style={{ padding: 0, fontSize: 11 }}
                   onClick={() => handleVendorDelivered(r.id, v.id)}>

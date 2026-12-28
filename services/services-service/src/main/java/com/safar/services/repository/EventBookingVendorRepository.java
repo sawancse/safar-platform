@@ -30,4 +30,15 @@ public interface EventBookingVendorRepository extends JpaRepository<EventBooking
     List<EventBookingVendor> findByEventBookingIdAndStatusAndSource(UUID eventBookingId,
                                                                     VendorAssignmentStatus status,
                                                                     String source);
+
+    Optional<EventBookingVendor> findByJobToken(String jobToken);
+
+    /** Takes one try at the start code; 0 when none are left. One statement, so parallel tries can't slip through. */
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Query("""
+        UPDATE EventBookingVendor v SET v.jobCodeAttempts = v.jobCodeAttempts + 1
+        WHERE v.id = :id AND v.jobCodeAttempts < :max
+        """)
+    int useCodeAttempt(@org.springframework.data.repository.query.Param("id") UUID id,
+                       @org.springframework.data.repository.query.Param("max") int max);
 }

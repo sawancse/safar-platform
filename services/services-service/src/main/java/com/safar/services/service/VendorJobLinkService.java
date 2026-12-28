@@ -1,0 +1,213 @@
+package com.safar.services.service;
+
+import com.safar.services.entity.EventBooking;
+import com.safar.services.entity.EventBookingVendor;
+import com.safar.services.entity.PartnerVendor;
+import com.safar.services.entity.enums.EventBookingStatus;
+import com.safar.services.entity.enums.VendorAssignmentStatus;
+import com.safar.services.privacy.ContactAccess;
+import com.safar.services.repository.EventBookingRepository;
+import com.safar.services.repository.EventBookingVendorRepository;
+import com.safar.services.repository.PartnerVendorRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Base64;
+import java.util.Locale;
+import java.util.UUID;
+
+/**
+ * The private job page for a vendor, opened without a login. The secret token in the link is the
+ * only key, so it gives access to one assignment and dies when that is replaced, delivered or closed.
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class VendorJobLinkService {
+
+    static final int MAX_CODE_ATTEMPTS = 5;
+    /** The customer's map says "on the way" as soon as a location arrives, so not days before the job. */
+    static final int SHARE_HOURS_BEFORE = 6;
+    /** A job nobody closed must not show the customer's address forever. */
+    static final int OPEN_DAYS_AFTER = 3;
+
+    private static final ZoneId INDIA = ZoneId.of("Asia/Kolkata");
+    private static final SecureRandom RNG = new SecureRandom();
+
+    private final EventBookingVendorRepository assignmentRepo;
+    private final EventBookingRepository bookingRepo;
+    private final PartnerVendorRepository vendorRepo;
+    private final ContactAccess contact;
+
+    @Value("${safar.web-url:https://bhramankaro.com}")
+    private String webUrl;
+
+    public record JobLink(String url, String phone, String message) {}
+
+    public record JobView(String bookingRef, String vendorName, String serviceType, String eventType,
+                          LocalDate date, String time, Integer durationHours, Integer guestCount,
+                          String customerName, String customerPhone, String address, String city, String pincode,
+                          String specialRequests, Long payoutPaise, boolean started, boolean canStart,
+                          boolean canShare, OffsetDateTime shareFrom, OffsetDateTime locationUpdatedAt) {}
+
+    /** Carries its own status, so the page can show the reason. */
+    public static class JobLinkException extends RuntimeException {
+        private final HttpStatus status;
+        public JobLinkException(HttpStatus status, String message) { super(message); this.status = status; }
+        public HttpStatus status() { return status; }
+    }
+
+    private record Job(EventBookingVendor assignment, EventBooking booking) {}
+
+    // ── Admin ─────────────────────────────────────────────────
+
+    /** The link and a ready WhatsApp message. The same link comes back when asked again. */
+    @Transactional
+    public JobLink linkFor(UUID bookingId, UUID assignmentId) {
+        EventBookingVendor a = assignmentRepo.findById(assignmentId)
+                .filter(x -> bookingId.equals(x.getEventBookingId()))
+                .orElseThrow(() -> new JobLinkException(HttpStatus.NOT_FOUND, "Assignment not found"));
+        EventBooking b = bookingRepo.findById(bookingId)
+                .orElseThrow(() -> new JobLinkException(HttpStatus.NOT_FOUND, "Booking not found"));
+        if (!isOpen(a, b, ZonedDateTime.now(INDIA))) {
+            throw new JobLinkException(HttpStatus.CONFLICT, "This job is already closed");
+        }
+        PartnerVendor v = vendorRepo.findById(a.getVendorId())
+                .orElseThrow(() -> new JobLinkException(HttpStatus.NOT_FOUND, "Vendor not found"));
+        if (a.getJobToken() == null) {
+            byte[] raw = new byte[24];
+            RNG.nextBytes(raw);
+            a.setJobToken(Base64.getUrlEncoder().withoutPadding().encodeToString(raw));
+            assignmentRepo.save(a);
+        }
+        String url = webUrl + "/job/" + a.getJobToken();
+        String phone = v.getWhatsapp() != null && !v.getWhatsapp().isBlank() ? v.getWhatsapp() : v.getPhone();
+        return new JobLink(url, phone, message(b, v, url));
+    }
+
+    /** No address or phone in the message: those stay behind the link. */
+    static String message(EventBooking b, PartnerVendor v, String url) {
+        String name = v.getOwnerName() != null && !v.getOwnerName().isBlank() ? v.getOwnerName() : v.getBusinessName();
+        String when = b.getEventDate() == null ? ""
+                : b.getEventDate().format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH))
+                  + (b.getEventTime() == null || b.getEventTime().isBlank() ? ""
+                     : ", " + BookingTime.parse(b.getEventTime()).format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)));
+        return "नमस्ते " + name + " जी,\n"
+                + "BhramanKaro पर आपके लिए काम है / You have a job from BhramanKaro.\n\n"
+                + "Booking: " + b.getBookingRef() + "\n"
+                + (when.isEmpty() ? "" : "Date: " + when + "\n")
+                + (b.getCity() == null || b.getCity().isBlank() ? "" : "Place: " + b.getCity() + "\n")
+                + "\nपूरा पता देखने और लोकेशन शेयर करने के लिए यह लिंक खोलें / Open this link for the address and to share your location:\n"
+                + url + "\n\n"
+                + "यह लिंक सिर्फ़ आपके लिए है, किसी को न भेजें / This link is only for you, please don't forward it.";
+    }
+
+    // ── Vendor, with the link ─────────────────────────────────
+
+    @Transactional(readOnly = true)
+    public JobView view(String token) {
+        return view(open(token));
+    }
+
+    @Transactional
+    public JobView updateLocation(String token, double lat, double lng) {
+        Job job = open(token);
+        if (!(lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) || (lat == 0 && lng == 0)) {
+            throw new JobLinkException(HttpStatus.BAD_REQUEST, "This location can't be used");
+        }
+        if (!canShare(job.booking(), ZonedDateTime.now(INDIA))) {
+            throw new JobLinkException(HttpStatus.CONFLICT, "You can share your location from "
+                    + SHARE_HOURS_BEFORE + " hours before the job");
+        }
+        EventBooking b = job.booking();
+        b.setChefLat(lat);
+        b.setChefLng(lng);
+        b.setEtaMinutes(null);
+        b.setLocationUpdatedAt(OffsetDateTime.now());
+        bookingRepo.save(b);
+        return view(job);
+    }
+
+    /** Wrong codes are counted, so the count must be saved although an error goes back. */
+    @Transactional(noRollbackFor = JobLinkException.class)
+    public JobView start(String token, String code) {
+        Job job = open(token);
+        EventBooking b = job.booking();
+        if (b.getJobStartedAt() != null) return view(job);
+        if (!canStart(b)) throw new JobLinkException(HttpStatus.CONFLICT, "This job can't be started yet");
+        if (assignmentRepo.useCodeAttempt(job.assignment().getId(), MAX_CODE_ATTEMPTS) == 0) {
+            throw new JobLinkException(HttpStatus.TOO_MANY_REQUESTS, "Too many wrong codes. Please call BhramanKaro.");
+        }
+        if (b.getStartJobOtp() == null || code == null || !MessageDigest.isEqual(
+                b.getStartJobOtp().getBytes(StandardCharsets.UTF_8), code.trim().getBytes(StandardCharsets.UTF_8))) {
+            throw new JobLinkException(HttpStatus.BAD_REQUEST, "Wrong code. Ask the customer for the start code.");
+        }
+        b.setStatus(EventBookingStatus.IN_PROGRESS);
+        b.setJobStartedAt(OffsetDateTime.now());
+        bookingRepo.save(b);
+        log.info("Event booking {} started through the job link of assignment {}", b.getBookingRef(), job.assignment().getId());
+        return view(job);
+    }
+
+    // ── Rules ─────────────────────────────────────────────────
+
+    private Job open(String token) {
+        EventBookingVendor a = token == null || token.length() < 20 ? null : assignmentRepo.findByJobToken(token).orElse(null);
+        EventBooking b = a == null ? null : bookingRepo.findById(a.getEventBookingId()).orElse(null);
+        // One answer for unknown and closed links: nothing to learn by trying.
+        if (b == null || !isOpen(a, b, ZonedDateTime.now(INDIA))) {
+            throw new JobLinkException(HttpStatus.NOT_FOUND, "This job link is closed");
+        }
+        return new Job(a, b);
+    }
+
+    static boolean isOpen(EventBookingVendor a, EventBooking b, ZonedDateTime now) {
+        if (a.getStatus() != VendorAssignmentStatus.ASSIGNED && a.getStatus() != VendorAssignmentStatus.CONFIRMED) return false;
+        if (b.getStatus() == EventBookingStatus.CANCELLED || b.getStatus() == EventBookingStatus.COMPLETED) return false;
+        if (b.getEventDate() == null) return true;
+        int hours = b.getDurationHours() == null ? 0 : b.getDurationHours();
+        return now.isBefore(startOf(b).plusHours(hours).plusDays(OPEN_DAYS_AFTER));
+    }
+
+    static boolean canShare(EventBooking b, ZonedDateTime now) {
+        boolean live = b.getStatus() == EventBookingStatus.CONFIRMED || b.getStatus() == EventBookingStatus.ADVANCE_PAID
+                || b.getStatus() == EventBookingStatus.IN_PROGRESS;
+        return live && (b.getEventDate() == null || !now.isBefore(startOf(b).minusHours(SHARE_HOURS_BEFORE)));
+    }
+
+    /** The same statuses as a vendor who starts the job from their own login. */
+    private static boolean canStart(EventBooking b) {
+        return b.getJobStartedAt() == null && (b.getStatus() == EventBookingStatus.CONFIRMED
+                || b.getStatus() == EventBookingStatus.ADVANCE_PAID || b.getStatus() == EventBookingStatus.IN_PROGRESS);
+    }
+
+    private static ZonedDateTime startOf(EventBooking b) {
+        return b.getEventDate().atTime(BookingTime.parse(b.getEventTime())).atZone(INDIA);
+    }
+
+    private JobView view(Job job) {
+        PartnerVendor v = vendorRepo.findById(job.assignment().getVendorId()).orElse(null);
+        // The usual contact rule: phone and address only once a payment is recorded.
+        EventBooking b = contact.partnerView(job.booking());
+        return new JobView(b.getBookingRef(), v == null ? null : v.getBusinessName(),
+                v == null ? null : v.getServiceType().name(), b.getEventType(),
+                b.getEventDate(), b.getEventTime(), b.getDurationHours(), b.getGuestCount(),
+                b.getCustomerName(), b.getCustomerPhone(), b.getVenueAddress(), b.getCity(), b.getPincode(),
+                b.getSpecialRequests(), job.assignment().getPayoutPaise(),
+                b.getJobStartedAt() != null, canStart(b), canShare(b, ZonedDateTime.now(INDIA)),
+                b.getEventDate() == null ? null : startOf(b).minusHours(SHARE_HOURS_BEFORE).toOffsetDateTime(),
+                b.getLocationUpdatedAt());
+    }
+}

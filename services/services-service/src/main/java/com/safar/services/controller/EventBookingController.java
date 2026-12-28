@@ -40,6 +40,7 @@ public class EventBookingController {
     private final com.safar.services.service.CancellationRefundService cancellationRefundService;
     private final EventBookingStaffService eventBookingStaffService;
     private final EventBookingVendorService eventBookingVendorService;
+    private final com.safar.services.service.VendorJobLinkService vendorJobLinkService;
     private final ChefProfileRepository chefProfileRepo;
     private final EventBookingStaffRepository eventBookingStaffRepo;
     private final ContactAccess contact;
@@ -279,6 +280,17 @@ public class EventBookingController {
                                                                   @RequestParam(required = false) String reason) {
         requireAdmin(auth);
         return ResponseEntity.ok(eventBookingVendorService.cancel(id, assignmentId, reason));
+    }
+
+    /** The vendor's private job page and a ready WhatsApp message. Nothing is sent from here. */
+    @PostMapping("/{id}/vendor/{assignmentId}/job-link")
+    public ResponseEntity<?> vendorJobLink(Authentication auth, @PathVariable UUID id, @PathVariable UUID assignmentId) {
+        requireAdmin(auth);
+        try {
+            return ResponseEntity.ok(vendorJobLinkService.linkFor(id, assignmentId));
+        } catch (com.safar.services.service.VendorJobLinkService.JobLinkException e) {
+            return ResponseEntity.status(e.status()).body(Map.of("message", e.getMessage()));
+        }
     }
 
     @PostMapping("/{id}/vendor/{assignmentId}/mark-paid")

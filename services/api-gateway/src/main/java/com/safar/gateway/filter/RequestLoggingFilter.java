@@ -22,7 +22,8 @@ public class RequestLoggingFilter implements GlobalFilter, Ordered {
         long start = System.currentTimeMillis();
 
         String query = request.getURI().getRawQuery();
-        String path = request.getPath().value() + (query != null ? "?" + query : "");
+        String cleanPath = hideSecret(request.getPath().value());
+        String path = cleanPath + (query != null ? "?" + query : "");
         String userId = request.getHeaders().getFirst("X-User-Id");
         String userAgent = request.getHeaders().getFirst(HttpHeaders.USER_AGENT);
 
@@ -37,14 +38,19 @@ public class RequestLoggingFilter implements GlobalFilter, Ordered {
             log.info("← {} {} {} {}ms userId={}",
                     exchange.getResponse().getStatusCode(),
                     request.getMethod(),
-                    request.getPath(),
+                    cleanPath,
                     duration,
                     responseUserId != null ? responseUserId : "-");
 
             if (duration > 5000) {
-                log.warn("SLOW {} {} {}ms", request.getMethod(), request.getPath(), duration);
+                log.warn("SLOW {} {} {}ms", request.getMethod(), cleanPath, duration);
             }
         });
+    }
+
+    /** The token of a vendor's private job page is its only key, so it stays out of the log. */
+    static String hideSecret(String path) {
+        return path.replaceFirst("^(/api/v1/services/jobs/)[^/]+", "$1***");
     }
 
     private static String truncate(String s, int max) {

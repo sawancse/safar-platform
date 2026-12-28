@@ -912,6 +912,10 @@ export const adminApi = {
     const qs = reason ? `?reason=${encodeURIComponent(reason)}` : '';
     return axios.post(`${BASE}/chef-events/${bookingId}/vendor/${assignmentId}/cancel${qs}`, {}, { headers: authHeaders(token) }).then(r => r.data);
   },
+  /** The vendor's private job page + a ready WhatsApp message (nothing is sent by the server). */
+  getVendorJobLink(bookingId: string, assignmentId: string, token: string): Promise<{ url: string; phone: string; message: string }> {
+    return axios.post(`${BASE}/chef-events/${bookingId}/vendor/${assignmentId}/job-link`, {}, { headers: authHeaders(token) }).then(r => r.data);
+  },
   markBookingVendorPaid(bookingId: string, assignmentId: string, data: { payoutRef: string; payoutPaise?: number; rewardPaise?: number }, token: string) {
     return axios.post(`${BASE}/chef-events/${bookingId}/vendor/${assignmentId}/mark-paid`, data, { headers: authHeaders(token) }).then(r => r.data);
   },

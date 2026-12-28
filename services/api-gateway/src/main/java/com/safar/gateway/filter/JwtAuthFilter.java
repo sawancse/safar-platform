@@ -79,7 +79,8 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
         }
 
         boolean publicPath = isPublic(path, method);
-        log.info("AUTH CHECK: {} {} → public={}", method, path, publicPath);
+        log.info("AUTH CHECK: {} {} → public={}", method,
+                RequestLoggingFilter.hideSecret(path), publicPath);
 
         // Attempt JWT processing — propagate user identity even on public paths
         List<String> authHeaders = request.getHeaders().get(HttpHeaders.AUTHORIZATION);
@@ -96,7 +97,7 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
                             .build();
                     return chain.filter(exchange.mutate().request(mutated).build());
                 } catch (JwtException e) {
-                    log.warn("JWT validation failed for {} {}: {}", method, path, e.getMessage());
+                    log.warn("JWT validation failed for {} {}: {}", method, RequestLoggingFilter.hideSecret(path), e.getMessage());
                     if (!publicPath) {
                         return onError(exchange, HttpStatus.UNAUTHORIZED);
                     }
@@ -209,6 +210,9 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
                 || path.equals("/api/v1/services/whatsapp/opt-out"))) return true;
         // "Tell us what you need" form (no login)
         if (HttpMethod.POST.equals(method) && path.equals("/api/v1/services/enquiries")) return true;
+        // Vendor's private job page: the token in the link is checked inside services-service
+        if (path.matches("/api/v1/services/jobs/[A-Za-z0-9_-]+")) return HttpMethod.GET.equals(method);
+        if (path.matches("/api/v1/services/jobs/[A-Za-z0-9_-]+/(location|start)")) return HttpMethod.POST.equals(method);
         // Meta WhatsApp webhook (GET check, POST events): signature-verified inside services-service
         if (path.equals("/api/v1/services/whatsapp/webhook")) return true;
         // Services-leg storefront — public GET reads only (mirrors services-service SecurityConfig).

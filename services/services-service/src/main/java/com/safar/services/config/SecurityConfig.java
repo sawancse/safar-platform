@@ -89,6 +89,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/services/items/**").authenticated()
                         // Vendor invites — token resolve is public (the token IS the auth)
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/invites/**").permitAll()
+                        // Vendor's private job page: the token in the link is the key
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/jobs/*").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/services/jobs/*/location", "/api/v1/services/jobs/*/start").permitAll()
                         // Pandit vertical: matcher + muhurat (public, read-only, no PII)
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/pandit/match").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/pandit/muhurat").permitAll()

@@ -440,6 +440,12 @@ spring:
           predicates:
             - Path=/api/v1/services/invites,/api/v1/services/invites/**
 
+        # Vendor's private job page (token-gated, no JWT)
+        - id: service-vendor-jobs
+          uri: ${CHEF_SERVICE_URL:http://localhost:8093}
+          predicates:
+            - Path=/api/v1/services/jobs/**
+
         # Pandit vertical: matcher + muhurat
         - id: service-pandit
           uri: ${CHEF_SERVICE_URL:http://localhost:8093}

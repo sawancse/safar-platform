@@ -72,6 +72,17 @@ public class EventBookingVendor {
     @Column(name = "respond_by")
     private OffsetDateTime respondBy;
 
+    /** Secret of the vendor's job page (/job/{token}), see VendorJobLinkService. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name = "job_token", length = 64)
+    private String jobToken;
+
+    /** Start codes tried through the job page. Only changed by useCodeAttempt. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name = "job_code_attempts", nullable = false, updatable = false)
+    @Builder.Default
+    private Integer jobCodeAttempts = 0;
+
     public static final String SOURCE_ADMIN = "ADMIN";
     public static final String SOURCE_CLAIM = "CLAIM";
     public static final String SOURCE_STOREFRONT = "STOREFRONT";
