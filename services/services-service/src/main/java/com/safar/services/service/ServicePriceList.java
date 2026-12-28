@@ -167,7 +167,35 @@ public final class ServicePriceList {
         long of(String kind, String key, long standard) {
             return byKind.getOrDefault(kind, Map.of()).getOrDefault(key, standard);
         }
+
+        /** The extra for the customer's date; when it is a weekend and a muhurat day, only the higher one. */
+        DatePrice datePrice(String type, LocalDate date) {
+            long weekend = of(WEEKEND, type, 0);
+            long muhurat = of(MUHURAT, type, 0);
+            if (weekend == 0 && muhurat == 0) return DatePrice.NONE;
+            if (date == null) throw new IllegalArgumentException("Choose the date");
+            if (date.getDayOfWeek().getValue() < 6) weekend = 0;
+            if (of(MUHURAT_DATE, date.toString(), 0) == 0) muhurat = 0;
+            if (weekend == 0 && muhurat == 0) return DatePrice.NONE;
+            return muhurat >= weekend ? new DatePrice(muhurat, "Muhurat day") : new DatePrice(weekend, "Weekend");
+        }
     }
+
+    /** Extra in 1/100 percent (1000 = 10%) for a date, and why. */
+    record DatePrice(long rate, String reason) {
+        static final DatePrice NONE = new DatePrice(0, null);
+
+        /** In whole rupees; the website and mobile app round the same way. */
+        long on(long paise) {
+            return Math.round(paise * rate / 1_000_000.0) * 100;
+        }
+    }
+
+    /** Extra per service type for Saturdays and Sundays, and for the muhurat days an admin listed. */
+    public static final String WEEKEND = "WEEKEND_PCT";
+    public static final String MUHURAT = "MUHURAT_PCT";
+    /** key = the date (2027-02-14), amount = 1 */
+    public static final String MUHURAT_DATE = "MUHURAT_DATE";
 
     /** Commission is in 1/100 percent (1500 = 15%), everything else in paise. */
     public static final String COMMISSION = "COMMISSION";
@@ -193,6 +221,11 @@ public final class ServicePriceList {
                 "STAFF_HIRE", "Event staff", "APPLIANCE_RENTAL", "Appliances", "DRIVER_HIRE", "Driver hire (general page)",
                 "COOK_EVENT", "Cook for an event", "COOK_BOOKING", "Cook at home")
                 .forEach((k, label) -> all.add(new Entry(COMMISSION, k, label, STANDARD_COMMISSION)));
+        Map.of("PANDIT_PUJA", "Puja", "DESIGNER_CAKE", "Cakes", "EVENT_DECOR", "Decoration", "LIVE_MUSIC", "Live music",
+                "STAFF_HIRE", "Event staff", "APPLIANCE_RENTAL", "Appliances (not on delivery)").forEach((k, label) -> {
+            all.add(new Entry(WEEKEND, k, label, 0));
+            all.add(new Entry(MUHURAT, k, label, 0));
+        });
         all.sort(java.util.Comparator.comparing(Entry::kind).thenComparing(Entry::label));
         return all;
     }
@@ -209,7 +242,7 @@ public final class ServicePriceList {
     }
 
     /** @throws IllegalArgumentException when the choice is unknown or the customer was shown another total */
-    public static Priced price(String menuDescription, Overrides prices) {
+    public static Priced price(String menuDescription, LocalDate date, Overrides prices) {
         Map<String, Object> md;
         try {
             md = JSON.readValue(menuDescription, new TypeReference<LinkedHashMap<String, Object>>() {});
@@ -220,6 +253,7 @@ public final class ServicePriceList {
         Map<?, ?> shown = md.get("breakdown") instanceof Map<?, ?> m ? m : Map.of();
         Map<String, Object> b = new LinkedHashMap<>();
         long service;
+        long flat = 0;   // part of the service price that is the same on every date
         long coupon = 5_000;
         int advancePct = 60;
         Integer hours = null;
@@ -233,7 +267,6 @@ public final class ServicePriceList {
                 b.put("tierAdd", cake.paise());
                 b.put("egglessAdd", eggless);
                 service = weight.paise() + cake.paise() + eggless;
-                b.put("serviceCharges", service);
                 advancePct = 100;   // cakes are paid in full when ordering
             }
             case "EVENT_DECOR" -> service = pick(prices, "DECOR", DECORATIONS, md, "decorKey", "decorLabel", "Choose a decoration").paise();
@@ -290,11 +323,22 @@ public final class ServicePriceList {
                 long delivery = prices.of("FEE", "appliance_delivery", APPLIANCE_DELIVERY_PAISE);
                 b.put("delivery", delivery);
                 service = subtotal + delivery;
+                flat = delivery;
+                date = LocalDate.parse((String) md.get("deliveryDate"));
                 coupon = 10_000;
                 advancePct = 50;
             }
             default -> throw new IllegalArgumentException("Unknown service type");
         }
+        DatePrice datePrice = prices.datePrice(type, date);
+        long dateCharge = datePrice.on(service - flat);
+        service += dateCharge;
+        if (dateCharge > 0) {
+            b.put("dateCharge", dateCharge);
+            b.put("dateReason", datePrice.reason());
+            b.put("dateRate", datePrice.rate());
+        }
+        if ("DESIGNER_CAKE".equals(type)) b.put("serviceCharges", service);
         // The coupon codes are public and fixed; only whether one was used comes from the browser.
         long discount = shown.get("discount") instanceof Number n && n.longValue() > 0 ? Math.min(coupon, service) : 0;
         long gst = Math.round((service - discount) * GST_PCT / 100.0);

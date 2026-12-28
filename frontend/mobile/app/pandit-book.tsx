@@ -44,7 +44,7 @@ export default function PanditBookScreen() {
   const [payOrder, setPayOrder] = useState<any>(null);
   const [done, setDone] = useState<any>(null);
 
-  const withPrices = usePujaPrices();
+  const { withPrices, datePrice } = usePujaPrices();
   const pujas = withPrices(pujasForOccasion(occasion));
   const selected = withPrices(PUJAS).find(p => p.key === pujaKey) || null;
 
@@ -70,11 +70,12 @@ export default function PanditBookScreen() {
 
   const price = (() => {
     if (!selected) return null;
-    const service = selected.pricePaise;
+    const date = datePrice(eventDate.trim(), selected.pricePaise);
+    const service = selected.pricePaise + date.charge;
     const gst = Math.round(service * GST_RATE);
     const total = service + gst;
     const advance = Math.round(total * ADVANCE_PCT);
-    return { service, gst, total, advance, balance: total - advance, dakshina: selected.recommendedDakshinaPaise };
+    return { date, service, gst, total, advance, balance: total - advance, dakshina: selected.recommendedDakshinaPaise };
   })();
 
   async function submit() {
@@ -246,7 +247,8 @@ export default function PanditBookScreen() {
       {/* Price */}
       {price && (
         <View style={styles.priceBox}>
-          <Text style={styles.priceLine}>Service charge <Text style={styles.priceVal}>{formatPaise(price.service)}</Text></Text>
+          <Text style={styles.priceLine}>Service charge <Text style={styles.priceVal}>{formatPaise(price.service - price.date.charge)}</Text></Text>
+          {price.date.charge > 0 && <Text style={styles.priceLine}>{price.date.label} <Text style={styles.priceVal}>+ {formatPaise(price.date.charge)}</Text></Text>}
           <Text style={styles.priceLine}>GST 18% <Text style={styles.priceVal}>{formatPaise(price.gst)}</Text></Text>
           <Text style={[styles.priceLine, styles.priceTotal]}>Total <Text style={styles.priceVal}>{formatPaise(price.total)}</Text></Text>
           <Text style={styles.priceLine}>Pay now (60%) <Text style={styles.priceAdvance}>{formatPaise(price.advance)}</Text></Text>

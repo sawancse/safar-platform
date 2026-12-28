@@ -68,4 +68,27 @@ class FixedPriceServiceTest {
         verify(jdbc).update(startsWith("DELETE"), eq("PUJA"), eq("car_puja"));
         verify(jdbc).update(contains("fixed_price_changes"), eq("PUJA"), eq("car_puja"), eq(200_000L), isNull(), eq(admin));
     }
+
+    @Test
+    void muhuratDatesAreAddedAndPastOnesLeaveTheList() {
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
+        String soon = today.plusDays(30).toString();
+        service.set("MUHURAT_DATE", soon, 1L, admin);
+        verify(jdbc).update(startsWith("INSERT INTO services.fixed_price_overrides"), eq("MUHURAT_DATE"), eq(soon), eq(1L), eq(admin));
+        stored("MUHURAT_DATE", soon, 1);
+        assertThat(service.publicPrices().get("MUHURAT_DATE")).containsOnlyKeys(soon);
+        stored("MUHURAT_DATE", today.minusDays(1).toString(), 1);
+        assertThat(service.publicPrices()).doesNotContainKey("MUHURAT_DATE");
+    }
+
+    @Test
+    void wrongDatesAndRatesAreRefused() {
+        assertThatThrownBy(() -> service.set("MUHURAT_DATE", "14-02-2027", 1L, admin)).hasMessageContaining("Unknown date");
+        assertThatThrownBy(() -> service.set("MUHURAT_DATE", "2020-02-14", 1L, admin)).hasMessageContaining("two years");
+        for (long bad : new long[]{-100, 150, 10_100}) {
+            assertThatThrownBy(() -> service.set("WEEKEND_PCT", "PANDIT_PUJA", bad, admin)).hasMessageContaining("whole number");
+        }
+        assertThatThrownBy(() -> service.set("MUHURAT_PCT", "DRIVER_HIRE", 1_000L, admin)).hasMessageContaining("Unknown price");
+        verify(jdbc, never()).update(anyString(), any(Object[].class));
+    }
 }

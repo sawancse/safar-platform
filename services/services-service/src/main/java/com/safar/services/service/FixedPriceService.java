@@ -8,6 +8,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +30,8 @@ public class FixedPriceService {
 
     static final long MAX_PAISE = 100_000_000;        // ₹10 lakh: catches a typing mistake
     static final long MAX_COMMISSION = 5_000;         // 50%
+    static final long MAX_DATE_RATE = 10_000;         // 100%
+    private static final ZoneId INDIA = ZoneId.of("Asia/Kolkata");
 
     private final JdbcTemplate jdbc;
 
@@ -39,7 +45,10 @@ public class FixedPriceService {
         return new Overrides(m);
     }
 
-    /** Current customer prices, kind → key → paise. Commission is left out: it is not public. */
+    /**
+     * Current customer prices, kind → key → paise (1/100 percent for the weekend and muhurat extras).
+     * Commission is left out: it is not public.
+     */
     public Map<String, Map<String, Long>> publicPrices() {
         Map<String, Map<String, Long>> out = new TreeMap<>();
         for (Row r : rows()) {
@@ -52,7 +61,11 @@ public class FixedPriceService {
 
     public List<Row> rows() {
         Overrides o = overrides();
-        return ServicePriceList.entries().stream().map(e -> row(e, o)).toList();
+        List<Row> rows = new ArrayList<>(ServicePriceList.entries().stream().map(e -> row(e, o)).toList());
+        String today = LocalDate.now(INDIA).toString();
+        o.byKind().getOrDefault(ServicePriceList.MUHURAT_DATE, Map.of()).keySet().stream().filter(d -> d.compareTo(today) >= 0)
+                .sorted().forEach(d -> rows.add(row(dateEntry(d), o)));
+        return rows;
     }
 
     /** BhramanKaro's commission on a new booking. */
@@ -76,6 +89,13 @@ public class FixedPriceService {
         if (amount == null) throw new IllegalArgumentException("Enter an amount");
         if (ServicePriceList.COMMISSION.equals(kind)) {
             if (amount < 0 || amount > MAX_COMMISSION) throw new IllegalArgumentException("Commission must be between 0% and 50%");
+        } else if (ServicePriceList.WEEKEND.equals(kind) || ServicePriceList.MUHURAT.equals(kind)) {
+            if (amount < 0 || amount > MAX_DATE_RATE || amount % 100 != 0) throw new IllegalArgumentException("Use a whole number between 0% and 100%");
+        } else if (ServicePriceList.MUHURAT_DATE.equals(kind)) {
+            LocalDate today = LocalDate.now(INDIA);
+            LocalDate date = LocalDate.parse(key);
+            if (date.isBefore(today) || date.isAfter(today.plusYears(2))) throw new IllegalArgumentException("Choose a date in the next two years");
+            if (amount != 1) throw new IllegalArgumentException("Unknown value for a muhurat date");
         } else {
             // A cake design and the extras may be free; the thing itself may not.
             long min = switch (kind) { case "CAKE_DESIGN", "FEE", "STAFF_EXTRA_HOUR" -> 0; default -> 100; };
@@ -114,7 +134,18 @@ public class FixedPriceService {
         return overrides().byKind().getOrDefault(kind, Map.of()).get(key);
     }
 
+    private static Entry dateEntry(String isoDate) {
+        return new Entry(ServicePriceList.MUHURAT_DATE, isoDate, isoDate, 0);
+    }
+
     private static Entry entry(String kind, String key) {
+        if (ServicePriceList.MUHURAT_DATE.equals(kind)) {
+            try {
+                return dateEntry(LocalDate.parse(key).toString());
+            } catch (DateTimeParseException e) {
+                throw new IllegalArgumentException("Unknown date: " + key);
+            }
+        }
         return ServicePriceList.entries().stream().filter(e -> e.kind().equals(kind) && e.key().equals(key)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Unknown price: " + kind + "/" + key));
     }

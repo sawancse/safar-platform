@@ -15,7 +15,7 @@ const STEPS = [
 export default function PanditScreen() {
   const router = useRouter();
   const [active, setActive] = useState('HOUSEWARMING');
-  const withPrices = usePujaPrices();
+  const { withPrices } = usePujaPrices();
   const pujas = withPrices(pujasForOccasion(active));
   const activeOcc = OCCASIONS.find(o => o.key === active)!;
 

@@ -1,5 +1,7 @@
 package com.safar.services.service;
 
+import java.time.LocalDate;
+import java.util.Map;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -12,7 +14,7 @@ class ServicePriceListTest {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private static ServicePriceList.Priced price(String md) {
-        return ServicePriceList.price(md, ServicePriceList.Overrides.NONE);
+        return ServicePriceList.price(md, null, ServicePriceList.Overrides.NONE);
     }
 
     /** Cases computed with the website's own catalogs and formulas (every item at least once). */
@@ -84,9 +86,50 @@ class ServicePriceListTest {
                 "{'type':'LIVE_MUSIC','genre':'SUFI','preference':'WITH_SOUND'}", 1_300_000L,
                 "{'type':'STAFF_HIRE','role':'waiter','count':2,'hours':6}", 320_000L,
                 "{'type':'APPLIANCE_RENTAL','items':[{'key':'tandoor','qty':2}],'deliveryDate':'2027-01-01','pickupDate':'2027-01-02'}", 850_000L);
-        before_gst.forEach((md, paise) -> assertThat(ServicePriceList.price(md.replace('\'', '"'), o).total()).as(md).isEqualTo(paise * 118 / 100));
+        before_gst.forEach((md, paise) -> assertThat(ServicePriceList.price(md.replace('\'', '"'), null, o).total()).as(md).isEqualTo(paise * 118 / 100));
         // the page still showed the old price
-        assertThatThrownBy(() -> ServicePriceList.price("{\"type\":\"PANDIT_PUJA\",\"pujaKey\":\"car_puja\",\"breakdown\":{\"total\":177000}}", o))
+        assertThatThrownBy(() -> ServicePriceList.price("{\"type\":\"PANDIT_PUJA\",\"pujaKey\":\"car_puja\",\"breakdown\":{\"total\":177000}}", null, o))
                 .hasMessageContaining("price has changed");
+    }
+
+    private static final LocalDate WEDNESDAY = LocalDate.of(2027, 2, 10), SUNDAY = LocalDate.of(2027, 2, 14), FRIDAY = LocalDate.of(2027, 2, 19);
+
+    private static ServicePriceList.Priced on(LocalDate date, String md) {
+        return ServicePriceList.price(md.replace('\'', '"'), date, new ServicePriceList.Overrides(Map.of(
+                "WEEKEND_PCT", Map.of("PANDIT_PUJA", 1_000L, "DESIGNER_CAKE", 700L, "APPLIANCE_RENTAL", 1_000L),
+                "MUHURAT_PCT", Map.of("PANDIT_PUJA", 2_000L),
+                "MUHURAT_DATE", Map.of(SUNDAY.toString(), 1L, FRIDAY.toString(), 1L))));
+    }
+
+    @Test
+    void weekendAndMuhuratDaysCostMore_onlyTheHigherOneCounts() {
+        String puja = "{'type':'PANDIT_PUJA','pujaKey':'car_puja'}";   // 1,500
+        assertThat(on(WEDNESDAY, puja).total()).isEqualTo(177_000);
+        assertThat(on(WEDNESDAY, puja).menuDescription()).doesNotContain("dateCharge");
+        assertThat(on(SUNDAY.minusDays(1), puja).total()).isEqualTo(194_700);
+        assertThat(on(FRIDAY, puja).total()).isEqualTo(212_400);
+        assertThat(on(SUNDAY, puja).total()).isEqualTo(212_400);
+        assertThat(on(SUNDAY, puja).menuDescription()).contains("\"dateCharge\":30000", "\"dateReason\":\"Muhurat day\"");
+        // A service without rules has no extra
+        assertThat(on(SUNDAY, "{'type':'EVENT_DECOR','decorKey':'birthday_balloon_arch'}").total()).isEqualTo(295_000);
+        assertThatThrownBy(() -> on(null, puja)).hasMessageContaining("date");
+    }
+
+    @Test
+    void theExtraIsInWholeRupees_andNotOnDelivery() {
+        // Cake 1,800 + 500 + 10% eggless 180 = 2,480; 7% = 173.6 → 174
+        assertThat(on(SUNDAY, "{'type':'DESIGNER_CAKE','weightKey':'1','cakeKey':'birthday_premium','eggless':true}").total())
+                .isEqualTo(Math.round(265_400 * 1.18));
+        // Appliances go by the delivery date, whatever event date the browser sends
+        assertThat(on(WEDNESDAY, "{'type':'APPLIANCE_RENTAL','deliveryDate':'2027-02-14','pickupDate':'2027-02-15','items':[{'key':'tandoor','qty':1}]}").total())
+                .isEqualTo(Math.round((360_000 + 36_000 + 30_000) * 1.18));
+    }
+
+    @Test
+    void anOrdinaryDayPriceIsRefusedOnAWeekend() {
+        assertThatThrownBy(() -> on(SUNDAY, "{'type':'PANDIT_PUJA','pujaKey':'car_puja','breakdown':{'total':177000}}"))
+                .hasMessageContaining("price has changed");
+        // A made-up extra from the browser is ignored
+        assertThat(on(WEDNESDAY, "{'type':'PANDIT_PUJA','pujaKey':'car_puja','breakdown':{'dateCharge':-90000}}").total()).isEqualTo(177_000);
     }
 }

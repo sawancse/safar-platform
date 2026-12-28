@@ -33,7 +33,7 @@ public class FixedPriceController {
         return prices.rows();
     }
 
-    /** amount: paise, or 1/100 percent for COMMISSION */
+    /** amount: paise; 1/100 percent for COMMISSION, WEEKEND_PCT and MUHURAT_PCT; 1 for a MUHURAT_DATE */
     public record Change(Long amount) {}
 
     @PutMapping(ADMIN + "/{kind}/{key}")

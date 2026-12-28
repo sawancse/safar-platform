@@ -182,7 +182,7 @@ public class EventBookingService {
             menuDescription = priced.menuDescription();
             bespoke = new BespokeBreakdown("DRIVER_HIRE", priced.breakdown().total(), priced.breakdown().advance());
         } else if (ServicePriceList.handles(menuType(menuDescription))) {
-            ServicePriceList.Priced priced = ServicePriceList.price(menuDescription, fixedPrices.overrides());
+            ServicePriceList.Priced priced = ServicePriceList.price(menuDescription, req.eventDate(), fixedPrices.overrides());
             menuDescription = priced.menuDescription();
             if (priced.hours() != null) durationHours = priced.hours();   // staff: what was paid for
             if (priced.staffRolesJson() != null) staffRolesJson = priced.staffRolesJson();
