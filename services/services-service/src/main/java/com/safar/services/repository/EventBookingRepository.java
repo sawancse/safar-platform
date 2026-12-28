@@ -61,7 +61,8 @@ public interface EventBookingRepository extends JpaRepository<EventBooking, UUID
         ) OR EXISTS (
             SELECT 1 FROM chefs.chef_bookings b JOIN chefs.chef_profiles cp ON cp.id = b.chef_id
             WHERE b.customer_id IN (:a, :b) AND cp.user_id IN (:a, :b) AND cp.user_id <> b.customer_id
-              AND b.status <> 'CANCELLED' AND b.razorpay_payment_id IS NOT NULL
+              AND b.status <> 'CANCELLED'
+              AND (b.razorpay_payment_id IS NOT NULL OR b.advance_cash_at IS NOT NULL OR b.balance_cash_at IS NOT NULL)
               AND (b.completed_at IS NULL OR b.completed_at > :since)
         )
         """, nativeQuery = true)

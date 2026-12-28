@@ -116,7 +116,8 @@ public class ContactAccess {
     }
 
     public static boolean isOpen(ChefBooking b) {
-        return b.getRazorpayPaymentId() != null && b.getStatus() != ChefBookingStatus.CANCELLED
+        boolean paid = b.getRazorpayPaymentId() != null || b.getAdvanceCashAt() != null || b.getBalanceCashAt() != null;
+        return paid && b.getStatus() != ChefBookingStatus.CANCELLED
                 && recent(b.getCompletedAt());
     }
 

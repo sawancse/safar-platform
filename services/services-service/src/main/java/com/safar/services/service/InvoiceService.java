@@ -63,7 +63,8 @@ public class InvoiceService {
         invoice.put("platformFeePaise", b.getPlatformFeePaise());
         invoice.put("totalPaise", b.getTotalAmountPaise());
         invoice.put("advancePaidPaise", b.getAdvanceAmountPaise());
-        invoice.put("balanceDuePaise", b.getBalanceAmountPaise());
+        invoice.put("balanceDuePaise", b.getBalancePaidAt() != null ? 0L : b.getBalanceAmountPaise());
+        invoice.put("paidInCashPaise", CashPayment.paidPaise(b));
         invoice.put("paymentStatus", b.getPaymentStatus());
 
         invoice.put("status", b.getStatus().name());

@@ -91,7 +91,7 @@ public class PaymentReconciler {
                     if (fresh.getStatus() == ChefBookingStatus.PENDING_PAYMENT) {
                         chefBookingService.recordAdvancePayment(fresh, c.razorpayOrderId(), c.razorpayPaymentId());
                         log.info("Reconciled cook booking {} advance from webhook payment {}", fresh.getBookingRef(), c.razorpayPaymentId());
-                    } else if (fresh.getBalancePaidAt() == null && fresh.getRazorpayPaymentId() != null) {
+                    } else if (fresh.getBalancePaidAt() == null && CashPayment.advancePaid(fresh)) {
                         chefBookingService.recordBalancePayment(fresh, c.razorpayOrderId(), c.razorpayPaymentId());
                         log.info("Reconciled cook booking {} balance from webhook payment {}", fresh.getBookingRef(), c.razorpayPaymentId());
                     }

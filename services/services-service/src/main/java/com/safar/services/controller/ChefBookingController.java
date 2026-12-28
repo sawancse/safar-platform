@@ -57,6 +57,21 @@ public class ChefBookingController {
         return ResponseEntity.ok(chefBookingService.adminCancelBooking(id, reason));
     }
 
+    /** @param part ADVANCE, or ALL for everything still due */
+    public record CashPaymentRequest(String part, String note) {}
+
+    /** Admin: the customer paid the advance, or everything still due, in cash. */
+    @PostMapping("/admin/{id}/cash-payment")
+    public ResponseEntity<ChefBooking> adminCashPayment(@PathVariable UUID id, @RequestBody CashPaymentRequest req,
+                                                        Authentication auth) {
+        requireAdmin(auth);
+        if (req == null || !("ADVANCE".equals(req.part()) || "ALL".equals(req.part()))) {
+            throw new IllegalArgumentException("part must be ADVANCE or ALL");
+        }
+        return ResponseEntity.ok(chefBookingService.recordCashPayment(
+                UUID.fromString(auth.getName()), id, "ALL".equals(req.part()), req.note()));
+    }
+
     @PostMapping("/admin/{id}/complete")
     public ResponseEntity<ChefBooking> adminComplete(@PathVariable UUID id, Authentication auth) {
         requireAdmin(auth);

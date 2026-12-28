@@ -33,7 +33,9 @@ function bookingPayment(r: any): PaymentView {
   const total = r.totalAmountPaise || 0;
   const advance = r.advanceAmountPaise || 0;
   const s = r.paymentStatus;
-  if (s === 'FULLY_PAID') return { label: 'Fully paid', color: 'green', sub: total ? `${INR(total)} received` : undefined };
+  if (r.status === 'CANCELLED' && cookCashPaid(r) > 0) return { label: 'Cancelled', color: 'default', sub: `${INR(cookCashPaid(r))} cash to settle` };
+  if (s === 'FULLY_PAID' || s === 'PAID') return { label: 'Fully paid', color: 'green', sub: total ? `${INR(total)} received` : undefined };
+  if (s === 'REFUND_INITIATED') return { label: 'Refund started', color: 'magenta' };
   if (s === 'REFUNDED')   return { label: 'Refunded',   color: 'magenta' };
   if (s === 'ADVANCE_PAID') return {
     label: 'Advance paid', color: 'blue',
@@ -41,6 +43,17 @@ function bookingPayment(r: any): PaymentView {
   };
   if (r.status === 'CANCELLED') return { label: 'Cancelled', color: 'default' };
   return { label: 'Unpaid', color: 'red', sub: total ? `${INR(total)} due` : undefined };
+}
+
+/** Same for a cook booking. */
+function cookCashDue(r: any): { advance: number; total: number } {
+  if (['CANCELLED', 'NO_SHOW'].includes(r.status)) return { advance: 0, total: 0 };
+  const advance = r.razorpayPaymentId || r.advanceCashAt ? 0 : (r.advanceAmountPaise || 0);
+  return { advance, total: advance + (r.balancePaidAt ? 0 : (r.balanceAmountPaise || 0)) };
+}
+
+function cookCashPaid(r: any): number {
+  return (r.advanceCashAt ? r.advancePaidPaise || 0 : 0) + (r.balanceCashAt ? r.balanceAmountPaise || 0 : 0);
 }
 
 /** Cash the admin can still record on a service booking. */
@@ -441,6 +454,7 @@ export default function CooksPage() {
   };
 
   const [cashModal, setCashModal] = useState<any | null>(null);
+  const [cashKind, setCashKind] = useState<'booking' | 'event'>('event');
   const [cashPart, setCashPart] = useState<'ADVANCE' | 'ALL'>('ALL');
   const [cashNote, setCashNote] = useState('');
   const [cashSaving, setCashSaving] = useState(false);
@@ -449,7 +463,7 @@ export default function CooksPage() {
     if (!cashModal || cashSaving) return;
     setCashSaving(true);
     try {
-      await adminApi.adminRecordEventCash(cashModal.id, cashPart, cashNote, token);
+      await adminApi.adminRecordCash(cashKind, cashModal.id, cashPart, cashNote, token);
       message.success('Cash payment recorded');
       setCashModal(null); loadData();
     } catch (e: any) {
@@ -668,6 +682,11 @@ export default function CooksPage() {
             onClick={() => { setAssignModal({ visible: true, type: 'booking', id: r.id }); setSelectedChef(r.chefId || null); }}>
             {r.chefName ? 'Reassign' : 'Assign'}
           </Button>
+          {cookCashDue(r).total > 0 && (
+            <Button size="small" onClick={() => { setCashKind('booking'); setCashModal(r); setCashPart('ALL'); setCashNote(''); }}>
+              Paid in cash
+            </Button>
+          )}
           {!['CANCELLED', 'COMPLETED'].includes(r.status) && (
             <>
               <Popconfirm title="Mark as completed?" onConfirm={() => handleCompleteBooking(r.id)}>
@@ -850,7 +869,7 @@ export default function CooksPage() {
               </Button>
             )}
             {eventCashDue(r).total > 0 && (
-              <Button size="small" onClick={() => { setCashModal(r); setCashPart('ALL'); setCashNote(''); }}>
+              <Button size="small" onClick={() => { setCashKind('event'); setCashModal(r); setCashPart('ALL'); setCashNote(''); }}>
                 Paid in cash
               </Button>
             )}
@@ -955,6 +974,8 @@ export default function CooksPage() {
           <Descriptions.Item label="Payment" span={3}>
             <Space size={8} wrap>
               <PaymentChip view={bookingPayment(r)} />
+              {cookCashPaid(r) > 0 && <Tag color="gold">{INR(cookCashPaid(r))} in cash</Tag>}
+              {r.cashNote && <Text type="secondary" style={{ fontSize: 11 }}>{r.cashNote}</Text>}
               {r.advancePaidAt && <Text type="secondary" style={{ fontSize: 11 }}>Advance @ {new Date(r.advancePaidAt).toLocaleString()}</Text>}
               {r.fullyPaidAt   && <Text type="secondary" style={{ fontSize: 11 }}>Balance @ {new Date(r.fullyPaidAt).toLocaleString()}</Text>}
               {r.refundedAt    && <Text type="secondary" style={{ fontSize: 11 }}>Refund @ {new Date(r.refundedAt).toLocaleString()}</Text>}
@@ -1227,7 +1248,7 @@ export default function CooksPage() {
         okText="Record cash payment"
       >
         {cashModal && (() => {
-          const due = eventCashDue(cashModal);
+          const due = cashKind === 'booking' ? cookCashDue(cashModal) : eventCashDue(cashModal);
           return (
             <Space direction="vertical" style={{ width: '100%' }}>
               {due.advance > 0 && due.total > due.advance ? (
@@ -1242,7 +1263,8 @@ export default function CooksPage() {
                 value={cashNote} onChange={e => setCashNote(e.target.value)} />
               <Text type="secondary" style={{ fontSize: 12 }}>
                 Only record money that was really received. This can't be undone here, and cash is never refunded automatically.
-                {cashModal.status === 'CONFIRMED' && ' The customer and vendor will be told the advance is paid.'}
+                {cashKind === 'event' && due.advance > 0 && cashModal.status === 'CONFIRMED' && ' The customer and vendor will be told the advance is paid.'}
+                {cashKind === 'booking' && cashModal.status === 'PENDING_PAYMENT' && ' The customer and cook will be told the advance is paid.'}
               </Text>
             </Space>
           );

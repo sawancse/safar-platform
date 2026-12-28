@@ -503,7 +503,8 @@ public class EventBookingService {
         EventBooking event = eventRepo.findById(eventId)
                 .orElseThrow(() -> new IllegalArgumentException("Event booking not found"));
         CashPayment.Due due = CashPayment.due(event, all);
-        ensureNoUnrecordedOnlinePayment(event);
+        CashPayment.ensureNoUnrecordedOnlinePayment(paymentClient, eventId,
+                event.getAdvanceRazorpayPaymentId(), event.getBalanceRazorpayPaymentId());
 
         OffsetDateTime now = OffsetDateTime.now();
         if (due.advance()) event.setAdvanceCashAt(now);
@@ -512,23 +513,9 @@ public class EventBookingService {
             event.setBalancePaidAt(now);
         }
         event.setCashRecordedBy(adminId);
-        if (note != null && !note.isBlank()) {
-            String n = note.trim();
-            event.setCashNote(n.length() > 300 ? n.substring(0, 300) : n);
-        }
+        if (CashPayment.note(note) != null) event.setCashNote(CashPayment.note(note));
         log.info("Cash recorded for {} by admin {}: advance={} balance={}", event.getBookingRef(), adminId, due.advance(), due.balance());
         return due.advance() && event.getStatus() == EventBookingStatus.CONFIRMED ? advanceReceived(event) : eventRepo.save(event);
-    }
-
-    /** The customer may have paid online a moment ago: recording cash too would hide that payment. */
-    private void ensureNoUnrecordedOnlinePayment(EventBooking e) {
-        java.util.Set<UUID> captured = paymentClient.bookingsWithCapturedPayment(List.of(e.getId()));
-        if (captured == null) throw new IllegalStateException("Could not check online payments. Please try again in a minute");
-        if (captured.contains(e.getId()) && paymentClient.capturedForBookings(List.of(e.getId())).stream()
-                .anyMatch(c -> !c.razorpayPaymentId().equals(e.getAdvanceRazorpayPaymentId())
-                        && !c.razorpayPaymentId().equals(e.getBalanceRazorpayPaymentId()))) {
-            throw new IllegalStateException("The customer has paid online for this booking. Wait a few minutes for it to show, or check Razorpay");
-        }
     }
 
     /** Records a verified balance payment (checkout callback or webhook reconciler). */
@@ -1190,13 +1177,8 @@ public class EventBookingService {
         long cash = CashPayment.paidPaise(e);
         if (cash <= 0) return;
         try {   // cash can't go back through Razorpay: a person has to settle it
-            Map<String, Object> m = new java.util.LinkedHashMap<>();
-            m.put("kind", "CASH_CANCELLED");
-            m.put("bookingId", e.getId().toString());
-            m.put("bookingRef", e.getBookingRef());
-            m.put("cashPaise", cash);
-            m.put("byCustomer", by == CancellationRefundService.By.CUSTOMER);
-            kafka.send("event.booking.reminder", e.getId().toString(), EVENT_JSON.writeValueAsString(m));
+            kafka.send("event.booking.reminder", e.getId().toString(), CashPayment.cancelledMessage(
+                    e.getId(), e.getBookingRef(), cash, by == CancellationRefundService.By.CUSTOMER));
         } catch (Exception ex) {
             log.error("Booking {} was cancelled after a cash payment; the team was not told: {}", e.getBookingRef(), ex.getMessage());
         }

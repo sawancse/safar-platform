@@ -460,8 +460,8 @@ export const adminApi = {
   },
 
   /** part: ADVANCE, or ALL for everything still due */
-  adminRecordEventCash(eventId: string, part: 'ADVANCE' | 'ALL', note: string, token: string) {
-    return axios.post(`${BASE}/chef-events/admin/${eventId}/cash-payment`, { part, note }, { headers: authHeaders(token) }).then(r => r.data);
+  adminRecordCash(kind: 'booking' | 'event', id: string, part: 'ADVANCE' | 'ALL', note: string, token: string) {
+    return axios.post(`${BASE}/${kind === 'booking' ? 'chef-bookings' : 'chef-events'}/admin/${id}/cash-payment`, { part, note }, { headers: authHeaders(token) }).then(r => r.data);
   },
 
   adminCompleteChefEvent(eventId: string, token: string) {

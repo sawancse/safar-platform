@@ -165,12 +165,17 @@ public class ChefBookingService {
 
         booking.setRazorpayOrderId(razorpayOrderId);
         booking.setRazorpayPaymentId(razorpayPaymentId);
+        log.info("Chef booking {} advance paid online: razorpayPaymentId={}", bookingId, razorpayPaymentId);
+        return advanceReceived(booking);
+    }
+
+    /** The advance is in (online or cash): the cook can now accept, and everyone is told. */
+    private ChefBooking advanceReceived(ChefBooking booking) {
         booking.setPaymentStatus("ADVANCE_PAID");
         booking.setAdvancePaidPaise(booking.getAdvanceAmountPaise()); // track what was actually paid
         booking.setStatus(ChefBookingStatus.PENDING);
 
         ChefBooking saved = bookingRepo.save(booking);
-        log.info("Chef booking advance payment confirmed: {} razorpayPaymentId={}", bookingId, razorpayPaymentId);
 
         try {
             kafka.send("chef.booking.payment.confirmed", saved.getId().toString(), buildEventJson(saved, null));
@@ -231,7 +236,8 @@ public class ChefBookingService {
         // Determine refund amount: full advance refund for paid bookings
         boolean hasPaid = "ADVANCE_PAID".equals(booking.getPaymentStatus())
                 || "PAID".equals(booking.getPaymentStatus());
-        long refundPaise = hasPaid && booking.getAdvanceAmountPaise() != null
+        // Only an online payment can be refunded automatically
+        long refundPaise = hasPaid && booking.getRazorpayPaymentId() != null && booking.getAdvanceAmountPaise() != null
                 ? booking.getAdvanceAmountPaise() : 0;
 
         booking.setStatus(ChefBookingStatus.CANCELLED);
@@ -242,6 +248,7 @@ public class ChefBookingService {
         }
         ChefBooking saved = bookingRepo.save(booking);
         log.info("Chef booking cancelled: {} by userId={} refundPaise={}", bookingId, userId, refundPaise);
+        alertCashCancelled(saved, userId.equals(saved.getCustomerId()));
 
         // Send cancellation notification (with refund info)
         try {
@@ -335,6 +342,51 @@ public class ChefBookingService {
             return booking;   // already recorded with this payment
         }
         return recordBalancePayment(booking, razorpayOrderId, razorpayPaymentId);
+    }
+
+    /**
+     * Admin: the customer paid in cash. {@code all} = everything still due, otherwise only the advance.
+     * Never replaces an online payment, and cash is never refunded automatically.
+     */
+    @Transactional
+    public ChefBooking recordCashPayment(UUID adminId, UUID bookingId, boolean all, String note) {
+        ChefBooking booking = bookingRepo.findById(bookingId)
+                .orElseThrow(() -> new IllegalArgumentException("Booking not found"));
+        CashPayment.Due due = CashPayment.due(booking, all);
+        CashPayment.ensureNoUnrecordedOnlinePayment(paymentClient, bookingId,
+                booking.getRazorpayPaymentId(), booking.getBalanceRazorpayPaymentId());
+
+        OffsetDateTime now = OffsetDateTime.now();
+        booking.setCashRecordedBy(adminId);
+        if (CashPayment.note(note) != null) booking.setCashNote(CashPayment.note(note));
+        if (due.advance()) {
+            booking.setAdvanceCashAt(now);
+            if (booking.getStatus() == ChefBookingStatus.PENDING_PAYMENT) {
+                booking = advanceReceived(booking);
+            } else {
+                booking.setPaymentStatus("ADVANCE_PAID");
+                booking.setAdvancePaidPaise(booking.getAdvanceAmountPaise());
+            }
+        }
+        if (due.balance()) {
+            booking.setBalanceCashAt(now);
+            booking.setBalancePaidAt(now);
+            booking.setPaymentStatus("PAID");
+        }
+        log.info("Cash recorded for {} by admin {}: advance={} balance={}", booking.getBookingRef(), adminId, due.advance(), due.balance());
+        return bookingRepo.save(booking);
+    }
+
+    /** Tells our team when a cancelled booking was paid in cash. */
+    private void alertCashCancelled(ChefBooking b, boolean byCustomer) {
+        long cash = CashPayment.paidPaise(b);
+        if (cash <= 0) return;
+        try {
+            kafka.send("event.booking.reminder", b.getId().toString(),
+                    CashPayment.cancelledMessage(b.getId(), b.getBookingRef(), cash, byCustomer));
+        } catch (Exception e) {
+            log.error("Booking {} was cancelled after a cash payment; the team was not told: {}", b.getBookingRef(), e.getMessage());
+        }
     }
 
     /** Records a verified balance payment (checkout callback or webhook reconciler). */
@@ -489,6 +541,9 @@ public class ChefBookingService {
                         : chef.getDailyRatePaise() * guests * meals;
             }
 
+            if (booking.getBalancePaidAt() != null && !Long.valueOf(totalAmountPaise).equals(booking.getTotalAmountPaise())) {
+                throw new IllegalStateException("This booking is fully paid, so a change that alters the price can't be made here. Please contact us");
+            }
             long platformFeePaise = totalAmountPaise * 15 / 100;
             long chefEarningsPaise = totalAmountPaise - platformFeePaise;
             long newAdvanceRequired = Math.max(totalAmountPaise * 10 / 100, 100);
@@ -562,7 +617,8 @@ public class ChefBookingService {
 
         boolean hasPaid = "ADVANCE_PAID".equals(booking.getPaymentStatus())
                 || "PAID".equals(booking.getPaymentStatus());
-        long refundPaise = hasPaid && booking.getAdvanceAmountPaise() != null
+        // Only an online payment can be refunded automatically
+        long refundPaise = hasPaid && booking.getRazorpayPaymentId() != null && booking.getAdvanceAmountPaise() != null
                 ? booking.getAdvanceAmountPaise() : 0;
 
         booking.setStatus(ChefBookingStatus.CANCELLED);
@@ -573,6 +629,7 @@ public class ChefBookingService {
         }
         ChefBooking saved = bookingRepo.save(booking);
         log.info("Admin cancelled chef booking: {} refundPaise={}", bookingId, refundPaise);
+        alertCashCancelled(saved, false);
 
         try {
             kafka.send("chef.booking.cancelled", saved.getId().toString(),

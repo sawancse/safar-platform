@@ -119,6 +119,20 @@ public class ChefBooking {
     @Column(name = "balance_razorpay_payment_id", length = 64)
     private String balanceRazorpayPaymentId;
 
+    // ── V59 paid in cash, recorded by an admin ──
+    @Column(name = "advance_cash_at")
+    private OffsetDateTime advanceCashAt;
+
+    @Column(name = "balance_cash_at")
+    private OffsetDateTime balanceCashAt;
+
+    @Column(name = "cash_recorded_by")
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private UUID cashRecordedBy;
+
+    @Column(name = "cash_note", length = 300)
+    private String cashNote;
+
     @Column(name = "payment_status")
     @Builder.Default
     private String paymentStatus = "UNPAID";
