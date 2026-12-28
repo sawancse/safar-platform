@@ -81,6 +81,15 @@ class EventReminderConsumerTest {
     }
 
     @Test
+    void aCancelledCashBooking_tellsOnlyTheTeam() {
+        consumer.onReminder("""
+                {"kind":"CASH_CANCELLED","bookingId":"b1","bookingRef":"SE-1","cashPaise":153400,"byCustomer":true}""");
+        verify(email).send(eq("team@example.com"), contains("Cash to settle"), contains("\u20B91,534"));
+        verifyNoMoreInteractions(email);
+        verifyNoInteractions(inApp);
+    }
+
+    @Test
     void anUnreadableMessage_isSkipped() {
         consumer.onReminder("not json");
         verifyNoInteractions(inApp, email);

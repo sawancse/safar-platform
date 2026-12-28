@@ -47,7 +47,7 @@ final class EventReminderRules {
         LocalTime clock = ist.toLocalTime();
         boolean daytime = !clock.isBefore(DAY_START) && clock.isBefore(DAY_END);
         boolean evening = daytime && !clock.isBefore(EVENING);
-        boolean paid = b.getAdvanceRazorpayPaymentId() != null;
+        boolean paid = com.safar.services.service.CashPayment.advancePaid(b);
         EventBookingStatus st = b.getStatus();
         boolean unpaid = !paid && (st == EventBookingStatus.INQUIRY || st == EventBookingStatus.QUOTED
                 || st == EventBookingStatus.CONFIRMED);

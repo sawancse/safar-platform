@@ -111,7 +111,8 @@ public class InvoiceService {
         invoice.put("platformFeePaise", e.getPlatformFeePaise());
         invoice.put("totalPaise", e.getTotalAmountPaise());
         invoice.put("advancePaidPaise", e.getAdvanceAmountPaise());
-        invoice.put("balanceDuePaise", e.getBalanceAmountPaise());
+        invoice.put("balanceDuePaise", e.getBalancePaidAt() != null ? 0L : e.getBalanceAmountPaise());
+        invoice.put("paidInCashPaise", CashPayment.paidPaise(e));
 
         invoice.put("status", e.getStatus().name());
         invoice.put("createdAt", e.getCreatedAt() != null ? e.getCreatedAt().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME) : "");

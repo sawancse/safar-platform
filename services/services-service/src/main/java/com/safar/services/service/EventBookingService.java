@@ -411,7 +411,13 @@ public class EventBookingService {
                 event.getAdvanceAmountPaise() == null ? 0 : event.getAdvanceAmountPaise());
         event.setAdvanceRazorpayOrderId(razorpayOrderId);
         event.setAdvanceRazorpayPaymentId(razorpayPaymentId);
+        log.info("Event booking {} advance paid online: razorpayPaymentId={}", eventId, razorpayPaymentId);
+        return advanceReceived(event);
+    }
 
+    /** The advance is in (online or cash): books the job, starts the vendor's clock and tells everyone. */
+    private EventBooking advanceReceived(EventBooking event) {
+        UUID eventId = event.getId();
         event.setStatus(EventBookingStatus.ADVANCE_PAID);
         // Backstop: if a CONFIRMED booking somehow lacks the start-job OTP (legacy
         // rows, manual admin confirms, or a creation race), mint one here so the
@@ -422,7 +428,6 @@ public class EventBookingService {
         DepositService deposits = depositService();
         if (deposits != null) deposits.onAdvancePaid(event);   // appliance deposit now held by the platform
         EventBooking saved = eventRepo.save(event);
-        log.info("Event booking advance paid: {} razorpayPaymentId={}", eventId, razorpayPaymentId);
 
         // Direct storefront booking: the vendor's response clock starts once the
         // customer has actually paid (unpaid carts shouldn't page the vendor).
@@ -487,6 +492,43 @@ public class EventBookingService {
             return event;   // already recorded with this payment
         }
         return recordBalancePayment(event, razorpayOrderId, razorpayPaymentId);
+    }
+
+    /**
+     * Admin: the customer paid in cash. {@code all} = everything still due, otherwise only the advance.
+     * Never replaces an online payment, and nothing here can be refunded automatically.
+     */
+    @Transactional
+    public EventBooking recordCashPayment(UUID adminId, UUID eventId, boolean all, String note) {
+        EventBooking event = eventRepo.findById(eventId)
+                .orElseThrow(() -> new IllegalArgumentException("Event booking not found"));
+        CashPayment.Due due = CashPayment.due(event, all);
+        ensureNoUnrecordedOnlinePayment(event);
+
+        OffsetDateTime now = OffsetDateTime.now();
+        if (due.advance()) event.setAdvanceCashAt(now);
+        if (due.balance()) {
+            event.setBalanceCashAt(now);
+            event.setBalancePaidAt(now);
+        }
+        event.setCashRecordedBy(adminId);
+        if (note != null && !note.isBlank()) {
+            String n = note.trim();
+            event.setCashNote(n.length() > 300 ? n.substring(0, 300) : n);
+        }
+        log.info("Cash recorded for {} by admin {}: advance={} balance={}", event.getBookingRef(), adminId, due.advance(), due.balance());
+        return due.advance() && event.getStatus() == EventBookingStatus.CONFIRMED ? advanceReceived(event) : eventRepo.save(event);
+    }
+
+    /** The customer may have paid online a moment ago: recording cash too would hide that payment. */
+    private void ensureNoUnrecordedOnlinePayment(EventBooking e) {
+        java.util.Set<UUID> captured = paymentClient.bookingsWithCapturedPayment(List.of(e.getId()));
+        if (captured == null) throw new IllegalStateException("Could not check online payments. Please try again in a minute");
+        if (captured.contains(e.getId()) && paymentClient.capturedForBookings(List.of(e.getId())).stream()
+                .anyMatch(c -> !c.razorpayPaymentId().equals(e.getAdvanceRazorpayPaymentId())
+                        && !c.razorpayPaymentId().equals(e.getBalanceRazorpayPaymentId()))) {
+            throw new IllegalStateException("The customer has paid online for this booking. Wait a few minutes for it to show, or check Razorpay");
+        }
     }
 
     /** Records a verified balance payment (checkout callback or webhook reconciler). */
@@ -1145,6 +1187,19 @@ public class EventBookingService {
     void refundPaymentsOnCancel(EventBooking e, EventBookingStatus before, CancellationRefundService.By by) {
         CancellationRefundService refunds = cancellationRefundProvider == null ? null : cancellationRefundProvider.getIfAvailable();
         if (refunds != null) refunds.onCancelled(e, before, by);
+        long cash = CashPayment.paidPaise(e);
+        if (cash <= 0) return;
+        try {   // cash can't go back through Razorpay: a person has to settle it
+            Map<String, Object> m = new java.util.LinkedHashMap<>();
+            m.put("kind", "CASH_CANCELLED");
+            m.put("bookingId", e.getId().toString());
+            m.put("bookingRef", e.getBookingRef());
+            m.put("cashPaise", cash);
+            m.put("byCustomer", by == CancellationRefundService.By.CUSTOMER);
+            kafka.send("event.booking.reminder", e.getId().toString(), EVENT_JSON.writeValueAsString(m));
+        } catch (Exception ex) {
+            log.error("Booking {} was cancelled after a cash payment; the team was not told: {}", e.getBookingRef(), ex.getMessage());
+        }
     }
 
     /** Tells the customer how much was refunded (the amount replaces any deposit amount on the event). */

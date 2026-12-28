@@ -112,6 +112,7 @@ public class OverduePaidBookingJob {
         m.put("date", b.getEventDate().format(DAY));
         m.put("daysOver", ChronoUnit.DAYS.between(lastDay(b), today));
         m.put("onlinePayment", advance);
+        m.put("cashPayment", b.getAdvanceCashAt() != null);
         m.put("advancePaise", b.getAdvanceAmountPaise() == null ? 0 : b.getAdvanceAmountPaise());
         m.put("balancePaise", b.getBalancePaidAt() != null || b.getBalanceAmountPaise() == null ? 0 : b.getBalanceAmountPaise());
         return m;

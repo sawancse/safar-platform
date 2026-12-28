@@ -459,6 +459,11 @@ export const adminApi = {
     return axios.post(`${BASE}/chef-events/admin/${eventId}/cancel?reason=${encodeURIComponent(reason)}`, null, { headers: authHeaders(token) }).then(r => r.data);
   },
 
+  /** part: ADVANCE, or ALL for everything still due */
+  adminRecordEventCash(eventId: string, part: 'ADVANCE' | 'ALL', note: string, token: string) {
+    return axios.post(`${BASE}/chef-events/admin/${eventId}/cash-payment`, { part, note }, { headers: authHeaders(token) }).then(r => r.data);
+  },
+
   adminCompleteChefEvent(eventId: string, token: string) {
     return axios.post(`${BASE}/chef-events/admin/${eventId}/complete`, null, { headers: authHeaders(token) }).then(r => r.data);
   },

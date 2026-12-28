@@ -71,7 +71,7 @@ public class PaymentReconciler {
                     if (fresh.getStatus() == EventBookingStatus.CONFIRMED && fresh.getAdvanceRazorpayPaymentId() == null) {
                         eventBookingService.recordAdvancePayment(fresh, c.razorpayOrderId(), c.razorpayPaymentId());
                         log.info("Reconciled event {} advance from webhook payment {}", fresh.getBookingRef(), c.razorpayPaymentId());
-                    } else if (fresh.getBalancePaidAt() == null && fresh.getAdvanceRazorpayPaymentId() != null) {
+                    } else if (fresh.getBalancePaidAt() == null && CashPayment.advancePaid(fresh)) {
                         eventBookingService.recordBalancePayment(fresh, c.razorpayOrderId(), c.razorpayPaymentId());
                         log.info("Reconciled event {} balance from webhook payment {}", fresh.getBookingRef(), c.razorpayPaymentId());
                     }

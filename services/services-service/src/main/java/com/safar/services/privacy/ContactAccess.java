@@ -110,7 +110,8 @@ public class ContactAccess {
 
     /** Paid, not cancelled, and not more than 48 hours after the job. */
     public static boolean isOpen(EventBooking b) {
-        boolean paid = b.getAdvanceRazorpayPaymentId() != null || b.getBalanceRazorpayPaymentId() != null;
+        boolean paid = b.getAdvanceRazorpayPaymentId() != null || b.getBalanceRazorpayPaymentId() != null
+                || b.getAdvanceCashAt() != null || b.getBalanceCashAt() != null;
         return paid && b.getStatus() != EventBookingStatus.CANCELLED && recent(b.getCompletedAt());
     }
 

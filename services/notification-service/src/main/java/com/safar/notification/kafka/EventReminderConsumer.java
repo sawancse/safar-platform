@@ -56,6 +56,21 @@ public class EventReminderConsumer {
         String kind = n.path("kind").asText();
         if ("REPLY_1".equals(kind) || "REPLY_2".equals(kind)) alertTeam(n, "REPLY_2".equals(kind));
         if ("OVERDUE".equals(kind)) alertOverdue(n);
+        if ("CASH_CANCELLED".equals(kind)) alertCashCancelled(n);
+    }
+
+    /** Cash can't be refunded through Razorpay, so a person must settle it. */
+    private void alertCashCancelled(JsonNode n) {
+        try {
+            String ref = n.path("bookingRef").asText();
+            email.send(team, "Cash to settle: booking " + ref + " was cancelled", PlainMail.html(
+                    "Booking " + ref + " was cancelled by " + (n.path("byCustomer").asBoolean(false) ? "the customer" : "the partner or our team")
+                    + " after " + inr(n, "cashPaise") + " was paid in cash.\n\nNo automatic refund is possible for cash. "
+                    + "Decide by the cancellation rules how much goes back, and return it to the customer yourself.\n\n"
+                    + "https://admin.bhramankaro.com"));
+        } catch (Exception e) {
+            log.warn("Cash cancellation alert failed for booking {}: {}", n.path("bookingId").asText(), e.getMessage());
+        }
     }
 
     /** A booking marked as paid is still open after its date: only a person can say if the job was done. */
@@ -68,6 +83,7 @@ public class EventReminderConsumer {
                     "Booking " + ref + " was for " + n.path("date").asText() + " and is still open, " + days
                     + (days == 1 ? " day" : " days") + " after it should have ended.\n\n"
                     + (n.path("onlinePayment").asBoolean(false) ? "Advance of " + inr(n, "advancePaise") + " was paid online."
+                            : n.path("cashPayment").asBoolean(false) ? "Advance of " + inr(n, "advancePaise") + " was paid in cash."
                             : "It is marked as advance paid, but has no online payment ID. Check whether the money was received.")
                     + (balance > 0 ? " Balance of " + inr(n, "balancePaise") + " is not recorded as paid." : "")
                     + "\n\nIf the job was done, mark it completed. If not, cancel it and check the refund. "

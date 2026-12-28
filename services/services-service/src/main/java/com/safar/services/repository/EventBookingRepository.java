@@ -22,7 +22,7 @@ public interface EventBookingRepository extends JpaRepository<EventBooking, UUID
     @Query("""
         SELECT COUNT(b) > 0 FROM EventBooking b
         WHERE b.chefId = :chefId AND b.customerId = :customerId
-          AND b.advanceRazorpayPaymentId IS NOT NULL
+          AND (b.advanceRazorpayPaymentId IS NOT NULL OR b.advanceCashAt IS NOT NULL)
           AND b.status <> com.safar.services.entity.enums.EventBookingStatus.CANCELLED
           AND (b.completedAt IS NULL OR b.completedAt > :since)
         """)
@@ -50,7 +50,8 @@ public interface EventBookingRepository extends JpaRepository<EventBooking, UUID
             SELECT 1 FROM chefs.event_bookings eb
             LEFT JOIN chefs.chef_profiles cp ON cp.id = eb.chef_id
             WHERE eb.customer_id IN (:a, :b) AND eb.status <> 'CANCELLED'
-              AND (eb.advance_razorpay_payment_id IS NOT NULL OR eb.balance_razorpay_payment_id IS NOT NULL)
+              AND (eb.advance_razorpay_payment_id IS NOT NULL OR eb.balance_razorpay_payment_id IS NOT NULL
+                   OR eb.advance_cash_at IS NOT NULL OR eb.balance_cash_at IS NOT NULL)
               AND (eb.completed_at IS NULL OR eb.completed_at > :since)
               AND ((cp.user_id IN (:a, :b) AND cp.user_id <> eb.customer_id)
                    OR EXISTS (SELECT 1 FROM chefs.event_booking_vendor v
