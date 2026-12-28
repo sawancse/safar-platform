@@ -38,4 +38,11 @@ public interface ChefBookingRepository extends JpaRepository<ChefBooking, UUID> 
                OR ((b.razorpayPaymentId IS NOT NULL OR b.advanceCashAt IS NOT NULL) AND b.balancePaidAt IS NULL AND b.balanceAmountPaise > 0))
         """)
     List<ChefBooking> findAwaitingPayment(@org.springframework.data.repository.query.Param("since") java.time.OffsetDateTime since);
+
+    /** Cancelled bookings whose checkout may still have been paid afterwards. */
+    @org.springframework.data.jpa.repository.Query("""
+        SELECT b FROM ChefBooking b
+        WHERE b.status = com.safar.services.entity.enums.ChefBookingStatus.CANCELLED AND b.cancelledAt > :since
+        """)
+    List<ChefBooking> findCancelledSince(@org.springframework.data.repository.query.Param("since") java.time.OffsetDateTime since);
 }

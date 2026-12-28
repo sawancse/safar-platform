@@ -46,6 +46,7 @@ public class PaymentReconciler {
     public void reconcile() {
         OffsetDateTime since = OffsetDateTime.now().minusDays(LOOKBACK_DAYS);
         refundPaidAfterCancel(since);
+        refundCookPaidAfterCancel(since);
         List<EventBooking> events = eventRepo.findAwaitingPayment(since);
         List<ChefBooking> chefs = chefRepo.findAwaitingPayment(since);
         if (events.isEmpty() && chefs.isEmpty()) return;
@@ -117,6 +118,24 @@ public class PaymentReconciler {
                     cancellationRefundService.onPaidAfterCancel(e.getId(), c);
                 } catch (Exception ex) {
                     log.error("Payment {} on cancelled booking {} not refunded yet: {}", c.razorpayPaymentId(), e.getBookingRef(), ex.getMessage());
+                }
+            }
+        }
+    }
+
+    /** The same for cook bookings. */
+    private void refundCookPaidAfterCancel(OffsetDateTime since) {
+        Map<UUID, ChefBooking> cancelled = new HashMap<>();
+        chefRepo.findCancelledSince(since).forEach(b -> cancelled.put(b.getId(), b));
+        OffsetDateTime cutoff = OffsetDateTime.now().minus(GRACE);
+        for (List<UUID> batch : batches(new ArrayList<>(cancelled.keySet()), 400)) {
+            for (PaymentClient.Captured c : paymentClient.capturedForBookings(batch)) {
+                ChefBooking b = cancelled.get(c.bookingId());
+                if (b == null || usable(List.of(c), cutoff, b.getRazorpayPaymentId(), b.getBalanceRazorpayPaymentId()).isEmpty()) continue;
+                try {
+                    cancellationRefundService.onCookPaidAfterCancel(b.getId(), c);
+                } catch (Exception ex) {
+                    log.error("Payment {} on cancelled cook booking {} not refunded yet: {}", c.razorpayPaymentId(), b.getBookingRef(), ex.getMessage());
                 }
             }
         }

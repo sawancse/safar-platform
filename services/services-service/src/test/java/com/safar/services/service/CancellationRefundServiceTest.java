@@ -190,4 +190,23 @@ class CancellationRefundServiceTest {
         service.onRefundResult(done + "CANCEL_BALANCE\"}");
         org.assertj.core.api.Assertions.assertThat(b.getPaymentStatus()).isEqualTo("REFUNDED");
     }
+
+    @Test
+    void cookBooking_paidJustAfterTheTwoHourLimit_isRefunded() {
+        UUID id = UUID.randomUUID();
+        var b = com.safar.services.entity.ChefBooking.builder().id(id).bookingRef("SC-2")
+                .status(com.safar.services.entity.enums.ChefBookingStatus.CANCELLED).build();
+        org.mockito.Mockito.lenient().when(chefRepo.findById(id)).thenReturn(java.util.Optional.of(b));
+        var late = new PaymentClient.Captured(id, "order_9", "pay_9", 100, java.time.OffsetDateTime.now());
+        service.onCookPaidAfterCancel(id, late);
+        service.onCookPaidAfterCancel(id, late);
+        org.assertj.core.api.Assertions.assertThat(b.getPaymentStatus()).isEqualTo("REFUND_INITIATED");
+        org.mockito.Mockito.verify(kafka, org.mockito.Mockito.times(1)).send(
+                org.mockito.ArgumentMatchers.eq("event.booking.refund.requested"),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.contains("pay_9"));
+
+        b.setStatus(com.safar.services.entity.enums.ChefBookingStatus.PENDING);
+        service.onCookPaidAfterCancel(id, new PaymentClient.Captured(id, "o", "pay_10", 100, null));
+        org.assertj.core.api.Assertions.assertThat(b.getBalanceRazorpayPaymentId()).isNull();
+    }
 }

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.safar.services.entity.CancellationRefund;
 import com.safar.services.entity.ChefBooking;
 import com.safar.services.entity.EventBooking;
+import com.safar.services.entity.enums.ChefBookingStatus;
 import com.safar.services.entity.enums.EventBookingStatus;
 import com.safar.services.repository.CancellationRefundRepository;
 import com.safar.services.repository.ChefBookingRepository;
@@ -120,6 +121,30 @@ public class CancellationRefundService {
         }
         eventRepo.save(b);
         log.warn("Booking {} was paid after it was cancelled: refunding {}", b.getBookingRef(), c.razorpayPaymentId());
+    }
+
+    /** The same for a cook booking, for example when the 2-hour limit cancelled it during the payment. */
+    @Transactional
+    public void onCookPaidAfterCancel(UUID bookingId, PaymentClient.Captured c) {
+        ChefBooking b = chefRepo.findById(bookingId).orElse(null);
+        if (b == null || b.getStatus() != ChefBookingStatus.CANCELLED
+                || c.razorpayPaymentId().equals(b.getRazorpayPaymentId())
+                || c.razorpayPaymentId().equals(b.getBalanceRazorpayPaymentId())) return;
+        if (!notBlank(b.getRazorpayPaymentId())) {
+            b.setRazorpayOrderId(c.razorpayOrderId());
+            b.setRazorpayPaymentId(c.razorpayPaymentId());
+            queue(b.getId(), b.getBookingRef(), ADVANCE, c.razorpayPaymentId(), c.razorpayOrderId(), 0);
+        } else if (!notBlank(b.getBalanceRazorpayPaymentId())) {
+            b.setBalanceRazorpayOrderId(c.razorpayOrderId());
+            b.setBalanceRazorpayPaymentId(c.razorpayPaymentId());
+            queue(b.getId(), b.getBookingRef(), BALANCE, c.razorpayPaymentId(), c.razorpayOrderId(), 0);
+        } else {
+            log.error("Third payment {} on cancelled cook booking {}: refund it in Razorpay", c.razorpayPaymentId(), b.getBookingRef());
+            return;
+        }
+        b.setPaymentStatus("REFUND_INITIATED");
+        chefRepo.save(b);
+        log.warn("Cook booking {} was paid after it was cancelled: refunding {}", b.getBookingRef(), c.razorpayPaymentId());
     }
 
     /** Admin: refunds of cancelled bookings, newest first. */

@@ -115,4 +115,18 @@ class PaymentReconcilerTest {
         reconciler.reconcile();
         verifyNoInteractions(cancellationRefundService);
     }
+
+    @Test
+    void cookBookingPaidAfterItWasCancelled_isSentForRefundOnce() {
+        ChefBooking b = ChefBooking.builder().id(UUID.randomUUID())
+                .status(com.safar.services.entity.enums.ChefBookingStatus.CANCELLED).razorpayPaymentId("pay_old").build();
+        when(chefRepo.findCancelledSince(any())).thenReturn(List.of(b));
+        var at = java.time.OffsetDateTime.now().minusMinutes(10);
+        var known = new PaymentClient.Captured(b.getId(), "order_old", "pay_old", 100, at);
+        var late = new PaymentClient.Captured(b.getId(), "order_late", "pay_late", 100, at);
+        when(paymentClient.capturedForBookings(any())).thenReturn(List.of(known, late));
+        reconciler.reconcile();
+        verify(cancellationRefundService, times(1)).onCookPaidAfterCancel(b.getId(), late);
+        verify(cancellationRefundService, never()).onCookPaidAfterCancel(b.getId(), known);
+    }
 }
