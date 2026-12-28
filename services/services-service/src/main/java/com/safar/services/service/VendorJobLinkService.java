@@ -26,6 +26,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Base64;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -81,20 +82,24 @@ public class VendorJobLinkService {
                 .orElseThrow(() -> new JobLinkException(HttpStatus.NOT_FOUND, "Assignment not found"));
         EventBooking b = bookingRepo.findById(bookingId)
                 .orElseThrow(() -> new JobLinkException(HttpStatus.NOT_FOUND, "Booking not found"));
-        if (!isOpen(a, b, ZonedDateTime.now(INDIA))) {
-            throw new JobLinkException(HttpStatus.CONFLICT, "This job is already closed");
-        }
         PartnerVendor v = vendorRepo.findById(a.getVendorId())
                 .orElseThrow(() -> new JobLinkException(HttpStatus.NOT_FOUND, "Vendor not found"));
+        return linkFor(a, b, v).orElseThrow(() -> new JobLinkException(HttpStatus.CONFLICT, "This job is already closed"));
+    }
+
+    /** Empty when the job is already closed, for example a past booking assigned afterwards for the records. */
+    @Transactional
+    public Optional<JobLink> linkFor(EventBookingVendor a, EventBooking b, PartnerVendor v) {
+        if (!isOpen(a, b, ZonedDateTime.now(INDIA))) return Optional.empty();
         if (a.getJobToken() == null) {
-            byte[] raw = new byte[24];
-            RNG.nextBytes(raw);
+            byte[] raw = new byte[18];
+            RNG.nextBytes(raw);   // 24 characters: fits one variable of an Indian (DLT) SMS template
             a.setJobToken(Base64.getUrlEncoder().withoutPadding().encodeToString(raw));
             assignmentRepo.save(a);
         }
         String url = webUrl + "/job/" + a.getJobToken();
         String phone = v.getWhatsapp() != null && !v.getWhatsapp().isBlank() ? v.getWhatsapp() : v.getPhone();
-        return new JobLink(url, phone, message(b, v, url));
+        return Optional.of(new JobLink(url, phone, message(b, v, url)));
     }
 
     /** No address or phone in the message: those stay behind the link. */

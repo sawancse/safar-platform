@@ -338,6 +338,7 @@ export default function CooksPage() {
 
   const handleAssignVendor = async () => {
     if (!vendorModal || !selectedVendorId) return;
+    const tab = window.open('', '_blank');   // opened during the click, or the browser blocks it
     try {
       const data: any = { vendorId: selectedVendorId, adminNotes: vendorAdminNotes || undefined };
       if (vendorPayoutOverride != null) data.payoutPaise = Math.round(vendorPayoutOverride * 100);
@@ -345,14 +346,15 @@ export default function CooksPage() {
       message.success(`Assigned ${result.vendorBusinessName}`);
       setVendorByBookingId(prev => ({ ...prev, [vendorModal.bookingId]: result }));
       setVendorModal(null);
+      await handleSendJob(vendorModal.bookingId, result.id, tab);
     } catch (e: any) {
+      tab?.close();
       message.error(e?.response?.data?.message || 'Assignment failed');
     }
   };
 
   // Opens WhatsApp with the message filled in; the admin presses send there.
-  const handleSendJob = async (bookingId: string, assignmentId: string) => {
-    const tab = window.open('', '_blank');   // opened during the click, or the browser blocks it
+  const handleSendJob = async (bookingId: string, assignmentId: string, tab = window.open('', '_blank')) => {
     try {
       const { url, phone, message: text } = await adminApi.getVendorJobLink(bookingId, assignmentId, token);
       const digits = (phone || '').replace(/\D/g, '').replace(/^0+/, '');
@@ -1331,7 +1333,7 @@ export default function CooksPage() {
         open={!!vendorModal?.visible}
         onOk={handleAssignVendor}
         onCancel={() => setVendorModal(null)}
-        okText="Assign" okButtonProps={{ disabled: !selectedVendorId }}
+        okText="Assign and open WhatsApp" okButtonProps={{ disabled: !selectedVendorId }}
         width={680}
       >
         {vendorModal?.serviceType === 'PANDIT_PUJA' && (panditPreferred || panditMatches.length > 0) && (

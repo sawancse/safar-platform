@@ -33,6 +33,7 @@ public class EventBookingVendorService {
     private final VendorAssignmentNotifier notifier;
     private final ServiceListingRepository serviceListingRepo;
     private final VendorRewardService rewards;
+    private final VendorJobLinkService jobLinks;
 
     @Transactional(readOnly = true)
     public List<VendorAssignmentResponse> listForBooking(UUID bookingId) {
@@ -85,9 +86,9 @@ public class EventBookingVendorService {
                 .payoutStatus("PENDING")
                 .adminNotes(req.adminNotes())
                 .build();
-        a = assignmentRepo.save(a);
+        a = assignmentRepo.saveAndFlush(a);   // a database refusal must come before the vendor is told
 
-        notifier.publishAssigned(a, vendor, booking);
+        notifier.publishAssigned(a, vendor, booking, jobLinks.linkFor(a, booking, vendor).orElse(null));
 
         return VendorAssignmentResponse.from(a, vendor);
     }

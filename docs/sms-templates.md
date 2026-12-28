@@ -59,6 +59,14 @@ These env vars are NOT yet mapped in notification-service `application.yml`
 
 #16 must be registered in DLT's promotional category, not under the BHRMNK transactional header.
 
+## D. Vendor job from our team
+
+| # | Env var | Sent when | Text to register |
+|---|---|---|---|
+| 17 | `MSG91_SMS_VENDOR_JOB_ASSIGNED_TEMPLATE` | Admin assigns a vendor | `New job ##ref## on ##date##. Address and details: https://bhramankaro.com/job/##token## - BhramanKaro` |
+
+Transactional. The link `https://bhramankaro.com/job/` must also be whitelisted on the DLT portal. The token is 24 characters (limit 30).
+
 ## Not coded yet (no SMS at all today)
 
 - Stay booking confirmed (customer)
@@ -85,3 +93,4 @@ These env vars are NOT yet mapped in notification-service `application.yml`
 | 14 | | | | |
 | 15 | | | | |
 | 16 | | | | |
+| 17 | | | | |

@@ -183,6 +183,16 @@ public class SmsService {
         log.info("Sent service-booking-paid SMS to {}", maskPhone(phone));
     }
 
+    @Value("${msg91.sms.vendor-job-assigned-template-id:}")
+    private String vendorJobAssignedTemplateId;
+
+    /** Vendor: our team gave them a job. The template holds "https://bhramankaro.com/job/" in front of ##token##. */
+    public void sendVendorJobAssigned(String phone, String bookingRef, String date, String token) {
+        if (phone == null || phone.isBlank() || !isConfigured(vendorJobAssignedTemplateId)) return;
+        sendTemplateSms(phone, vendorJobAssignedTemplateId, Map.of("ref", bookingRef, "date", date, "token", token));
+        log.info("Sent vendor-job-assigned SMS to {}", maskPhone(phone));
+    }
+
     /** Vendor: a customer paid for a booking on their storefront — accept by the deadline. */
     public void sendVendorNewBooking(String phone, String bookingRef, String date, String items, String deadline) {
         if (phone == null || phone.isBlank() || !isConfigured(vendorNewBookingTemplateId)) return;

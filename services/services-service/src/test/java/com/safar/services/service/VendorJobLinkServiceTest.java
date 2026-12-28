@@ -80,7 +80,7 @@ class VendorJobLinkServiceTest {
     void adminGetsOneSecretLink_andTheMessageHasNoPrivateDetails() {
         a.setJobToken(null);
         var link = service.linkFor(bookingId, a.getId());
-        assertThat(a.getJobToken()).hasSize(32);
+        assertThat(a.getJobToken()).hasSize(24);
         assertThat(link.url()).isEqualTo("https://example.test/job/" + a.getJobToken());
         assertThat(link.phone()).isEqualTo("9822222222");
         assertThat(link.message()).contains("SE-1", "Tribeniganj", link.url())
@@ -148,5 +148,19 @@ class VendorJobLinkServiceTest {
         assertThat(b.getStatus()).isEqualTo(EventBookingStatus.IN_PROGRESS);
         service.start(TOKEN, "4321");
         verify(bookings, times(1)).save(b);
+    }
+
+    @Test
+    void assigningTellsTheVendorWithTheLink_butNotForAPastBooking() {
+        var notifier = mock(VendorAssignmentNotifier.class);
+        var assign = new EventBookingVendorService(assignments, vendors, bookings, mock(PartnerVendorService.class),
+                notifier, mock(ServiceListingRepository.class), mock(VendorRewardService.class), service);
+        when(assignments.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));
+        var req = new com.safar.services.dto.AssignVendorRequest(a.getVendorId(), 100_000L, null);
+        assign.assign(bookingId, req);
+        verify(notifier).publishAssigned(any(), any(), eq(b), argThat(j -> j != null && j.url().startsWith("https://example.test/job/")));
+        b.setEventDate(LocalDate.now(INDIA).minusDays(9));
+        assign.assign(bookingId, req);
+        verify(notifier).publishAssigned(any(), any(), eq(b), isNull());
     }
 }

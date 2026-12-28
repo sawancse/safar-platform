@@ -12,9 +12,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Emits vendor.assigned events to Kafka so notification-service can dispatch
- * email + WhatsApp template to the vendor (and a confirmation email to the
- * customer). Uses the resilient outbox pattern — guaranteed delivery even if
+ * Emits vendor.assigned events to Kafka so notification-service can tell the
+ * vendor (VendorAssignedConsumer: in-app, email and SMS). Uses the resilient outbox pattern — guaranteed delivery even if
  * Kafka is briefly down.
  */
 @Component
@@ -27,7 +26,8 @@ public class VendorAssignmentNotifier {
     private final ResilientKafkaService kafka;
     private final ObjectMapper objectMapper;
 
-    public void publishAssigned(EventBookingVendor a, PartnerVendor v, EventBooking b) {
+    public void publishAssigned(EventBookingVendor a, PartnerVendor v, EventBooking b,
+                                VendorJobLinkService.JobLink job) {
         try {
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("assignmentId", a.getId().toString());
@@ -35,6 +35,7 @@ public class VendorAssignmentNotifier {
             payload.put("bookingRef", b.getBookingRef());
             payload.put("vendor", Map.of(
                     "id", v.getId().toString(),
+                    "userId", v.getUserId() == null ? "" : v.getUserId().toString(),
                     "businessName", nz(v.getBusinessName()),
                     "ownerName", nz(v.getOwnerName()),
                     "phone", nz(v.getPhone()),
@@ -58,6 +59,12 @@ public class VendorAssignmentNotifier {
                     "specialRequests", nz(b.getSpecialRequests())
             ));
             payload.put("payoutPaise", a.getPayoutPaise() == null ? 0L : a.getPayoutPaise());
+
+            // No link = the job is already closed: notification-service then tells nobody.
+            if (job != null) {
+                payload.put("jobUrl", job.url());
+                payload.put("jobMessage", job.message());
+            }
 
             kafka.send(TOPIC_VENDOR_ASSIGNED, a.getEventBookingId().toString(),
                     objectMapper.writeValueAsString(payload));
