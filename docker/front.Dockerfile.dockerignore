@@ -1,2 +1,3 @@
 *
 !docker/front.nginx.conf
+!docker/front.services

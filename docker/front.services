@@ -1,0 +1,17 @@
+# service, port, fixed address of the normal container in docker-compose.mac.yml
+web 3000 172.30.0.40
+admin 3001 172.30.0.41
+api-gateway 8080 172.30.0.25
+auth-service 8888 172.30.0.10
+user-service 8092 172.30.0.11
+listing-service 8083 172.30.0.12
+booking-service 8095 172.30.0.13
+payment-service 8086 172.30.0.14
+review-service 8087 172.30.0.15
+media-service 8088 172.30.0.16
+search-service 8084 172.30.0.17
+notification-service 8089 172.30.0.18
+services-service 8093 172.30.0.19
+hotel-supply-service 8098 172.30.0.20
+messaging-service 8091 172.30.0.21
+flight-service 8094 172.30.0.22

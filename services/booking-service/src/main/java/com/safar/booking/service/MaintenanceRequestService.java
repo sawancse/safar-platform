@@ -40,32 +40,6 @@ public class MaintenanceRequestService {
     private final KafkaTemplate<String, Object> kafkaTemplate;
     private final ObjectMapper objectMapper;
 
-    private static long requestCounter = 1000;
-
-    /**
-     * Seed the counter from the max existing MR-####/SR-#### in the DB so that
-     * restarting the service doesn't try to reuse a number and hit the unique
-     * constraint (`maintenance_requests_request_number_key`).
-     */
-    @jakarta.annotation.PostConstruct
-    public void initCounter() {
-        try {
-            long max = requestRepository.findAll().stream()
-                    .map(MaintenanceRequest::getRequestNumber)
-                    .filter(Objects::nonNull)
-                    .map(s -> s.replaceAll("[^0-9]", ""))
-                    .filter(s -> !s.isEmpty())
-                    .mapToLong(Long::parseLong)
-                    .max().orElse(1000L);
-            if (max > requestCounter) {
-                requestCounter = max;
-                log.info("MaintenanceRequest counter seeded to {} from existing data", max);
-            }
-        } catch (Exception e) {
-            log.warn("Failed to seed request counter: {}", e.getMessage());
-        }
-    }
-
     /**
      * Kafka producer uses StringSerializer — entities must be JSON-stringified
      * before send. Falls back to a minimal {id, requestNumber} payload if
@@ -126,7 +100,7 @@ public class MaintenanceRequestService {
         MaintenanceRequest request = MaintenanceRequest.builder()
                 .tenancyId(tenancyId)
                 .listingId(listingId)
-                .requestNumber("MR-" + String.format("%04d", ++requestCounter))
+                .requestNumber("MR-" + String.format("%04d", requestRepository.nextRequestNumber()))
                 .category(MaintenanceCategory.valueOf(req.category()))
                 .title(req.title())
                 .description(req.description())
@@ -176,7 +150,7 @@ public class MaintenanceRequestService {
                 .guestId(guestId)
                 .listingId(booking.getListingId())
                 .propertyType(booking.getListingType())
-                .requestNumber("SR-" + String.format("%04d", ++requestCounter))
+                .requestNumber("SR-" + String.format("%04d", requestRepository.nextRequestNumber()))
                 .category(category)
                 .title(req.title())
                 .description(req.description())

@@ -33,4 +33,7 @@ public interface AashrayCaseRepository extends JpaRepository<AashrayCase, UUID> 
 
     @Query("SELECT a.preferredCity, a.status, COUNT(a) FROM AashrayCase a GROUP BY a.preferredCity, a.status")
     java.util.List<Object[]> getCaseStatsByCity();
+
+    @org.springframework.data.jpa.repository.Query(value = "SELECT nextval('listings.aashray_case_seq')", nativeQuery = true)
+    long nextCaseNumber();
 }

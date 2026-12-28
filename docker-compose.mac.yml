@@ -17,6 +17,7 @@ x-logging: &logging
 
 x-java: &java
   restart: unless-stopped
+  stop_grace_period: 60s   # lets running requests and timed jobs finish
   env_file: .env
   logging: *logging
 
@@ -42,39 +43,49 @@ x-env: &env
   KAFKA_BOOTSTRAP: kafka:29092
   KAFKA_BOOTSTRAP_SERVERS: kafka:29092
   SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+  # Services call each other through the front, so an update of one is not felt by the others.
   # X_SERVICE_URL is read by application.yml; SERVICES_X_SERVICE_URL covers the
   # @Value("${services.x-service.url:http://localhost...}") defaults in the code.
-  AUTH_SERVICE_URL: http://auth-service:8888
-  SERVICES_AUTH_SERVICE_URL: http://auth-service:8888
-  USER_SERVICE_URL: http://user-service:8092
-  SERVICES_USER_SERVICE_URL: http://user-service:8092
-  LISTING_SERVICE_URL: http://listing-service:8083
-  SERVICES_LISTING_SERVICE_URL: http://listing-service:8083
-  BOOKING_SERVICE_URL: http://booking-service:8095
-  SERVICES_BOOKING_SERVICE_URL: http://booking-service:8095
-  PAYMENT_SERVICE_URL: http://payment-service:8086
-  SERVICES_PAYMENT_SERVICE_URL: http://payment-service:8086
-  REVIEW_SERVICE_URL: http://review-service:8087
-  SERVICES_REVIEW_SERVICE_URL: http://review-service:8087
-  MEDIA_SERVICE_URL: http://media-service:8088
-  SERVICES_MEDIA_SERVICE_URL: http://media-service:8088
-  SEARCH_SERVICE_URL: http://search-service:8084
-  SERVICES_SEARCH_SERVICE_URL: http://search-service:8084
-  NOTIFICATION_SERVICE_URL: http://notification-service:8089
-  SERVICES_NOTIFICATION_SERVICE_URL: http://notification-service:8089
-  CHEF_SERVICE_URL: http://services-service:8093
-  SERVICES_SERVICES_SERVICE_URL: http://services-service:8093
-  HOTEL_SERVICE_URL: http://hotel-supply-service:8098
-  SERVICES_HOTEL_SUPPLY_SERVICE_URL: http://hotel-supply-service:8098
-  MESSAGING_SERVICE_URL: http://messaging-service:8091
-  SERVICES_MESSAGING_SERVICE_URL: http://messaging-service:8091
-  FLIGHT_SERVICE_URL: http://flight-service:8094
-  SERVICES_FLIGHT_SERVICE_URL: http://flight-service:8094
+  AUTH_SERVICE_URL: http://front:8888
+  SERVICES_AUTH_SERVICE_URL: http://front:8888
+  USER_SERVICE_URL: http://front:8092
+  SERVICES_USER_SERVICE_URL: http://front:8092
+  LISTING_SERVICE_URL: http://front:8083
+  SERVICES_LISTING_SERVICE_URL: http://front:8083
+  BOOKING_SERVICE_URL: http://front:8095
+  SERVICES_BOOKING_SERVICE_URL: http://front:8095
+  PAYMENT_SERVICE_URL: http://front:8086
+  SERVICES_PAYMENT_SERVICE_URL: http://front:8086
+  REVIEW_SERVICE_URL: http://front:8087
+  SERVICES_REVIEW_SERVICE_URL: http://front:8087
+  MEDIA_SERVICE_URL: http://front:8088
+  SERVICES_MEDIA_SERVICE_URL: http://front:8088
+  SEARCH_SERVICE_URL: http://front:8084
+  SERVICES_SEARCH_SERVICE_URL: http://front:8084
+  NOTIFICATION_SERVICE_URL: http://front:8089
+  SERVICES_NOTIFICATION_SERVICE_URL: http://front:8089
+  CHEF_SERVICE_URL: http://front:8093
+  SERVICES_SERVICES_SERVICE_URL: http://front:8093
+  HOTEL_SERVICE_URL: http://front:8098
+  SERVICES_HOTEL_SUPPLY_SERVICE_URL: http://front:8098
+  MESSAGING_SERVICE_URL: http://front:8091
+  SERVICES_MESSAGING_SERVICE_URL: http://front:8091
+  FLIGHT_SERVICE_URL: http://front:8094
+  SERVICES_FLIGHT_SERVICE_URL: http://front:8094
   SUPPLY_SERVICE_URL: http://supply-service:8096
   SERVICES_SUPPLY_SERVICE_URL: http://supply-service:8096
   INSURANCE_SERVICE_URL: http://insurance-service:8097
   SERVICES_INSURANCE_SERVICE_URL: http://insurance-service:8097
   AI_SERVICE_URL: http://ai-service:8090
+
+  # A timed job that is running when the service stops may finish.
+  SPRING_TASK_SCHEDULING_SHUTDOWN_AWAITTERMINATION: "true"
+  SPRING_TASK_SCHEDULING_SHUTDOWN_AWAITTERMINATIONPERIOD: 25s
+
+# A second copy only answers requests: timed jobs and Kafka messages stay with the normal container.
+x-second-copy: &second-copy
+  SAFAR_JOBS_ENABLED: "false"
+  SPRING_KAFKA_LISTENER_AUTOSTARTUP: "false"
 
 services:
   zookeeper:
@@ -149,7 +160,6 @@ services:
     build:
       context: ./services/auth-service/target
       dockerfile: ../../../docker/java-service.Dockerfile
-    ports: ["127.0.0.1:8888:8888"]
     environment:
       <<: *env
       SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}
@@ -168,7 +178,6 @@ services:
     build:
       context: ./services/user-service/target
       dockerfile: ../../../docker/java-service.Dockerfile
-    ports: ["127.0.0.1:8092:8092"]
     environment:
       <<: *env
       SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=users
@@ -185,7 +194,6 @@ services:
     build:
       context: ./services/listing-service/target
       dockerfile: ../../../docker/java-service.Dockerfile
-    ports: ["127.0.0.1:8083:8083"]
     environment:
       <<: *env
       SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=listings
@@ -206,7 +214,6 @@ services:
     build:
       context: ./services/booking-service/target
       dockerfile: ../../../docker/java-service.Dockerfile
-    ports: ["127.0.0.1:8095:8095"]
     environment:
       <<: *env
       SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=bookings
@@ -223,7 +230,6 @@ services:
     build:
       context: ./services/payment-service/target
       dockerfile: ../../../docker/java-service.Dockerfile
-    ports: ["127.0.0.1:8086:8086"]
     environment:
       <<: *env
       SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=payments
@@ -240,7 +246,6 @@ services:
     build:
       context: ./services/review-service/target
       dockerfile: ../../../docker/java-service.Dockerfile
-    ports: ["127.0.0.1:8087:8087"]
     environment:
       <<: *env
       SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}
@@ -257,7 +262,6 @@ services:
     build:
       context: ./services/media-service/target
       dockerfile: ../../../docker/java-service.Dockerfile
-    ports: ["127.0.0.1:8088:8088"]
     environment:
       <<: *env
       MEDIA_LOCAL_DIR: /app/uploads/media
@@ -276,7 +280,6 @@ services:
     build:
       context: ./services/search-service/target
       dockerfile: ../../../docker/java-service.Dockerfile
-    ports: ["127.0.0.1:8084:8084"]
     environment:
       <<: *env
       ELASTICSEARCH_URI: http://elasticsearch:9200
@@ -297,7 +300,6 @@ services:
     build:
       context: ./services/notification-service/target
       dockerfile: ../../../docker/java-service.Dockerfile
-    ports: ["127.0.0.1:8089:8089"]
     environment:
       <<: *env
       SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=notifications
@@ -317,7 +319,6 @@ services:
     build:
       context: ./services/services-service/target
       dockerfile: ../../../docker/java-service.Dockerfile
-    ports: ["127.0.0.1:8093:8093"]
     environment:
       <<: *env
       SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=chefs
@@ -334,7 +335,6 @@ services:
     build:
       context: ./services/hotel-supply-service/target
       dockerfile: ../../../docker/java-service.Dockerfile
-    ports: ["127.0.0.1:8098:8098"]
     environment:
       <<: *env
       SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=hotels
@@ -351,7 +351,6 @@ services:
     build:
       context: ./services/messaging-service/target
       dockerfile: ../../../docker/java-service.Dockerfile
-    ports: ["127.0.0.1:8091:8091"]
     environment:
       <<: *env
       SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}
@@ -369,7 +368,6 @@ services:
     build:
       context: ./services/flight-service/target
       dockerfile: ../../../docker/java-service.Dockerfile
-    ports: ["127.0.0.1:8094:8094"]
     environment:
       <<: *env
       SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/${DB_NAME:-safar}?currentSchema=flights
@@ -444,7 +442,7 @@ services:
     mem_limit: 1g
     networks: { default: { ipv4_address: 172.30.0.25 } }
 
-  # Owns the public ports of the website and the gateway, see docker/front.nginx.conf.
+  # Owns the ports of the website, admin, gateway and Java services, see docker/front.nginx.conf.
   # Leave it running: updating the front itself is the one thing that gives a short gap.
   front:
     restart: unless-stopped
@@ -452,7 +450,23 @@ services:
     build:
       context: .
       dockerfile: docker/front.Dockerfile
-    ports: ["127.0.0.1:3000:3000", "127.0.0.1:8080:8080"]
+    ports:
+      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:3001:3001"
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8083:8083"
+      - "127.0.0.1:8084:8084"
+      - "127.0.0.1:8086:8086"
+      - "127.0.0.1:8087:8087"
+      - "127.0.0.1:8088:8088"
+      - "127.0.0.1:8089:8089"
+      - "127.0.0.1:8091:8091"
+      - "127.0.0.1:8092:8092"
+      - "127.0.0.1:8093:8093"
+      - "127.0.0.1:8094:8094"
+      - "127.0.0.1:8095:8095"
+      - "127.0.0.1:8098:8098"
+      - "127.0.0.1:8888:8888"
     networks: { default: { ipv4_address: 172.30.0.30 } }
     healthcheck:
       <<: *healthcheck
@@ -466,6 +480,89 @@ services:
     profiles: [switch]
     build: !reset null
     networks: !override { default: { ipv4_address: 172.30.0.27 } }
+  auth-service-next:
+    extends: { service: auth-service }
+    profiles: !override [switch]
+    build: !reset null
+    environment: *second-copy
+    networks: !override { default: { ipv4_address: 172.30.0.50 } }
+  user-service-next:
+    extends: { service: user-service }
+    profiles: !override [switch]
+    build: !reset null
+    environment: *second-copy
+    networks: !override { default: { ipv4_address: 172.30.0.51 } }
+  listing-service-next:
+    extends: { service: listing-service }
+    profiles: !override [switch]
+    build: !reset null
+    environment: *second-copy
+    networks: !override { default: { ipv4_address: 172.30.0.52 } }
+  booking-service-next:
+    extends: { service: booking-service }
+    profiles: !override [switch]
+    build: !reset null
+    environment: *second-copy
+    networks: !override { default: { ipv4_address: 172.30.0.53 } }
+  payment-service-next:
+    extends: { service: payment-service }
+    profiles: !override [switch]
+    build: !reset null
+    environment: *second-copy
+    networks: !override { default: { ipv4_address: 172.30.0.54 } }
+  review-service-next:
+    extends: { service: review-service }
+    profiles: !override [switch]
+    build: !reset null
+    environment: *second-copy
+    networks: !override { default: { ipv4_address: 172.30.0.55 } }
+  media-service-next:
+    extends: { service: media-service }
+    profiles: !override [switch]
+    build: !reset null
+    environment: *second-copy
+    networks: !override { default: { ipv4_address: 172.30.0.56 } }
+  search-service-next:
+    extends: { service: search-service }
+    profiles: !override [switch]
+    build: !reset null
+    environment: *second-copy
+    networks: !override { default: { ipv4_address: 172.30.0.57 } }
+  notification-service-next:
+    extends: { service: notification-service }
+    profiles: !override [switch]
+    build: !reset null
+    environment: *second-copy
+    networks: !override { default: { ipv4_address: 172.30.0.58 } }
+  services-service-next:
+    extends: { service: services-service }
+    profiles: !override [switch]
+    build: !reset null
+    environment: *second-copy
+    networks: !override { default: { ipv4_address: 172.30.0.59 } }
+  hotel-supply-service-next:
+    extends: { service: hotel-supply-service }
+    profiles: !override [switch]
+    build: !reset null
+    environment: *second-copy
+    networks: !override { default: { ipv4_address: 172.30.0.60 } }
+  messaging-service-next:
+    extends: { service: messaging-service }
+    profiles: !override [switch]
+    build: !reset null
+    environment: *second-copy
+    networks: !override { default: { ipv4_address: 172.30.0.61 } }
+  flight-service-next:
+    extends: { service: flight-service }
+    profiles: !override [switch]
+    build: !reset null
+    environment: *second-copy
+    networks: !override { default: { ipv4_address: 172.30.0.62 } }
+  admin-next:
+    extends: { service: admin }
+    profiles: [switch]
+    build: !reset null
+    networks: !override { default: { ipv4_address: 172.30.0.43 } }
   web-next:
     extends: { service: web }
     profiles: [switch]
@@ -498,7 +595,6 @@ services:
     build:
       context: .
       dockerfile: docker/admin.Dockerfile
-    ports: ["127.0.0.1:3001:3001"]
     networks: { default: { ipv4_address: 172.30.0.41 } }
     healthcheck:
       <<: *healthcheck

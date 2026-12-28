@@ -64,8 +64,6 @@ public class TenancySettlementService {
         }
     }
 
-    private static long settlementCounter = 1000;
-
     @Transactional
     public TenancySettlement initiateSettlement(UUID tenancyId, InitiateSettlementRequest req) {
         PgTenancy tenancy = tenancyRepository.findById(tenancyId)
@@ -104,7 +102,7 @@ public class TenancySettlementService {
 
         TenancySettlement settlement = TenancySettlement.builder()
                 .tenancyId(tenancyId)
-                .settlementRef("STL-" + LocalDate.now().getYear() + "-" + String.format("%04d", ++settlementCounter))
+                .settlementRef("STL-" + LocalDate.now().getYear() + "-" + String.format("%04d", settlementRepository.nextSettlementNumber()))
                 .moveOutDate(moveOut)
                 .inspectionDate(req.inspectionDate())
                 .securityDepositPaise(deposit)

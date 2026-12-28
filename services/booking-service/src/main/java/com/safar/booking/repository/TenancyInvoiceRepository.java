@@ -23,10 +23,10 @@ public interface TenancyInvoiceRepository extends JpaRepository<TenancyInvoice, 
 
     boolean existsByTenancyIdAndBillingMonthAndBillingYear(UUID tenancyId, int month, int year);
 
-    @Query("SELECT MAX(i.invoiceNumber) FROM TenancyInvoice i WHERE i.invoiceNumber LIKE :prefix")
-    Optional<String> findMaxInvoiceNumberLike(@Param("prefix") String prefix);
-
     List<TenancyInvoice> findByDueDateAndStatusInAndReminder5dSentFalse(LocalDate dueDate, List<InvoiceStatus> statuses);
 
     List<TenancyInvoice> findByDueDateAndStatusInAndReminder1dSentFalse(LocalDate dueDate, List<InvoiceStatus> statuses);
+
+    @org.springframework.data.jpa.repository.Query(value = "SELECT nextval('bookings.tenancy_invoice_seq')", nativeQuery = true)
+    long nextInvoiceNumber();
 }

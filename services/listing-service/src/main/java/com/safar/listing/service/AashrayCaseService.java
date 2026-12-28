@@ -36,11 +36,9 @@ public class AashrayCaseService {
         }
     }
 
-    private static long caseCounter = 1000;
-
     @Transactional
     public AashrayCase createCase(AashrayCase aashrayCase) {
-        aashrayCase.setCaseNumber("ASH-2026-" + String.format("%04d", ++caseCounter));
+        aashrayCase.setCaseNumber("ASH-2026-" + String.format("%04d", caseRepository.nextCaseNumber()));
         aashrayCase.setStatus(CaseStatus.OPEN);
 
         // Auto-escalate if children or elderly present

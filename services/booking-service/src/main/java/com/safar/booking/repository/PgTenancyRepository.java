@@ -36,9 +36,6 @@ public interface PgTenancyRepository extends JpaRepository<PgTenancy, UUID> {
 
     List<PgTenancy> findByRoomTypeIdAndStatus(UUID roomTypeId, TenancyStatus status);
 
-    @Query("SELECT MAX(t.tenancyRef) FROM PgTenancy t WHERE t.tenancyRef LIKE :prefix")
-    Optional<String> findMaxTenancyRefLike(@Param("prefix") String prefix);
-
     /**
      * Per-room-type count of distinct beds occupied by ACTIVE or NOTICE_PERIOD tenancies.
      * Used by the nightly reconcile job to push the truth back to listing-service's
@@ -52,4 +49,7 @@ public interface PgTenancyRepository extends JpaRepository<PgTenancy, UUID> {
             + "  AND t.bedNumber IS NOT NULL "
             + "GROUP BY t.roomTypeId")
     List<Object[]> countOccupiedBedsByRoomType();
+
+    @org.springframework.data.jpa.repository.Query(value = "SELECT nextval('bookings.tenancy_ref_seq')", nativeQuery = true)
+    long nextTenancyNumber();
 }

@@ -36,4 +36,7 @@ public interface TenancySettlementRepository extends JpaRepository<TenancySettle
     long countByStatus(SettlementStatus status);
 
     long countByIsOverdueTrue();
+
+    @org.springframework.data.jpa.repository.Query(value = "SELECT nextval('bookings.settlement_ref_seq')", nativeQuery = true)
+    long nextSettlementNumber();
 }

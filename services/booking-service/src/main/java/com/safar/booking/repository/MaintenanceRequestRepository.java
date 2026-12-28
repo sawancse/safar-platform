@@ -59,4 +59,7 @@ public interface MaintenanceRequestRepository extends JpaRepository<MaintenanceR
 
     @Query(value = "SELECT AVG(EXTRACT(EPOCH FROM (m.resolved_at - m.created_at)) / 3600) FROM bookings.maintenance_requests m WHERE m.listing_id = :lid AND m.resolved_at IS NOT NULL", nativeQuery = true)
     Double avgResolutionHoursByListing(@Param("lid") UUID listingId);
+
+    @org.springframework.data.jpa.repository.Query(value = "SELECT nextval('bookings.maintenance_request_seq')", nativeQuery = true)
+    long nextRequestNumber();
 }

@@ -20,7 +20,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import jakarta.annotation.PostConstruct;
 
 import java.time.LocalDate;
 import java.time.Year;
@@ -61,34 +60,6 @@ public class PgTenancyService {
         this.restTemplate = restTemplate;
         this.objectMapper = objectMapper;
         this.listingServiceUrl = listingServiceUrl;
-    }
-
-    private static long tenancyCounter = 1000;
-    private static long invoiceCounter = 1000;
-
-    /**
-     * Seed counters from DB on startup so they survive restarts.
-     * Prior bug: static counters reset to 1000 on each restart → duplicate key
-     * on PGT-2026-1005 / INV-PG-2026-1005 once DB already held those refs.
-     */
-    @PostConstruct
-    void seedCountersFromDb() {
-        int year = Year.now().getValue();
-        String tPrefix = "PGT-" + year + "-";
-        tenancyRepository.findMaxTenancyRefLike(tPrefix + "%").ifPresent(ref -> {
-            try {
-                long n = Long.parseLong(ref.substring(tPrefix.length()));
-                if (n >= tenancyCounter) tenancyCounter = n;
-            } catch (NumberFormatException ignored) {}
-        });
-        String iPrefix = "INV-PG-" + year + "-";
-        invoiceRepository.findMaxInvoiceNumberLike(iPrefix + "%").ifPresent(num -> {
-            try {
-                long n = Long.parseLong(num.substring(iPrefix.length()));
-                if (n >= invoiceCounter) invoiceCounter = n;
-            } catch (NumberFormatException ignored) {}
-        });
-        log.info("Tenancy/invoice counters seeded: tenancy={}, invoice={}", tenancyCounter, invoiceCounter);
     }
 
     /**
@@ -163,7 +134,7 @@ public class PgTenancyService {
             assertBedsAvailable(tenancy.getRoomTypeId(), tenancy.getSharingType());
         }
 
-        tenancy.setTenancyRef("PGT-" + Year.now().getValue() + "-" + String.format("%04d", ++tenancyCounter));
+        tenancy.setTenancyRef("PGT-" + Year.now().getValue() + "-" + String.format("%04d", tenancyRepository.nextTenancyNumber()));
         if (tenancy.getStatus() == null) {
             tenancy.setStatus(TenancyStatus.ACTIVE);
         }
@@ -304,7 +275,7 @@ public class PgTenancyService {
         TenancyInvoice invoice = TenancyInvoice.builder()
                 .tenancyId(tenancy.getId())
                 .tenantId(tenancy.getTenantId())
-                .invoiceNumber("INV-PG-" + year + "-" + String.format("%04d", ++invoiceCounter))
+                .invoiceNumber("INV-PG-" + year + "-" + String.format("%04d", invoiceRepository.nextInvoiceNumber()))
                 .billingMonth(month)
                 .billingYear(year)
                 .rentPaise(rent)
