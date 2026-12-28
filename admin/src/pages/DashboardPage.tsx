@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Row, Col, Card, Statistic, Typography, Spin, Table, Tag, Alert } from 'antd';
-import { Link } from 'react-router-dom';
+import { Link, useOutletContext } from 'react-router-dom';
 import {
-  HomeOutlined, ClockCircleOutlined, CalendarOutlined, DollarOutlined,
-  UserOutlined, TeamOutlined, SafetyOutlined, ExclamationCircleOutlined,
+  HomeOutlined, CalendarOutlined, DollarOutlined,
+  UserOutlined, ExclamationCircleOutlined,
   UserAddOutlined,
 } from '@ant-design/icons';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { adminApi } from '../lib/api';
+import WorkList from '../components/WorkList';
+import type { WorkState } from '../lib/workCounts';
 
 const { Title, Text } = Typography;
 
@@ -29,12 +31,11 @@ interface Analytics {
 
 export default function DashboardPage() {
   const token = localStorage.getItem('admin_token') ?? '';
+  const workState = useOutletContext<WorkState>();
   const [data, setData]         = useState<Analytics | null>(null);
   const [loading, setLoading]   = useState(true);
-  const [pendingKycCount, setPendingKycCount] = useState(0);
   const [bookingStats, setBookingStats]       = useState<any>(null);
   const [recentBookings, setRecentBookings]   = useState<any[]>([]);
-  const [failedPayouts, setFailedPayouts]     = useState(0);
   const [recentUsers, setRecentUsers]         = useState<any[]>([]);
 
   useEffect(() => {
@@ -42,19 +43,15 @@ export default function DashboardPage() {
     // Load all dashboard data in parallel
     Promise.all([
       adminApi.getAnalytics(token).then(r => r.data).catch(() => null),
-      adminApi.getPendingKycs(token).then(r => Array.isArray(r.data) ? r.data.length : 0).catch(() => 0),
       adminApi.getBookingStats(token).catch(() => null),
       adminApi.getBookings(token, { page: 0, size: 10, sortBy: 'createdAt', sortDir: 'desc' })
         .then(r => r.data?.content || []).catch(() => []),
-      adminApi.getRecentPayouts(token).then(d => Array.isArray(d) ? d.filter((p: any) => p.status === 'FAILED').length : 0).catch(() => 0),
       adminApi.getUsers(token, { dateFrom: sevenDaysAgo, size: 10 })
         .then((d: any) => d?.content || []).catch(() => []),
-    ]).then(([analytics, kycCount, stats, recent, failed, users]) => {
+    ]).then(([analytics, stats, recent, users]) => {
       setData(analytics || { totalListings: 0, pendingListings: 0, totalBookings: 0, totalRevenuePaise: 0, activeHosts: 0, activeGuests: 0 });
-      setPendingKycCount(kycCount);
       setBookingStats(stats);
       setRecentBookings(recent);
-      setFailedPayouts(failed);
       setRecentUsers(users);
     }).finally(() => setLoading(false));
   }, [token]);
@@ -74,13 +71,12 @@ export default function DashboardPage() {
     msg: <>{newSignups24h} new user{newSignups24h > 1 ? 's' : ''} signed up in the last 24 hours — <Link to="/users">Review</Link></>,
     type: 'info'
   });
-  if (stats.pendingListings > 0) alerts.push({ msg: `${stats.pendingListings} listings pending review`, type: 'warning' });
-  if (pendingKycCount > 0) alerts.push({ msg: `${pendingKycCount} KYC verifications pending`, type: 'warning' });
-  if (failedPayouts > 0) alerts.push({ msg: `${failedPayouts} failed payouts need attention`, type: 'error' });
 
   return (
     <div>
       <Title level={4} style={{ marginBottom: 24 }}>Overview</Title>
+
+      <WorkList {...workState} />
 
       {/* Alerts */}
       {alerts.length > 0 && (
@@ -152,6 +148,7 @@ export default function DashboardPage() {
               size="small"
               pagination={false}
               locale={{ emptyText: 'No bookings yet' }}
+              scroll={{ x: 840 }}
               columns={[
                 { title: 'Ref', dataIndex: 'bookingRef', width: 110, ellipsis: true },
                 { title: 'Guest', render: (_, r: any) => `${r.guestFirstName || ''} ${r.guestLastName || ''}`.trim() || '—', width: 140 },
