@@ -3,6 +3,7 @@ import { Table, Tag, Typography, Tabs, Card, Row, Col, Statistic, Spin, Input, A
 import { FireOutlined, CalendarOutlined, TeamOutlined, SearchOutlined, UserOutlined, CheckCircleOutlined, CloseCircleOutlined, StopOutlined, PhoneOutlined, MailOutlined, EnvironmentOutlined, PrinterOutlined, CopyOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { adminApi } from '../lib/api';
+import SendJobModal, { type JobToSend } from '../components/SendJobModal';
 
 const { Title, Text } = Typography;
 const INR = (paise: number) => `₹${(paise / 100).toLocaleString('en-IN')}`;
@@ -147,7 +148,8 @@ export default function CooksPage() {
   const [selectedChef, setSelectedChef] = useState<string | null>(null);
 
   // ── Vendor assignment (for bespoke event types) ──
-  const [vendorModal, setVendorModal] = useState<{ visible: boolean; bookingId: string; serviceType: string; city?: string } | null>(null);
+  const [vendorModal, setVendorModal] = useState<{ visible: boolean; bookingId: string; bookingRef?: string; serviceType: string; city?: string } | null>(null);
+  const [sendJob, setSendJob] = useState<JobToSend | null>(null);
   const [eligibleVendors, setEligibleVendors] = useState<any[]>([]);
   const [selectedVendorId, setSelectedVendorId] = useState<string | null>(null);
   const [vendorPayoutOverride, setVendorPayoutOverride] = useState<number | null>(null);
@@ -297,7 +299,7 @@ export default function CooksPage() {
   const openVendorModal = async (row: any) => {
     const serviceType = bespokeServiceType(row.menuDescription);
     if (!serviceType) return;
-    setVendorModal({ visible: true, bookingId: row.id, serviceType, city: row.city });
+    setVendorModal({ visible: true, bookingId: row.id, bookingRef: row.bookingRef, serviceType, city: row.city });
     setSelectedVendorId(null);
     setVendorPayoutOverride(null);
     setVendorAdminNotes('');
@@ -338,7 +340,6 @@ export default function CooksPage() {
 
   const handleAssignVendor = async () => {
     if (!vendorModal || !selectedVendorId) return;
-    const tab = window.open('', '_blank');   // opened during the click, or the browser blocks it
     try {
       const data: any = { vendorId: selectedVendorId, adminNotes: vendorAdminNotes || undefined };
       if (vendorPayoutOverride != null) data.payoutPaise = Math.round(vendorPayoutOverride * 100);
@@ -346,33 +347,10 @@ export default function CooksPage() {
       message.success(`Assigned ${result.vendorBusinessName}`);
       setVendorByBookingId(prev => ({ ...prev, [vendorModal.bookingId]: result }));
       setVendorModal(null);
-      await handleSendJob(vendorModal.bookingId, result.id, tab);
+      setSendJob({ bookingId: vendorModal.bookingId, bookingRef: vendorModal.bookingRef, assignmentId: result.id,
+        vendorName: result.vendorBusinessName, vendorPhone: result.vendorPhone });
     } catch (e: any) {
-      tab?.close();
       message.error(e?.response?.data?.message || 'Assignment failed');
-    }
-  };
-
-  // Opens WhatsApp with the message filled in; the admin presses send there.
-  const handleSendJob = async (bookingId: string, assignmentId: string, tab = window.open('', '_blank')) => {
-    try {
-      const { url, phone, message: text } = await adminApi.getVendorJobLink(bookingId, assignmentId, token);
-      const digits = (phone || '').replace(/\D/g, '').replace(/^0+/, '');
-      const number = digits.length === 10 ? `91${digits}` : digits;
-      if (tab && number.length >= 11) {
-        tab.opener = null;
-        tab.location.href = `https://wa.me/${number}?text=${encodeURIComponent(text)}`;
-        return;
-      }
-      tab?.close();
-      Modal.info({
-        title: number.length >= 11 ? 'Send this to the vendor' : 'This vendor has no usable phone number',
-        width: 520,
-        content: <Text copyable={{ text }} style={{ whiteSpace: 'pre-wrap' }}>{text || url}</Text>,
-      });
-    } catch (e: any) {
-      tab?.close();
-      message.error(e?.response?.data?.message || 'Could not create the job link');
     }
   };
 
@@ -862,8 +840,8 @@ export default function CooksPage() {
               {v.payoutStatus === 'PAID' && <Tag color="green">PAID</Tag>}
               {(v.status === 'ASSIGNED' || v.status === 'CONFIRMED') && !['COMPLETED', 'CANCELLED'].includes(r.status) && (
                 <Button size="small" type="link" style={{ padding: 0, fontSize: 11, color: '#16a34a' }}
-                  onClick={() => handleSendJob(r.id, v.id)}>
-                  Send job on WhatsApp
+                  onClick={() => setSendJob({ bookingId: r.id, bookingRef: r.bookingRef, assignmentId: v.id, vendorName: v.vendorBusinessName, vendorPhone: v.vendorPhone })}>
+                  Send job
                 </Button>
               )}
               {v.status !== 'DELIVERED' && v.status !== 'CANCELLED' && (
@@ -1327,13 +1305,15 @@ export default function CooksPage() {
           value={cancelReason} onChange={e => setCancelReason(e.target.value)} />
       </Modal>
 
+      <SendJobModal job={sendJob} token={token} onClose={() => setSendJob(null)} />
+
       {/* Assign Vendor Modal (bespoke services only) */}
       <Modal
         title={`Assign Vendor — ${vendorModal?.serviceType?.replace('_', ' ')}`}
         open={!!vendorModal?.visible}
         onOk={handleAssignVendor}
         onCancel={() => setVendorModal(null)}
-        okText="Assign and open WhatsApp" okButtonProps={{ disabled: !selectedVendorId }}
+        okText="Assign" okButtonProps={{ disabled: !selectedVendorId }}
         width={680}
       >
         {vendorModal?.serviceType === 'PANDIT_PUJA' && (panditPreferred || panditMatches.length > 0) && (
