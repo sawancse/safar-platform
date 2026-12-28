@@ -26,6 +26,8 @@ type VendorRow = {
   bankAccount?: string;
   bankIfsc?: string;
   bankHolder?: string;
+  upiId?: string;
+  userId?: string;             // set when the vendor has their own login
   address?: string;
   serviceCities?: string[];
   serviceRadiusKm?: number;
@@ -182,7 +184,7 @@ export default function PartnerVendorsPage() {
       load();
     } catch (e: any) {
       if (e?.errorFields) return;
-      message.error(e?.response?.data?.message || 'Save failed');
+      message.error(e?.response?.data?.detail || e?.response?.data?.message || 'Save failed');
     } finally {
       setSaving(false);
     }
@@ -399,12 +401,22 @@ export default function PartnerVendorsPage() {
             <Input.TextArea rows={2} placeholder="Full business address" />
           </Form.Item>
 
-          <Title level={5} style={{ marginTop: 8 }}>Bank (for manual NEFT payout)</Title>
+          <Title level={5} style={{ marginTop: 8 }}>Payout details: bank account or UPI</Title>
+          {editing?.userId && (
+            <Text type="secondary" style={{ display: 'block', marginBottom: 8, fontSize: 12 }}>
+              This vendor has their own login. If they saved payout details there, those are used first.
+            </Text>
+          )}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
             <Form.Item label="Account number" name="bankAccount"><Input /></Form.Item>
             <Form.Item label="IFSC" name="bankIfsc"><Input placeholder="HDFC0001234" /></Form.Item>
-            <Form.Item label="Account holder" name="bankHolder"><Input /></Form.Item>
+            <Form.Item label="Account holder" name="bankHolder"><Input placeholder="As the bank or UPI app shows it" /></Form.Item>
           </div>
+          <Form.Item label="UPI ID (PhonePe, Google Pay, Paytm…)" name="upiId"
+            extra="Fill in the bank account, the UPI ID, or both. A phone number alone is not a UPI ID."
+            rules={[{ pattern: /^\s*[a-zA-Z0-9._-]{2,100}@[a-zA-Z][a-zA-Z0-9]{1,49}\s*$/, message: 'Enter a valid UPI ID, e.g. name@ybl' }]}>
+            <Input placeholder="name@ybl" autoComplete="off" />
+          </Form.Item>
 
           <Title level={5} style={{ marginTop: 8 }}>Portfolio</Title>
           <Upload beforeUpload={handleUpload} showUploadList={false} accept="image/*" multiple>
@@ -461,7 +473,10 @@ export default function PartnerVendorsPage() {
               <Descriptions.Item label="Email">{drawerVendor.email || '—'}</Descriptions.Item>
               <Descriptions.Item label="GST / PAN">{drawerVendor.gst || '—'} / {drawerVendor.pan || '—'}</Descriptions.Item>
               <Descriptions.Item label="Bank">
-                {drawerVendor.bankHolder ? `${drawerVendor.bankHolder} · ${drawerVendor.bankAccount} · ${drawerVendor.bankIfsc}` : '—'}
+                {[drawerVendor.bankHolder, drawerVendor.bankAccount, drawerVendor.bankIfsc].filter(Boolean).join(' · ') || '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="UPI ID">
+                {drawerVendor.upiId ? <Text copyable>{drawerVendor.upiId}</Text> : '—'}
               </Descriptions.Item>
               <Descriptions.Item label="Cities">
                 {drawerVendor.serviceCities?.length ? drawerVendor.serviceCities.join(', ') : 'Anywhere'}

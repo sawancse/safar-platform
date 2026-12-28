@@ -69,6 +69,10 @@ public class PartnerVendor {
     @Column(name = "bank_holder", length = 120)
     private String bankHolder;
 
+    @Convert(converter = com.safar.services.security.EncryptedFieldConverter.class)
+    @Column(name = "upi_id_enc", columnDefinition = "TEXT")
+    private String upiId;
+
     @Column(columnDefinition = "TEXT")
     private String address;
 

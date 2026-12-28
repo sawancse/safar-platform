@@ -19,6 +19,7 @@ public record PartnerVendorRequest(
         String bankAccount,
         String bankIfsc,
         String bankHolder,
+        String upiId,
         String address,
         List<String> serviceCities,
         Integer serviceRadiusKm,

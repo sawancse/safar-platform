@@ -62,6 +62,7 @@ public class PartnerVendorService {
                 .bankAccount(req.bankAccount())
                 .bankIfsc(req.bankIfsc())
                 .bankHolder(req.bankHolder())
+                .upiId(upiId(req.upiId()))
                 .address(req.address())
                 .serviceCities(toLowerArray(req.serviceCities()))
                 .serviceRadiusKm(req.serviceRadiusKm() == null ? 25 : req.serviceRadiusKm())
@@ -89,6 +90,7 @@ public class PartnerVendorService {
         if (req.bankAccount() != null)         v.setBankAccount(req.bankAccount());
         if (req.bankIfsc() != null)            v.setBankIfsc(req.bankIfsc());
         if (req.bankHolder() != null)          v.setBankHolder(req.bankHolder());
+        if (req.upiId() != null)               v.setUpiId(upiId(req.upiId()));   // empty = remove it
         if (req.address() != null)             v.setAddress(req.address());
         if (req.serviceCities() != null)       v.setServiceCities(toLowerArray(req.serviceCities()));
         if (req.serviceRadiusKm() != null)     v.setServiceRadiusKm(req.serviceRadiusKm());
@@ -139,6 +141,10 @@ public class PartnerVendorService {
         PartnerVendor v = get(vendorId);
         v.setJobsCompleted((v.getJobsCompleted() == null ? 0 : v.getJobsCompleted()) + 1);
         vendorRepo.save(v);
+    }
+
+    private static String upiId(String raw) {
+        return raw == null || raw.isBlank() ? null : VendorBankService.cleanUpiId(raw);
     }
 
     private String[] toLowerArray(List<String> cities) {

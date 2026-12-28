@@ -388,10 +388,17 @@ export default function CooksPage() {
   // The vendor's wallet reward goes out with this payout, so the total must be known before the transfer.
   const openPayout = async (bookingId: string, v: any) => {
     try {
-      const [rewardPaise, payTo] = v.vendorUserId ? await Promise.all([
+      const [rewardPaise, own] = v.vendorUserId ? await Promise.all([
         adminApi.vendorRewardAvailable(v.vendorUserId, token),
         adminApi.getVendorBankAccount(v.vendorUserId, token).catch(() => 'ERROR'),
       ]) : [0, undefined];
+      // Nothing saved by the vendor: use what our team entered on the Vendors page
+      const payTo = own ?? await adminApi.getVendor(v.vendorId, token)
+        .then((p: any) => (p.bankAccount || p.upiId) ? {
+          byTeam: true, accountHolderName: p.bankHolder || p.ownerName || p.businessName,
+          accountNumber: p.bankAccount, ifsc: p.bankIfsc, upiId: p.upiId,
+        } : undefined)
+        .catch(() => 'ERROR');
       setPayoutRef('');
       setPayoutModal({ visible: true, bookingId, assignmentId: v.id, payoutPaise: v.payoutPaise, rewardPaise, payTo });
     } catch {
@@ -1393,11 +1400,12 @@ export default function CooksPage() {
               : !payoutModal?.payTo ? <Text type="secondary">The vendor hasn't added a bank account or UPI ID.</Text>
               : <>
                 <div>Pay to: <strong>{payoutModal.payTo.accountHolderName}</strong>{' '}
-                  <Tag color={payoutModal.payTo.status === 'VERIFIED' ? 'green' : 'red'}>{payoutModal.payTo.status}</Tag></div>
-                {payoutModal.payTo.method === 'UPI'
-                  ? <div>UPI ID: <Text copyable>{payoutModal.payTo.upiId}</Text></div>
-                  : <div>A/c <Text copyable>{payoutModal.payTo.accountNumber}</Text> · IFSC <Text copyable>{payoutModal.payTo.ifsc}</Text></div>}
-                {payoutModal.payTo.status !== 'VERIFIED' && <Text type="danger">Not verified: check these details before sending money.</Text>}
+                  {payoutModal.payTo.byTeam ? <Tag>Entered by our team</Tag>
+                    : <Tag color={payoutModal.payTo.status === 'VERIFIED' ? 'green' : 'red'}>{payoutModal.payTo.status}</Tag>}</div>
+                {payoutModal.payTo.upiId && <div>UPI ID: <Text copyable>{payoutModal.payTo.upiId}</Text></div>}
+                {payoutModal.payTo.accountNumber && <div>A/c <Text copyable>{payoutModal.payTo.accountNumber}</Text>
+                  {payoutModal.payTo.ifsc && <> · IFSC <Text copyable>{payoutModal.payTo.ifsc}</Text></>}</div>}
+                {payoutModal.payTo.status !== 'VERIFIED' && <Text type="danger">{payoutModal.payTo.byTeam ? 'Confirm these details with the vendor before sending money.' : 'Not verified: check these details before sending money.'}</Text>}
               </>}
           </div>
           After sending the money, enter the bank or UPI reference number (UTR).

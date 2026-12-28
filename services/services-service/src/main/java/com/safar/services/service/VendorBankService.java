@@ -70,10 +70,7 @@ public class VendorBankService {
                     : "Enter the account holder name exactly as on the bank account");
         }
         if (upi) {
-            upiId = req.upiId() == null ? "" : req.upiId().trim().toLowerCase(Locale.ROOT);
-            if (!UPI_ID.matcher(upiId).matches()) {
-                throw new IllegalArgumentException("Enter a valid UPI ID (e.g. name@ybl). A phone number alone is not a UPI ID");
-            }
+            upiId = cleanUpiId(req.upiId());
         } else {
             number = digits(req.accountNumber());
             ifsc = req.ifsc() == null ? "" : req.ifsc().trim().toUpperCase(Locale.ROOT);
@@ -180,6 +177,15 @@ public class VendorBankService {
     private VendorBankAccount mustExist(UUID vendorUserId) {
         return repo.findByVendorUserId(vendorUserId)
                 .orElseThrow(() -> new IllegalArgumentException("No payout details for this vendor"));
+    }
+
+    /** Lower-cased and checked. */
+    static String cleanUpiId(String raw) {
+        String id = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if (!UPI_ID.matcher(id).matches()) {
+            throw new IllegalArgumentException("Enter a valid UPI ID (e.g. name@ybl). A phone number alone is not a UPI ID");
+        }
+        return id;
     }
 
     // ── helpers ─────────────────────────────────────────────
