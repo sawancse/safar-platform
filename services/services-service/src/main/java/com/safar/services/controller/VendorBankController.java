@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Vendor payout bank account.
+ * Where a vendor is paid: bank account or UPI ID.
  *   Vendor: GET/PUT /api/v1/services/listings/me/bank-account  (masked number)
  *   Admin:  /api/v1/services/admin/bank-accounts/...            (full number, verify / reject)
  * Paths sit under existing gateway routes (/listings/**, /admin/**).
@@ -24,24 +24,28 @@ public class VendorBankController {
 
     private final VendorBankService bankService;
 
-    /** Vendor view — never returns the full account number. */
+    /** Vendor view — never returns the full account number or UPI ID. */
     public record VendorView(String accountHolderName, String accountNumberMasked, String ifsc, String bankName,
                              String branch, String proofUrl, String status, String rejectionReason,
-                             OffsetDateTime updatedAt) {
+                             OffsetDateTime updatedAt, String method, String upiIdMasked) {
         static VendorView of(VendorBankAccount a) {
-            return new VendorView(a.getAccountHolderName(), VendorBankService.masked(a), a.getIfsc(), a.getBankName(),
-                    a.getBranch(), a.getProofUrl(), a.getStatus(), a.getRejectionReason(), a.getUpdatedAt());
+            boolean upi = VendorBankAccount.UPI.equals(a.getMethod());
+            String masked = VendorBankService.masked(a);
+            return new VendorView(a.getAccountHolderName(), upi ? null : masked, a.getIfsc(), a.getBankName(),
+                    a.getBranch(), a.getProofUrl(), a.getStatus(), a.getRejectionReason(), a.getUpdatedAt(),
+                    a.getMethod(), upi ? masked : null);
         }
     }
 
     /** Admin view — full number so it can be checked against the cheque / passbook. */
     public record AdminView(UUID vendorUserId, String accountHolderName, String accountNumber, String ifsc,
                             String bankName, String branch, String proofUrl, String status, String rejectionReason,
-                            UUID verifiedBy, OffsetDateTime verifiedAt, OffsetDateTime updatedAt) {
+                            UUID verifiedBy, OffsetDateTime verifiedAt, OffsetDateTime updatedAt,
+                            String method, String upiId) {
         static AdminView of(VendorBankAccount a) {
             return new AdminView(a.getVendorUserId(), a.getAccountHolderName(), a.getAccountNumber(), a.getIfsc(),
                     a.getBankName(), a.getBranch(), a.getProofUrl(), a.getStatus(), a.getRejectionReason(),
-                    a.getVerifiedBy(), a.getVerifiedAt(), a.getUpdatedAt());
+                    a.getVerifiedBy(), a.getVerifiedAt(), a.getUpdatedAt(), a.getMethod(), a.getUpiId());
         }
     }
 

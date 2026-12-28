@@ -28,7 +28,7 @@ class VendorBankServiceTest {
     UUID admin = UUID.randomUUID();
 
     static VendorBankService.SaveRequest req(String holder, String number, String confirm, String ifsc, String proof) {
-        return new VendorBankService.SaveRequest(holder, number, confirm, ifsc, "HDFC Bank", "Gachibowli", proof);
+        return new VendorBankService.SaveRequest(holder, number, confirm, ifsc, "HDFC Bank", "Gachibowli", proof, null, null);
     }
 
     static final String PROOF = "https://api.bhramankaro.com/api/v1/media/files/vendor-kyc/x/cheque.jpg";
@@ -87,7 +87,7 @@ class VendorBankServiceTest {
     void gates_submitNeedsNonRejected_approveNeedsVerified() {
         when(repo.findByVendorUserId(vendor)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.requireSubmittable(vendor)).hasMessageContaining("Add your bank account");
-        assertThatThrownBy(() -> service.requireVerified(vendor)).hasMessageContaining("hasn't added bank details");
+        assertThatThrownBy(() -> service.requireVerified(vendor)).hasMessageContaining("hasn't added payout details");
 
         VendorBankAccount a = VendorBankAccount.builder().vendorUserId(vendor).status(VendorBankAccount.PENDING).build();
         when(repo.findByVendorUserId(vendor)).thenReturn(Optional.of(a));
@@ -100,6 +100,55 @@ class VendorBankServiceTest {
 
         a.setStatus(VendorBankAccount.VERIFIED);
         service.requireVerified(vendor);
+    }
+
+    static VendorBankService.SaveRequest upi(String id, String proof) {
+        return new VendorBankService.SaveRequest("Asha Rao", null, null, null, null, null, proof, "UPI", id);
+    }
+
+    @Test
+    void upi_isNormalised_masked_andNeedsAScreenshot() {
+        when(repo.findByVendorUserId(vendor)).thenReturn(Optional.empty());
+        VendorBankAccount a = service.save(vendor, upi(" 9812345678@YBL ", PROOF));
+        assertThat(a.getMethod()).isEqualTo("UPI");
+        assertThat(a.getUpiId()).isEqualTo("9812345678@ybl");
+        assertThat(VendorBankService.masked(a)).isEqualTo("98XXXX@ybl");
+        assertThat(a.getStatus()).isEqualTo(VendorBankAccount.PENDING);
+        for (String bad : new String[]{null, "", "9812345678", "asha@gmail.com", "a b@ybl", "@ybl"}) {
+            assertThatThrownBy(() -> service.save(vendor, upi(bad, PROOF))).hasMessageContaining("valid UPI ID");
+        }
+        assertThatThrownBy(() -> service.save(vendor, upi("asha@ybl", ""))).hasMessageContaining("screenshot");
+    }
+
+    @Test
+    void switchingBetweenBankAndUpi_needsVerifyingAgain_andLeavesNothingBehind() {
+        VendorBankAccount a = VendorBankAccount.builder().vendorUserId(vendor)
+                .accountHolderName("Asha Rao").accountNumber("50100123456789").accountLast4("6789")
+                .ifsc("HDFC0001234").bankName("HDFC Bank").proofUrl(PROOF).status(VendorBankAccount.VERIFIED).build();
+        when(repo.findByVendorUserId(vendor)).thenReturn(Optional.of(a));
+        service.save(vendor, upi("asha@ybl", PROOF));
+        assertThat(a.getStatus()).isEqualTo(VendorBankAccount.PENDING);
+        assertThat(a.getAccountNumber()).isNull();
+        assertThat(a.getIfsc()).isNull();
+        assertThat(a.getBankName()).isNull();
+
+        a.setStatus(VendorBankAccount.VERIFIED);
+        assertThat(service.save(vendor, upi("ASHA@ybl", PROOF)).getStatus()).isEqualTo(VendorBankAccount.VERIFIED);
+        service.save(vendor, req("Asha Rao", "50100123456789", "50100123456789", "HDFC0001234", PROOF));
+        assertThat(a.getStatus()).isEqualTo(VendorBankAccount.PENDING);
+        assertThat(a.getUpiId()).isNull();
+    }
+
+    @Test
+    void sameDestination_comparesUpiAndBankSafely() {
+        VendorBankAccount upi = VendorBankAccount.builder().method("UPI").upiId("asha@ybl").build();
+        VendorBankAccount upi2 = VendorBankAccount.builder().method("UPI").upiId("asha@ybl").build();
+        VendorBankAccount bank = VendorBankAccount.builder().accountNumber("50100123456789").ifsc("HDFC0001234").build();
+        VendorBankAccount bank2 = VendorBankAccount.builder().accountNumber("50100123456789").ifsc("HDFC0001234").build();
+        assertThat(VendorBankService.sameDestination(upi, upi2)).isTrue();
+        assertThat(VendorBankService.sameDestination(bank, bank2)).isTrue();
+        assertThat(VendorBankService.sameDestination(upi, bank)).isFalse();
+        assertThat(VendorBankService.sameDestination(bank, upi)).isFalse();
     }
 
     @Test

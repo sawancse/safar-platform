@@ -72,8 +72,10 @@ type KycDocRow = {
 type BankRow = {
   vendorUserId: string;
   accountHolderName: string;
-  accountNumber: string;
-  ifsc: string;
+  method?: 'BANK' | 'UPI';
+  upiId?: string;
+  accountNumber?: string;
+  ifsc?: string;
   bankName?: string;
   branch?: string;
   proofUrl: string;
@@ -325,7 +327,7 @@ export default function ServiceListingsPage() {
     setBankBusy(true);
     try {
       setActiveBank(await adminApi.verifyVendorBankAccount(active.vendorUserId, token));
-      message.success('Bank account verified');
+      message.success('Payout details verified');
     } catch (err: any) {
       message.error(err?.response?.data?.detail || 'Verify failed');
     } finally {
@@ -339,7 +341,7 @@ export default function ServiceListingsPage() {
     setBankBusy(true);
     try {
       setActiveBank(await adminApi.rejectVendorBankAccount(active.vendorUserId, bankRejectReason.trim(), token));
-      message.success('Bank details rejected — vendor will be asked to fix them');
+      message.success('Payout details rejected — vendor will be asked to fix them');
       setBankRejectOpen(false);
       setBankRejectReason('');
     } catch (err: any) {
@@ -731,11 +733,11 @@ export default function ServiceListingsPage() {
             <Title level={5} style={{ marginTop: 24 }}>Partner agreement</Title>
             <PartnerAgreementStatus userId={active.vendorUserId} token={token} />
 
-            <Title level={5} style={{ marginTop: 24 }}>Payout bank account</Title>
+            <Title level={5} style={{ marginTop: 24 }}>Payout details (bank or UPI)</Title>
             {activeBank === undefined ? (
               <Text type="secondary">Loading…</Text>
             ) : activeBank === null ? (
-              <Empty description="Vendor hasn't added bank details — listing can't be approved yet" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+              <Empty description="Vendor hasn't added a bank account or UPI ID — listing can't be approved yet" image={Empty.PRESENTED_IMAGE_SIMPLE} />
             ) : (
               <div style={{ border: '1px solid #f0f0f0', borderRadius: 12, padding: 12 }}>
                 <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 8 }}>
@@ -743,11 +745,13 @@ export default function ServiceListingsPage() {
                     {activeBank.status}
                   </Tag>
                   <Space>
-                    <Popconfirm title="Name, account number and IFSC match the cheque / passbook?" okText="Verify"
+                    <Popconfirm title={activeBank.method === 'UPI'
+                      ? 'UPI ID matches the screenshot, and your UPI app shows the same name for it?'
+                      : 'Name, account number and IFSC match the cheque / passbook?'} okText="Verify"
                       onConfirm={verifyBank} disabled={activeBank.status === 'VERIFIED'}>
                       <Button size="small" type="primary" icon={<CheckOutlined />} loading={bankBusy}
                         disabled={activeBank.status === 'VERIFIED'}>
-                        Verify bank
+                        {activeBank.method === 'UPI' ? 'Verify UPI' : 'Verify bank'}
                       </Button>
                     </Popconfirm>
                     <Button size="small" danger icon={<CloseOutlined />} disabled={bankBusy}
@@ -758,15 +762,19 @@ export default function ServiceListingsPage() {
                 </Space>
                 <Descriptions size="small" column={1} bordered>
                   <Descriptions.Item label="Account holder">{activeBank.accountHolderName}</Descriptions.Item>
+                  {activeBank.method === 'UPI' ? (
+                    <Descriptions.Item label="UPI ID"><Text copyable style={{ fontFamily: 'monospace' }}>{activeBank.upiId}</Text></Descriptions.Item>
+                  ) : (<>
                   <Descriptions.Item label="Account number"><Text copyable style={{ fontFamily: 'monospace' }}>{activeBank.accountNumber}</Text></Descriptions.Item>
                   <Descriptions.Item label="IFSC"><Text copyable style={{ fontFamily: 'monospace' }}>{activeBank.ifsc}</Text></Descriptions.Item>
                   <Descriptions.Item label="Bank / branch">{[activeBank.bankName, activeBank.branch].filter(Boolean).join(', ') || '—'}</Descriptions.Item>
+                  </>)}
                   {activeBank.rejectionReason && (
                     <Descriptions.Item label="Rejection reason">{activeBank.rejectionReason}</Descriptions.Item>
                   )}
                 </Descriptions>
                 <div style={{ marginTop: 8 }}>
-                  <Text type="secondary" style={{ fontSize: 12 }}>Cancelled cheque / passbook:</Text>{' '}
+                  <Text type="secondary" style={{ fontSize: 12 }}>{activeBank.method === 'UPI' ? 'UPI app screenshot' : 'Cancelled cheque / passbook'}:</Text>{' '}
                   {/\.pdf($|\?)/i.test(activeBank.proofUrl)
                     ? <PrivateLink href={activeBank.proofUrl} target="_blank" rel="noreferrer">Open PDF</PrivateLink>
                     : <PrivateImage src={activeBank.proofUrl} width={240} style={{ borderRadius: 8, marginTop: 6 }} />}
@@ -786,14 +794,14 @@ export default function ServiceListingsPage() {
       </Drawer>
 
       <Modal
-        title="Reject bank details"
+        title="Reject payout details"
         open={bankRejectOpen}
         onOk={rejectBank}
         onCancel={() => setBankRejectOpen(false)}
-        okText="Reject bank details"
+        okText="Reject payout details"
         okButtonProps={{ danger: true, loading: bankBusy }}
       >
-        <Paragraph type="secondary">The vendor sees this reason and must correct their bank details.</Paragraph>
+        <Paragraph type="secondary">The vendor sees this reason and must correct their payout details.</Paragraph>
         <Input.TextArea rows={3} value={bankRejectReason} onChange={e => setBankRejectReason(e.target.value)}
           placeholder="e.g. Name on cheque doesn't match the account holder name" maxLength={500} />
       </Modal>

@@ -215,7 +215,7 @@ public class VendorRewardService {
         if (j.vendorUserId().equals(j.customerId())) return "The customer and the vendor are the same account";
         String customer = last10(j.customerPhone());
         if (customer != null && customer.equals(last10(j.vendorPhone()))) return "The customer and the vendor have the same phone number";
-        if (sharedBank) return "The same bank account is used by the customer or by another rewarded vendor";
+        if (sharedBank) return "The same bank account or UPI ID is used by the customer or by another rewarded vendor";
         if (j.commissionPaise() < amount) return "Our commission on this booking is less than the reward";
         if (monthSpentPaise + amount > rule.monthlyBudgetPaise()) return "This month's reward limit is reached";
         return null;
@@ -235,8 +235,7 @@ public class VendorRewardService {
         check.add(j.customerId());
         check.remove(j.vendorUserId());
         for (VendorBankAccount other : bankRepo.findAll()) {
-            if (check.contains(other.getVendorUserId()) && mine.getIfsc().equalsIgnoreCase(other.getIfsc())
-                    && mine.getAccountNumber().equals(other.getAccountNumber())) return true;
+            if (check.contains(other.getVendorUserId()) && VendorBankService.sameDestination(mine, other)) return true;
         }
         return false;
     }

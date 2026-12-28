@@ -156,7 +156,7 @@ export default function CooksPage() {
   // Pandit matcher decision-support (shown inside the assign-vendor modal)
   const [panditMatches, setPanditMatches] = useState<any[]>([]);
   const [panditPreferred, setPanditPreferred] = useState<{ id?: string; name?: string } | null>(null);
-  const [payoutModal, setPayoutModal] = useState<{ visible: boolean; bookingId: string; assignmentId: string; payoutPaise?: number; rewardPaise?: number } | null>(null);
+  const [payoutModal, setPayoutModal] = useState<{ visible: boolean; bookingId: string; assignmentId: string; payoutPaise?: number; rewardPaise?: number; payTo?: any } | null>(null);
   const [payoutRef, setPayoutRef] = useState('');
 
   // ── Event category quick-filter (chip strip above Events table) ──
@@ -388,16 +388,19 @@ export default function CooksPage() {
   // The vendor's wallet reward goes out with this payout, so the total must be known before the transfer.
   const openPayout = async (bookingId: string, v: any) => {
     try {
-      const rewardPaise = v.vendorUserId ? await adminApi.vendorRewardAvailable(v.vendorUserId, token) : 0;
+      const [rewardPaise, payTo] = v.vendorUserId ? await Promise.all([
+        adminApi.vendorRewardAvailable(v.vendorUserId, token),
+        adminApi.getVendorBankAccount(v.vendorUserId, token).catch(() => 'ERROR'),
+      ]) : [0, undefined];
       setPayoutRef('');
-      setPayoutModal({ visible: true, bookingId, assignmentId: v.id, payoutPaise: v.payoutPaise, rewardPaise });
+      setPayoutModal({ visible: true, bookingId, assignmentId: v.id, payoutPaise: v.payoutPaise, rewardPaise, payTo });
     } catch {
       message.error("Could not check the vendor's reward. Please try again.");
     }
   };
 
   const handleMarkVendorPaid = async () => {
-    if (!payoutModal || !payoutRef.trim()) { message.warning('Enter payout reference (NEFT UTR)'); return; }
+    if (!payoutModal || !payoutRef.trim()) { message.warning('Enter payout reference (UTR)'); return; }
     try {
       const data: any = { payoutRef: payoutRef.trim() };
       if (payoutModal.payoutPaise != null) data.payoutPaise = payoutModal.payoutPaise;
@@ -1385,10 +1388,22 @@ export default function CooksPage() {
               {' '}Transfer in total: <strong>{INR((payoutModal.payoutPaise ?? 0) + payoutModal.rewardPaise)}</strong>.
             </div>
           )}
-          Enter the NEFT UTR / Razorpay payout reference after transferring to the vendor.
+          <div style={{ margin: '10px 0', padding: 10, border: '1px solid #f0f0f0', borderRadius: 8, color: '#111827' }}>
+            {payoutModal?.payTo === 'ERROR' ? <Text type="danger">Could not load the vendor's payout details. Close this and try again.</Text>
+              : !payoutModal?.payTo ? <Text type="secondary">The vendor hasn't added a bank account or UPI ID.</Text>
+              : <>
+                <div>Pay to: <strong>{payoutModal.payTo.accountHolderName}</strong>{' '}
+                  <Tag color={payoutModal.payTo.status === 'VERIFIED' ? 'green' : 'red'}>{payoutModal.payTo.status}</Tag></div>
+                {payoutModal.payTo.method === 'UPI'
+                  ? <div>UPI ID: <Text copyable>{payoutModal.payTo.upiId}</Text></div>
+                  : <div>A/c <Text copyable>{payoutModal.payTo.accountNumber}</Text> · IFSC <Text copyable>{payoutModal.payTo.ifsc}</Text></div>}
+                {payoutModal.payTo.status !== 'VERIFIED' && <Text type="danger">Not verified: check these details before sending money.</Text>}
+              </>}
+          </div>
+          After sending the money, enter the bank or UPI reference number (UTR).
         </div>
         <Input
-          placeholder="NEFT UTR or payout reference"
+          placeholder="UTR or payout reference"
           value={payoutRef} onChange={e => setPayoutRef(e.target.value)}
         />
       </Modal>

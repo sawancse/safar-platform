@@ -9,7 +9,7 @@ import org.hibernate.annotations.UpdateTimestamp;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
-/** Vendor payout bank account (one per vendor user). See V35. */
+/** Where a vendor is paid: a bank account or a UPI ID (one per vendor user). See V35, V60. */
 @Entity
 @Table(name = "vendor_bank_accounts", schema = "services")
 @Getter
@@ -23,6 +23,9 @@ public class VendorBankAccount {
     public static final String VERIFIED = "VERIFIED";
     public static final String REJECTED = "REJECTED";
 
+    public static final String BANK = "BANK";
+    public static final String UPI = "UPI";
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
@@ -30,17 +33,25 @@ public class VendorBankAccount {
     @Column(name = "vendor_user_id", nullable = false, unique = true)
     private UUID vendorUserId;
 
+    @Builder.Default
+    @Column(nullable = false, length = 10)
+    private String method = BANK;
+
+    @Convert(converter = EncryptedFieldConverter.class)
+    @Column(name = "upi_id_enc", columnDefinition = "TEXT")
+    private String upiId;
+
     @Column(name = "account_holder_name", nullable = false, length = 120)
     private String accountHolderName;
 
     @Convert(converter = EncryptedFieldConverter.class)
-    @Column(name = "account_number_enc", nullable = false, columnDefinition = "TEXT")
+    @Column(name = "account_number_enc", columnDefinition = "TEXT")
     private String accountNumber;
 
-    @Column(name = "account_last4", nullable = false, length = 4)
+    @Column(name = "account_last4", length = 4)
     private String accountLast4;
 
-    @Column(nullable = false, length = 11)
+    @Column(length = 11)
     private String ifsc;
 
     @Column(name = "bank_name", length = 120)
