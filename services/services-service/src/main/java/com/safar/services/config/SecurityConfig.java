@@ -71,6 +71,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/chefs/cuisine-pricing/**").permitAll()
                         // Services-leg listings: admin queue + lifecycle (admin)
                         .requestMatchers("/api/v1/services/admin/**").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/fixed-prices").permitAll()
                         // Services-leg listings: vendor-owned ops
                         .requestMatchers("/api/v1/services/listings/me", "/api/v1/services/listings/me/**").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/listings").authenticated()

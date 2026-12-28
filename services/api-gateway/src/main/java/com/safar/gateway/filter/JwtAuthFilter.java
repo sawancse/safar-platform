@@ -219,6 +219,7 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
         // Vendor-owned reads (/me, /kyc-documents) and all writes still require auth and are NOT matched here.
         if (HttpMethod.GET.equals(method) && path.startsWith("/api/v1/services/")) {
             if (path.equals("/api/v1/services/listings")) return true;                  // storefront browse
+            if (path.equals("/api/v1/services/fixed-prices")) return true;              // prices on the order pages
             if (path.startsWith("/api/v1/services/listings/by-slug/")) return true;      // slug lookup
             if (path.startsWith("/api/v1/services/invites/")) return true;               // invite token resolve
             // public sub-reads on a listing: items list, reviews, availability / venue calendar, coverage check

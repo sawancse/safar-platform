@@ -3,6 +3,7 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-nati
 import { useRouter, Stack } from 'expo-router';
 import { formatPaise } from '@/lib/utils';
 import { OCCASIONS, PUJAS, pujasForOccasion } from '@/lib/panditCatalog';
+import { usePujaPrices } from '@/lib/usePujaPrices';
 
 const STEPS = [
   { icon: '🪔', title: 'Pick your puja',     body: 'Browse by occasion. Samagri is included.' },
@@ -14,7 +15,8 @@ const STEPS = [
 export default function PanditScreen() {
   const router = useRouter();
   const [active, setActive] = useState('HOUSEWARMING');
-  const pujas = pujasForOccasion(active);
+  const withPrices = usePujaPrices();
+  const pujas = withPrices(pujasForOccasion(active));
   const activeOcc = OCCASIONS.find(o => o.key === active)!;
 
   return (
@@ -25,7 +27,7 @@ export default function PanditScreen() {
       <View style={styles.hero}>
         <Text style={styles.heroKicker}>AUTHENTIC · SHASTRA-BACKED</Text>
         <Text style={styles.heroTitle}>Pandit & Puja Services</Text>
-        <Text style={styles.heroSub}>Verified, multi-lingual pandits for every occasion. Samagri kit included. ₹1,500 onwards.</Text>
+        <Text style={styles.heroSub}>Verified, multi-lingual pandits for every occasion. Samagri kit included. {formatPaise(Math.min(...withPrices(PUJAS).map(p => p.pricePaise)))} onwards.</Text>
         <View style={styles.heroChips}>
           <Text style={styles.heroChip}>✓ Samagri included</Text>
           <Text style={styles.heroChip}>✓ 11 languages</Text>

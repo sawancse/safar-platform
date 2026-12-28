@@ -34,6 +34,7 @@ public class ChefBookingService {
     private final ChefMenuRepository menuRepo;
     private final KafkaTemplate<String, String> kafka;
     private final PaymentClient paymentClient;
+    private final FixedPriceService fixedPrices;
     private final CancellationRefundService cancellationRefunds;
 
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -82,7 +83,7 @@ public class ChefBookingService {
                     : chef.getDailyRatePaise() * guests * meals;
         }
 
-        long platformFeePaise = totalAmountPaise * 15 / 100;
+        long platformFeePaise = fixedPrices.commission("COOK_BOOKING", totalAmountPaise);
         long chefEarningsPaise = totalAmountPaise - platformFeePaise;
 
         // 10% advance, 90% balance
@@ -537,7 +538,8 @@ public class ChefBookingService {
             if (booking.getBalancePaidAt() != null && !Long.valueOf(totalAmountPaise).equals(booking.getTotalAmountPaise())) {
                 throw new IllegalStateException("This booking is fully paid, so a change that alters the price can't be made here. Please contact us");
             }
-            long platformFeePaise = totalAmountPaise * 15 / 100;
+            long platformFeePaise = fixedPrices.commissionAtAgreedRate("COOK_BOOKING",
+                    booking.getTotalAmountPaise(), booking.getPlatformFeePaise(), totalAmountPaise);
             long chefEarningsPaise = totalAmountPaise - platformFeePaise;
             long newAdvanceRequired = Math.max(totalAmountPaise * 10 / 100, 100);
 

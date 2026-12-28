@@ -63,6 +63,8 @@ export type UserContact = {
   role?: string | null; accountStatus?: string | null; createdAt?: string | null;
 };
 
+export type FixedPriceRow = { kind: string; key: string; label: string; standard: number; current: number; changed: boolean };
+
 export const adminApi = {
   // Generic verbs — auto-attach admin bearer token from localStorage. Use these
   // when a page just needs a quick REST call without a dedicated typed wrapper.
@@ -778,6 +780,16 @@ export const adminApi = {
   },
   listServiceListingItems(id: string, token: string) {
     return axios.get(`${BASE}/services/listings/${id}/items`, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  // ── Fixed-price pages: prices in paise, commission in 1/100 percent ──
+  listFixedPrices(token: string): Promise<FixedPriceRow[]> {
+    return axios.get(`${BASE}/services/admin/fixed-prices`, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  setFixedPrice(kind: string, key: string, amount: number, token: string): Promise<FixedPriceRow> {
+    return axios.put(`${BASE}/services/admin/fixed-prices/${kind}/${key}`, { amount }, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  resetFixedPrice(kind: string, key: string, token: string): Promise<FixedPriceRow> {
+    return axios.delete(`${BASE}/services/admin/fixed-prices/${kind}/${key}`, { headers: authHeaders(token) }).then(r => r.data);
   },
   // ── Commission rates (platform-flexible monetization) ──
   listCommissionRates(token: string, serviceType?: string) {

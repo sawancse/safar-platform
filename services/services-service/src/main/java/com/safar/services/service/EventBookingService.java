@@ -49,6 +49,7 @@ public class EventBookingService {
     private final PaymentClient paymentClient;
     private final VenueCalendar venueCalendar;
     private final ReviewMediaPolicy reviewMediaPolicy;
+    private final FixedPriceService fixedPrices;
     /** Lazy: DepositService publishes through this service. */
     private final org.springframework.beans.factory.ObjectProvider<DepositService> depositServiceProvider;
     /** Lazy: CancellationRefundService publishes through this service. */
@@ -63,6 +64,14 @@ public class EventBookingService {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     /** Fixed-price service orders: the price comes from {@link ServicePriceList} / {@link DriverHirePricing}. */
+    private static final String COOK_EVENT = "COOK_EVENT";
+
+    /** The booking's price changes: keep the commission rate it was made with. */
+    private long agreedCommission(EventBooking b, long newTotal) {
+        String type = menuType(b.getMenuDescription());
+        return fixedPrices.commissionAtAgreedRate(type != null ? type : COOK_EVENT, b.getTotalAmountPaise(), b.getPlatformFeePaise(), newTotal);
+    }
+
     private record BespokeBreakdown(String type, long total, long advance) {}
 
     /** menuDescription.type, or null when absent / not JSON. */
@@ -173,7 +182,7 @@ public class EventBookingService {
             menuDescription = priced.menuDescription();
             bespoke = new BespokeBreakdown("DRIVER_HIRE", priced.breakdown().total(), priced.breakdown().advance());
         } else if (ServicePriceList.handles(menuType(menuDescription))) {
-            ServicePriceList.Priced priced = ServicePriceList.price(menuDescription);
+            ServicePriceList.Priced priced = ServicePriceList.price(menuDescription, fixedPrices.overrides());
             menuDescription = priced.menuDescription();
             if (priced.hours() != null) durationHours = priced.hours();   // staff: what was paid for
             if (priced.staffRolesJson() != null) staffRolesJson = priced.staffRolesJson();
@@ -228,7 +237,7 @@ public class EventBookingService {
             advanceAmountPaise = totalAmountPaise * 50 / 100;
             balanceAmountPaise = totalAmountPaise - advanceAmountPaise;
         }
-        long platformFeePaise = totalAmountPaise * 15 / 100;
+        long platformFeePaise = fixedPrices.commission(bespoke != null ? bespoke.type : COOK_EVENT, totalAmountPaise);
         long chefEarningsPaise = totalAmountPaise - platformFeePaise;
 
         EventBooking event = EventBooking.builder()
@@ -312,7 +321,7 @@ public class EventBookingService {
         }
 
         // Recalculate fees based on chef's quoted total
-        long platformFeePaise = totalAmountPaise * 15 / 100;
+        long platformFeePaise = agreedCommission(event, totalAmountPaise);
         long chefEarningsPaise = totalAmountPaise - platformFeePaise;
         long advanceAmountPaise = totalAmountPaise * 50 / 100;
         long balanceAmountPaise = totalAmountPaise - advanceAmountPaise;
@@ -808,7 +817,7 @@ public class EventBookingService {
                     + event.getStaffPaise() + event.getOtherAddonsPaise();
             long advanceAmountPaise = totalAmountPaise * 50 / 100;
             long balanceAmountPaise = totalAmountPaise - advanceAmountPaise;
-            long platformFeePaise = totalAmountPaise * 15 / 100;
+            long platformFeePaise = agreedCommission(event, totalAmountPaise);
             long chefEarningsPaise = totalAmountPaise - platformFeePaise;
 
             event.setTotalAmountPaise(totalAmountPaise);
@@ -931,10 +940,11 @@ public class EventBookingService {
             event.setTotalFoodPaise(totalFoodPaise);
             long totalAmountPaise = totalFoodPaise + event.getDecorationPaise() + event.getCakePaise()
                     + event.getStaffPaise() + event.getOtherAddonsPaise();
+            long platformFeePaise = agreedCommission(event, totalAmountPaise);
             event.setTotalAmountPaise(totalAmountPaise);
             event.setAdvanceAmountPaise(totalAmountPaise * 50 / 100);
             event.setBalanceAmountPaise(totalAmountPaise - event.getAdvanceAmountPaise());
-            event.setPlatformFeePaise(totalAmountPaise * 15 / 100);
+            event.setPlatformFeePaise(platformFeePaise);
             event.setChefEarningsPaise(totalAmountPaise - event.getPlatformFeePaise());
         }
 

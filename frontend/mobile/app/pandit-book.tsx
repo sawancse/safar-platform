@@ -11,6 +11,7 @@ import {
   OCCASIONS, PUJAS, LANGUAGES, ARRIVAL_SLOTS, formatSlot, pujasForOccasion,
   panditCountFor, samagriTierFor,
 } from '@/lib/panditCatalog';
+import { usePujaPrices } from '@/lib/usePujaPrices';
 
 const GST_RATE = 0.18;
 const ADVANCE_PCT = 0.60;
@@ -43,8 +44,9 @@ export default function PanditBookScreen() {
   const [payOrder, setPayOrder] = useState<any>(null);
   const [done, setDone] = useState<any>(null);
 
-  const pujas = pujasForOccasion(occasion);
-  const selected = PUJAS.find(p => p.key === pujaKey) || null;
+  const withPrices = usePujaPrices();
+  const pujas = withPrices(pujasForOccasion(occasion));
+  const selected = withPrices(PUJAS).find(p => p.key === pujaKey) || null;
 
   // Reset puja if it no longer fits the occasion
   useEffect(() => {
@@ -93,6 +95,7 @@ export default function PanditBookScreen() {
         pujaTier: selected.tier, inclusions: selected.inclusions, samagri: selected.samagri,
         durationHours: selected.durationHours, panditCount, samagriTier, language, gotra, familyNames,
         preferredPanditId: preferredId || undefined, preferredPanditName: preferred?.businessName || undefined,
+        breakdown: { total: price.total },   // the server refuses the booking when its price differs
       });
       const booking = await api.createEventBooking({
         eventType: occasion, eventDate, eventTime: arrivalSlot,

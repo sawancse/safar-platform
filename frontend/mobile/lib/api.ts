@@ -1553,6 +1553,10 @@ export const api = {
     });
   },
   // Ranked verified pandits for the customer's puja criteria (public, no PII).
+  /** Prices of the fixed-price services as set by an admin: kind → item key → paise. */
+  getFixedPrices() {
+    return apiFetch<Record<string, Record<string, number>>>('/api/v1/services/fixed-prices');
+  },
   matchPandits(criteria: object) {
     return apiFetch<any[]>('/api/v1/services/pandit/match', {
       method: 'POST', body: JSON.stringify(criteria), headers: { 'Content-Type': 'application/json' },

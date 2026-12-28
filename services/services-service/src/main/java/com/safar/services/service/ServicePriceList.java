@@ -12,8 +12,10 @@ import java.util.Map;
 /**
  * Server-side prices for the fixed-price order pages (cake, decor, appliances, pandit, live music,
  * staff). The browser only says WHAT was picked; the total, and the names the partner sees, come
- * from here. Keep in sync with safar-web app/services/&lt;service&gt;/catalog.ts and the mobile app's
- * panditCatalog.ts: a booking whose displayed total differs is refused before anything is paid.
+ * from here. These are the standard prices; an admin can replace each one (FixedPriceService), and
+ * the website and mobile app load the replacements. Keep the standard ones in sync with safar-web
+ * app/services/&lt;service&gt;/catalog.ts and the mobile app's panditCatalog.ts: a booking whose
+ * displayed total differs is refused before anything is paid.
  */
 public final class ServicePriceList {
 
@@ -158,6 +160,47 @@ public final class ServicePriceList {
         return Map.entry(key, new Item(label, paise));
     }
 
+    /** Prices an admin set: kind → item key → amount. Empty = everything at the standard price. */
+    public record Overrides(Map<String, Map<String, Long>> byKind) {
+        static final Overrides NONE = new Overrides(Map.of());
+
+        long of(String kind, String key, long standard) {
+            return byKind.getOrDefault(kind, Map.of()).getOrDefault(key, standard);
+        }
+    }
+
+    /** Commission is in 1/100 percent (1500 = 15%), everything else in paise. */
+    public static final String COMMISSION = "COMMISSION";
+    static final long STANDARD_COMMISSION = 1_500;
+
+    /** One thing an admin can price. */
+    public record Entry(String kind, String key, String label, long standard) {}
+
+    /** Everything an admin can price, by kind and then by name. */
+    static List<Entry> entries() {
+        List<Entry> all = new java.util.ArrayList<>();
+        add(all, "PUJA", PUJAS);
+        add(all, "CAKE_WEIGHT", CAKE_WEIGHTS);
+        add(all, "CAKE_DESIGN", CAKES);
+        add(all, "DECOR", DECORATIONS);
+        add(all, "GENRE", GENRES);
+        add(all, "STAFF", STAFF);
+        STAFF.forEach((k, i) -> all.add(new Entry("STAFF_EXTRA_HOUR", k, i.label() + ", extra hour", STAFF_EXTRA_HOUR.get(k))));
+        add(all, "APPLIANCE", APPLIANCES);
+        all.add(new Entry("FEE", "sound_equipment", "Live music: sound equipment", SOUND_EQUIPMENT_PAISE));
+        all.add(new Entry("FEE", "appliance_delivery", "Appliances: delivery and pickup", APPLIANCE_DELIVERY_PAISE));
+        Map.of("PANDIT_PUJA", "Puja", "DESIGNER_CAKE", "Cakes", "EVENT_DECOR", "Decoration", "LIVE_MUSIC", "Live music",
+                "STAFF_HIRE", "Event staff", "APPLIANCE_RENTAL", "Appliances", "DRIVER_HIRE", "Driver hire (general page)",
+                "COOK_EVENT", "Cook for an event", "COOK_BOOKING", "Cook at home")
+                .forEach((k, label) -> all.add(new Entry(COMMISSION, k, label, STANDARD_COMMISSION)));
+        all.sort(java.util.Comparator.comparing(Entry::kind).thenComparing(Entry::label));
+        return all;
+    }
+
+    private static void add(List<Entry> all, String kind, Map<String, Item> items) {
+        items.forEach((k, i) -> all.add(new Entry(kind, k, i.label(), i.paise())));
+    }
+
     public static boolean handles(String type) {
         return type != null && switch (type) {
             case "DESIGNER_CAKE", "EVENT_DECOR", "APPLIANCE_RENTAL", "PANDIT_PUJA", "LIVE_MUSIC", "STAFF_HIRE" -> true;
@@ -166,7 +209,7 @@ public final class ServicePriceList {
     }
 
     /** @throws IllegalArgumentException when the choice is unknown or the customer was shown another total */
-    public static Priced price(String menuDescription) {
+    public static Priced price(String menuDescription, Overrides prices) {
         Map<String, Object> md;
         try {
             md = JSON.readValue(menuDescription, new TypeReference<LinkedHashMap<String, Object>>() {});
@@ -183,8 +226,8 @@ public final class ServicePriceList {
         String staffRoles = null;
         switch (type) {
             case "DESIGNER_CAKE" -> {
-                Item weight = pick(CAKE_WEIGHTS, md, "weightKey", "weight", "Choose the cake weight");
-                Item cake = pick(CAKES, md, "cakeKey", "cakeLabel", "Choose a cake");
+                Item weight = pick(prices, "CAKE_WEIGHT", CAKE_WEIGHTS, md, "weightKey", "weight", "Choose the cake weight");
+                Item cake = pick(prices, "CAKE_DESIGN", CAKES, md, "cakeKey", "cakeLabel", "Choose a cake");
                 long eggless = Boolean.TRUE.equals(md.get("eggless")) ? weight.paise() / 10 : 0;
                 b.put("weightBase", weight.paise());
                 b.put("tierAdd", cake.paise());
@@ -193,25 +236,27 @@ public final class ServicePriceList {
                 b.put("serviceCharges", service);
                 advancePct = 100;   // cakes are paid in full when ordering
             }
-            case "EVENT_DECOR" -> service = pick(DECORATIONS, md, "decorKey", "decorLabel", "Choose a decoration").paise();
-            case "PANDIT_PUJA" -> service = pick(PUJAS, md, "pujaKey", "pujaLabel", "Choose a puja").paise();
+            case "EVENT_DECOR" -> service = pick(prices, "DECOR", DECORATIONS, md, "decorKey", "decorLabel", "Choose a decoration").paise();
+            case "PANDIT_PUJA" -> service = pick(prices, "PUJA", PUJAS, md, "pujaKey", "pujaLabel", "Choose a puja").paise();
             case "LIVE_MUSIC" -> {
-                Item genre = pick(GENRES, md, "genre", "genreLabel", "Choose a genre");
+                Item genre = pick(prices, "GENRE", GENRES, md, "genre", "genreLabel", "Choose a genre");
                 Object preference = md.get("preference");
                 if (!"WITH_SOUND".equals(preference) && !"WITHOUT_SOUND".equals(preference)) {
                     throw new IllegalArgumentException("Choose with or without sound equipment");
                 }
-                long equipment = "WITH_SOUND".equals(preference) ? SOUND_EQUIPMENT_PAISE : 0;
+                long equipment = "WITH_SOUND".equals(preference) ? prices.of("FEE", "sound_equipment", SOUND_EQUIPMENT_PAISE) : 0;
                 md.put("withSoundEquipment", equipment > 0);
                 b.put("base", genre.paise());
                 b.put("equipment", equipment);
                 service = genre.paise() + equipment;
             }
             case "STAFF_HIRE" -> {
-                Item role = pick(STAFF, md, "role", "roleLabel", "Choose the staff you need");
+                Item role = pick(prices, "STAFF", STAFF, md, "role", "roleLabel", "Choose the staff you need");
                 int count = whole(md.get("count"), 1, 100, "Staff must be between 1 and 100");
                 hours = whole(md.get("hours"), 2, 12, "Hours must be between 2 and 12");
-                long perPerson = role.paise() + Math.max(0, hours - STAFF_SHIFT_HOURS) * STAFF_EXTRA_HOUR.get(md.get("role"));
+                String roleKey = (String) md.get("role");
+                long extraHour = prices.of("STAFF_EXTRA_HOUR", roleKey, STAFF_EXTRA_HOUR.get(roleKey));
+                long perPerson = role.paise() + Math.max(0, hours - STAFF_SHIFT_HOURS) * extraHour;
                 b.put("perPerson", perPerson);
                 b.put("count", count);
                 b.put("hours", hours);
@@ -230,19 +275,21 @@ public final class ServicePriceList {
                     Object key = o instanceof Map<?, ?> m ? m.get("key") : null;
                     Item a = key instanceof String k ? APPLIANCES.get(k) : null;
                     if (a == null) throw new IllegalArgumentException("An appliance in your cart isn't available anymore");
+                    long daily = prices.of("APPLIANCE", (String) key, a.paise());
                     int qty = whole(((Map<?, ?>) o).get("qty"), 1, 500, "Quantity must be between 1 and 500");
-                    subtotal += a.paise() * qty * days;
+                    subtotal += daily * qty * days;
                     Map<String, Object> line = new LinkedHashMap<>();
                     line.put("key", key);
                     line.put("label", a.label());
                     line.put("qty", qty);
-                    line.put("dailyRatePaise", a.paise());
+                    line.put("dailyRatePaise", daily);
                     priced.add(line);
                 }
                 md.put("items", priced);
                 b.put("subtotal", subtotal);
-                b.put("delivery", APPLIANCE_DELIVERY_PAISE);
-                service = subtotal + APPLIANCE_DELIVERY_PAISE;
+                long delivery = prices.of("FEE", "appliance_delivery", APPLIANCE_DELIVERY_PAISE);
+                b.put("delivery", delivery);
+                service = subtotal + delivery;
                 coupon = 10_000;
                 advancePct = 50;
             }
@@ -271,11 +318,13 @@ public final class ServicePriceList {
         }
     }
 
-    private static Item pick(Map<String, Item> from, Map<String, Object> md, String keyField, String labelField, String error) {
-        Item i = md.get(keyField) instanceof String k ? from.get(k) : null;
+    private static Item pick(Overrides prices, String kind, Map<String, Item> from, Map<String, Object> md,
+                             String keyField, String labelField, String error) {
+        Object key = md.get(keyField);
+        Item i = key instanceof String k ? from.get(k) : null;
         if (i == null) throw new IllegalArgumentException(error);
         md.put(labelField, i.label());
-        return i;
+        return new Item(i.label(), prices.of(kind, (String) key, i.paise()));
     }
 
     private static int whole(Object o, int min, int max, String error) {

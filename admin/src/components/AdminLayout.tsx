@@ -46,6 +46,7 @@ const GROUPS: Group[] = [
     { key: '/service-listings', label: 'Service Listings', also: 'approve vendor' },
     { key: '/vendors', label: 'Vendors', also: 'partner phone' },
     { key: '/staff-pool', label: 'Staff Pool' },
+    { key: '/fixed-prices', label: 'Fixed Prices', also: 'puja cake decor staff appliance commission rate' },
     { key: '/event-pricing', label: 'Event Pricing' },
     { key: '/vendor-leads', label: 'Vendor Leads', also: 'call list' },
     { key: '/vendor-invites', label: 'Vendor Invites', also: 'whatsapp' },
