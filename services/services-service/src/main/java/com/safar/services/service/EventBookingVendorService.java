@@ -74,7 +74,7 @@ public class EventBookingVendorService {
 
         long payout = req.payoutPaise() != null
                 ? req.payoutPaise()
-                : (booking.getTotalAmountPaise() == null ? 0L : booking.getTotalAmountPaise());
+                : VendorPayout.defaultFor(booking);
 
         EventBookingVendor a = EventBookingVendor.builder()
                 .eventBookingId(bookingId)

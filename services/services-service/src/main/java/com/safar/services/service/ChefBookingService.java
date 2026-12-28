@@ -34,6 +34,7 @@ public class ChefBookingService {
     private final ChefMenuRepository menuRepo;
     private final KafkaTemplate<String, String> kafka;
     private final PaymentClient paymentClient;
+    private final CancellationRefundService cancellationRefunds;
 
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String ALPHANUMERIC = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -233,12 +234,11 @@ public class ChefBookingService {
             throw new IllegalArgumentException("Booking cannot be cancelled in current status");
         }
 
-        // Determine refund amount: full advance refund for paid bookings
-        boolean hasPaid = "ADVANCE_PAID".equals(booking.getPaymentStatus())
-                || "PAID".equals(booking.getPaymentStatus());
-        // Only an online payment can be refunded automatically
-        long refundPaise = hasPaid && booking.getRazorpayPaymentId() != null && booking.getAdvanceAmountPaise() != null
-                ? booking.getAdvanceAmountPaise() : 0;
+        // The website only offers this before the cook starts. If a customer still cancels a started
+        // job, the balance isn't sent back automatically: an admin decides.
+        boolean keepBalance = userId.equals(booking.getCustomerId())
+                && (booking.getStatus() == ChefBookingStatus.IN_PROGRESS || booking.getJobStartedAt() != null);
+        long refundPaise = onlinePaidPaise(booking, keepBalance);
 
         booking.setStatus(ChefBookingStatus.CANCELLED);
         booking.setCancellationReason(reason);
@@ -247,6 +247,7 @@ public class ChefBookingService {
             booking.setPaymentStatus("REFUND_INITIATED");
         }
         ChefBooking saved = bookingRepo.save(booking);
+        cancellationRefunds.onCookCancelled(saved, keepBalance);
         log.info("Chef booking cancelled: {} by userId={} refundPaise={}", bookingId, userId, refundPaise);
         alertCashCancelled(saved, userId.equals(saved.getCustomerId()));
 
@@ -258,26 +259,18 @@ public class ChefBookingService {
             log.warn("Kafka chef.booking.cancelled failed: {}", e.getMessage());
         }
 
-        // Request refund from payment-service via Kafka
-        if (refundPaise > 0 && saved.getRazorpayPaymentId() != null) {
-            try {
-                String refundJson = String.format(
-                        "{\"bookingId\":\"%s\",\"bookingRef\":\"%s\",\"razorpayPaymentId\":\"%s\","
-                        + "\"amountPaise\":%d,\"reason\":\"%s\",\"refundType\":\"CHEF_BOOKING\","
-                        + "\"customerId\":\"%s\",\"customerName\":\"%s\",\"chefName\":\"%s\"}",
-                        saved.getId(), saved.getBookingRef(), saved.getRazorpayPaymentId(),
-                        refundPaise, reason != null ? reason : "Booking cancelled",
-                        saved.getCustomerId(),
-                        saved.getCustomerName() != null ? saved.getCustomerName() : "",
-                        saved.getChefName() != null ? saved.getChefName() : "");
-                kafka.send("chef.booking.refund.requested", saved.getId().toString(), refundJson);
-                log.info("Refund requested for chef booking {}: {} paise", saved.getBookingRef(), refundPaise);
-            } catch (Exception e) {
-                log.warn("Kafka chef.booking.refund.requested failed: {}", e.getMessage());
-            }
-        }
-
         return saved;
+    }
+
+    /** Paid online and going back on a cancellation. The advance is what was paid, not today's advance after a price change. */
+    private static long onlinePaidPaise(ChefBooking b, boolean keepBalance) {
+        long paid = 0;
+        if (b.getRazorpayPaymentId() != null) {
+            paid = b.getAdvancePaidPaise() != null && b.getAdvancePaidPaise() > 0 ? b.getAdvancePaidPaise()
+                    : b.getAdvanceAmountPaise() == null ? 0 : b.getAdvanceAmountPaise();
+        }
+        if (!keepBalance && b.getBalanceRazorpayPaymentId() != null && b.getBalanceAmountPaise() != null) paid += b.getBalanceAmountPaise();
+        return paid;
     }
 
     private String buildCancelEventJson(ChefBooking b, String reason, long refundPaise) {
@@ -615,11 +608,8 @@ public class ChefBookingService {
             throw new IllegalArgumentException("Booking cannot be cancelled in current status");
         }
 
-        boolean hasPaid = "ADVANCE_PAID".equals(booking.getPaymentStatus())
-                || "PAID".equals(booking.getPaymentStatus());
-        // Only an online payment can be refunded automatically
-        long refundPaise = hasPaid && booking.getRazorpayPaymentId() != null && booking.getAdvanceAmountPaise() != null
-                ? booking.getAdvanceAmountPaise() : 0;
+        boolean keepBalance = false;
+        long refundPaise = onlinePaidPaise(booking, keepBalance);
 
         booking.setStatus(ChefBookingStatus.CANCELLED);
         booking.setCancellationReason(reason != null ? reason : "Cancelled by admin");
@@ -628,6 +618,7 @@ public class ChefBookingService {
             booking.setPaymentStatus("REFUND_INITIATED");
         }
         ChefBooking saved = bookingRepo.save(booking);
+        cancellationRefunds.onCookCancelled(saved, keepBalance);
         log.info("Admin cancelled chef booking: {} refundPaise={}", bookingId, refundPaise);
         alertCashCancelled(saved, false);
 
@@ -638,22 +629,6 @@ public class ChefBookingService {
             log.warn("Kafka chef.booking.cancelled failed: {}", e.getMessage());
         }
 
-        if (refundPaise > 0 && saved.getRazorpayPaymentId() != null) {
-            try {
-                String refundJson = String.format(
-                        "{\"bookingId\":\"%s\",\"bookingRef\":\"%s\",\"razorpayPaymentId\":\"%s\","
-                        + "\"amountPaise\":%d,\"reason\":\"%s\",\"refundType\":\"CHEF_BOOKING\","
-                        + "\"customerId\":\"%s\",\"customerName\":\"%s\",\"chefName\":\"%s\"}",
-                        saved.getId(), saved.getBookingRef(), saved.getRazorpayPaymentId(),
-                        refundPaise, saved.getCancellationReason(),
-                        saved.getCustomerId(),
-                        saved.getCustomerName() != null ? saved.getCustomerName() : "",
-                        saved.getChefName() != null ? saved.getChefName() : "");
-                kafka.send("chef.booking.refund.requested", saved.getId().toString(), refundJson);
-            } catch (Exception e) {
-                log.warn("Kafka chef.booking.refund.requested failed: {}", e.getMessage());
-            }
-        }
         return saved;
     }
 

@@ -106,6 +106,8 @@ class DriverSettlementTest {
         long finalTotal = service + 450_00 + 100_00;
         assertThat(out.getTotalAmountPaise()).isEqualTo(finalTotal);
         assertThat(out.getBalanceAmountPaise()).isEqualTo(finalTotal - advance);
+        assertThat(assignmentRepo.findByEventBookingIdOrderByCreatedAtDesc(bookingId).get(0).getPayoutPaise())
+                .isEqualTo(out.getChefEarningsPaise()).isEqualTo(finalTotal);   // no commission rate in this test
         var st = JSON.readTree(out.getMenuDescription()).path("settlement");
         assertThat(st.path("km").asInt()).isEqualTo(640);
         assertThat(st.has("refundDuePaise")).isFalse();

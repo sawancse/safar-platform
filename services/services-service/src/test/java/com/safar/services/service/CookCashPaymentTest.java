@@ -37,6 +37,7 @@ class CookCashPaymentTest {
     @Mock ChefProfileRepository chefProfileRepo;
     @Mock PaymentClient paymentClient;
     @Mock KafkaTemplate<String, String> kafka;
+    @Mock CancellationRefundService cancellationRefunds;
     @InjectMocks ChefBookingService service;
 
     private final UUID admin = UUID.randomUUID();
@@ -94,7 +95,6 @@ class CookCashPaymentTest {
         service.cancelBooking(customer, b.getId(), "test");
         assertThat(b.getPaymentStatus()).isEqualTo("PAID");
         verify(kafka).send(eq("chef.booking.cancelled"), anyString(), contains("\"refundAmountPaise\":0"));
-        verify(kafka, never()).send(eq("chef.booking.refund.requested"), anyString(), anyString());
         verify(kafka).send(eq("event.booking.reminder"), anyString(), contains("\"cashPaise\":100000"));
         assertThatThrownBy(() -> service.recordCashPayment(admin, b.getId(), true, null)).hasMessageContaining("closed");
     }
@@ -106,8 +106,39 @@ class CookCashPaymentTest {
         b.setRazorpayPaymentId("pay_1");
         service.adminCancelBooking(b.getId(), "test");
         assertThat(b.getPaymentStatus()).isEqualTo("REFUND_INITIATED");
-        verify(kafka).send(eq("chef.booking.refund.requested"), anyString(), contains("\"amountPaise\":10000"));
+        verify(cancellationRefunds).onCookCancelled(b, false);
+        verify(kafka).send(eq("chef.booking.cancelled"), anyString(), contains("\"refundAmountPaise\":10000"));
         verify(kafka, never()).send(eq("event.booking.reminder"), anyString(), anyString());
+    }
+
+    @Test
+    void cancelling_refundsEverythingPaidOnline_alsoWhileAnExtraIsDue() {
+        b.setStatus(ChefBookingStatus.CONFIRMED);
+        b.setRazorpayPaymentId("pay_1");
+        b.setAdvancePaidPaise(8_000L);   // the price went up later, the advance is now 10,000
+        b.setPaymentStatus("ADDITIONAL_PAYMENT_REQUIRED");
+        service.cancelBooking(customer, b.getId(), "test");
+        assertThat(b.getPaymentStatus()).isEqualTo("REFUND_INITIATED");
+        verify(kafka).send(eq("chef.booking.cancelled"), anyString(), contains("\"refundAmountPaise\":8000"));
+
+        b.setStatus(ChefBookingStatus.CONFIRMED);
+        b.setBalanceAmountPaise(92_000L);
+        b.setBalanceRazorpayPaymentId("pay_2");
+        b.setPaymentStatus("PAID");
+        service.adminCancelBooking(b.getId(), "test");
+        verify(kafka).send(eq("chef.booking.cancelled"), anyString(), contains("\"refundAmountPaise\":100000"));
+        verify(cancellationRefunds, times(2)).onCookCancelled(b, false);
+    }
+
+    @Test
+    void aCustomerCancellingAStartedJob_getsOnlyTheAdvanceBackAutomatically() {
+        b.setStatus(ChefBookingStatus.IN_PROGRESS);
+        b.setRazorpayPaymentId("pay_1");
+        b.setAdvancePaidPaise(10_000L);
+        b.setBalanceRazorpayPaymentId("pay_2");
+        service.cancelBooking(customer, b.getId(), "test");
+        verify(cancellationRefunds).onCookCancelled(b, true);
+        verify(kafka).send(eq("chef.booking.cancelled"), anyString(), contains("\"refundAmountPaise\":10000}"));
     }
 
     @Test

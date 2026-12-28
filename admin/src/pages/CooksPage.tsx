@@ -1363,7 +1363,7 @@ export default function CooksPage() {
           <div>
             <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 4 }}>Payout to vendor (₹, optional)</div>
             <Input
-              type="number" placeholder="Defaults to booking total"
+              type="number" placeholder="Defaults to the booking total minus our commission"
               value={vendorPayoutOverride ?? ''}
               onChange={e => setVendorPayoutOverride(e.target.value ? Number(e.target.value) : null)}
             />

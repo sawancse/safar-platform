@@ -317,6 +317,7 @@ public class EventBookingService {
         long advanceAmountPaise = totalAmountPaise * 50 / 100;
         long balanceAmountPaise = totalAmountPaise - advanceAmountPaise;
 
+        long payoutBefore = VendorPayout.defaultFor(event);
         event.setTotalAmountPaise(totalAmountPaise);
         event.setPlatformFeePaise(platformFeePaise);
         event.setChefEarningsPaise(chefEarningsPaise);
@@ -326,6 +327,7 @@ public class EventBookingService {
         event.setQuotedAt(OffsetDateTime.now());
 
         EventBooking saved = eventRepo.save(event);
+        VendorPayout.priceChanged(eventBookingVendorRepo, saved, payoutBefore, false);
         log.info("Event booking quoted: {} totalPaise={}", eventId, totalAmountPaise);
 
         try {
@@ -758,6 +760,7 @@ public class EventBookingService {
             throw new IllegalArgumentException("Event can only be modified in INQUIRY or QUOTED status");
         }
 
+        long payoutBefore = VendorPayout.defaultFor(event);
         // Apply non-null fields
         if (req.eventDate() != null) event.setEventDate(req.eventDate());
         if (req.eventTime() != null) event.setEventTime(req.eventTime());
@@ -825,6 +828,7 @@ public class EventBookingService {
         event.setModificationCount(event.getModificationCount() != null ? event.getModificationCount() + 1 : 1);
 
         EventBooking saved = eventRepo.save(event);
+        VendorPayout.priceChanged(eventBookingVendorRepo, saved, payoutBefore, false);
         log.info("Event booking modified: {} by customer={}", eventId, customerId);
         return saved;
     }
@@ -916,6 +920,7 @@ public class EventBookingService {
         ChefProfile chef = chefProfileRepo.findById(chefId)
                 .orElseThrow(() -> new IllegalArgumentException("Chef not found"));
 
+        long payoutBefore = VendorPayout.defaultFor(event);
         event.setChefId(chef.getId());
         event.setChefName(chef.getName());
 
@@ -934,7 +939,9 @@ public class EventBookingService {
         }
 
         log.info("Admin assigned chef {} to event {}", chefId, eventId);
-        return eventRepo.save(event);
+        EventBooking saved = eventRepo.save(event);
+        VendorPayout.priceChanged(eventBookingVendorRepo, saved, payoutBefore, false);
+        return saved;
     }
 
     @Transactional(readOnly = true)
@@ -1131,6 +1138,7 @@ public class EventBookingService {
                 .vendorId(stub.getId())
                 .status(VendorAssignmentStatus.ASSIGNED)
                 .assignedAt(OffsetDateTime.now())
+                .payoutPaise(VendorPayout.defaultFor(booking))
                 .adminNotes("Self-claimed by vendor")
                 .source(EventBookingVendor.SOURCE_CLAIM)
                 .build();

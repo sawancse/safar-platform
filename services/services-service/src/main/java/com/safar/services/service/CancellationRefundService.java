@@ -3,9 +3,11 @@ package com.safar.services.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.safar.services.entity.CancellationRefund;
+import com.safar.services.entity.ChefBooking;
 import com.safar.services.entity.EventBooking;
 import com.safar.services.entity.enums.EventBookingStatus;
 import com.safar.services.repository.CancellationRefundRepository;
+import com.safar.services.repository.ChefBookingRepository;
 import com.safar.services.repository.EventBookingRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -34,6 +36,7 @@ import java.util.UUID;
  *   <li>Cancelled by the customer later: the advance is kept, a balance already paid goes back.</li>
  *   <li>Cancelled by the customer after the job started: nothing automatic, an admin decides.</li>
  * </ul>
+ * Cook bookings use the same refunds with their own rule, see {@link #onCookCancelled}.
  * payment-service refunds what Razorpay really captured and never the same payment twice.
  * An appliance deposit is part of the advance payment but is returned by {@link DepositService}.
  */
@@ -57,6 +60,7 @@ public class CancellationRefundService {
 
     private final CancellationRefundRepository refundRepo;
     private final EventBookingRepository eventRepo;
+    private final ChefBookingRepository chefRepo;
     private final KafkaTemplate<String, String> kafka;
     private final EventBookingService eventBookingService;
 
@@ -84,6 +88,15 @@ public class CancellationRefundService {
         if (d.balance()) queue(b, BALANCE, b.getBalanceRazorpayPaymentId(), b.getBalanceRazorpayOrderId(), 0);
         boolean paid = notBlank(b.getAdvanceRazorpayPaymentId()) || notBlank(b.getBalanceRazorpayPaymentId());
         if (paid) log.info("Cancelled {} by {}: refund advance={} balance={}", b.getBookingRef(), by, d.advance(), d.balance());
+    }
+
+    /**
+     * A cook booking was cancelled: what was paid online goes back, the advance always and the balance
+     * unless {@code keepBalance}. Called in the cancelling transaction.
+     */
+    void onCookCancelled(ChefBooking b, boolean keepBalance) {
+        queue(b.getId(), b.getBookingRef(), ADVANCE, b.getRazorpayPaymentId(), b.getRazorpayOrderId(), 0);
+        if (!keepBalance) queue(b.getId(), b.getBookingRef(), BALANCE, b.getBalanceRazorpayPaymentId(), b.getBalanceRazorpayOrderId(), 0);
     }
 
     /** Money that reached us for a booking that was already cancelled: all of it goes back. */
@@ -115,6 +128,8 @@ public class CancellationRefundService {
         Map<UUID, String> refs = new java.util.HashMap<>();
         eventRepo.findAllById(rows.stream().map(CancellationRefund::getBookingId).toList())
                 .forEach(e -> refs.put(e.getId(), e.getBookingRef()));
+        chefRepo.findAllById(rows.stream().map(CancellationRefund::getBookingId).filter(id -> !refs.containsKey(id)).toList())
+                .forEach(b -> refs.put(b.getId(), b.getBookingRef()));
         return rows.stream().map(r -> {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("bookingId", r.getBookingId());
@@ -130,9 +145,13 @@ public class CancellationRefundService {
     }
 
     private void queue(EventBooking b, String kind, String paymentId, String orderId, long keepPaise) {
-        if (!notBlank(paymentId) || refundRepo.findByBookingIdAndKind(b.getId(), kind).isPresent()) return;
+        queue(b.getId(), b.getBookingRef(), kind, paymentId, orderId, keepPaise);
+    }
+
+    private void queue(UUID bookingId, String bookingRef, String kind, String paymentId, String orderId, long keepPaise) {
+        if (!notBlank(paymentId) || refundRepo.findByBookingIdAndKind(bookingId, kind).isPresent()) return;
         CancellationRefund r = new CancellationRefund();
-        r.setBookingId(b.getId());
+        r.setBookingId(bookingId);
         r.setKind(kind);
         r.setRazorpayPaymentId(paymentId);
         r.setRazorpayOrderId(orderId);
@@ -140,7 +159,7 @@ public class CancellationRefundService {
         r.setStatus(REQUESTED);
         r.setAttempts(1);
         r.setRequestedAt(OffsetDateTime.now());
-        sendAfterCommit(refundRepo.save(r), b.getBookingRef());
+        sendAfterCommit(refundRepo.save(r), bookingRef);
     }
 
     /** Resends refunds that failed or got no answer, a few times. */
@@ -167,7 +186,8 @@ public class CancellationRefundService {
         r.setStatus(REQUESTED);
         r.setAttempts(r.getAttempts() + 1);
         r.setRequestedAt(OffsetDateTime.now());
-        String ref = eventRepo.findById(r.getBookingId()).map(EventBooking::getBookingRef).orElse("");
+        String ref = eventRepo.findById(r.getBookingId()).map(EventBooking::getBookingRef)
+                .or(() -> chefRepo.findById(r.getBookingId()).map(ChefBooking::getBookingRef)).orElse("");
         sendAfterCommit(refundRepo.save(r), ref);
     }
 
@@ -229,6 +249,15 @@ public class CancellationRefundService {
         }
         log.info("{} refund for booking {} done: {} paise", kind, id, r.getRefundedPaise());
         eventRepo.findById(id).ifPresent(b -> eventBookingService.publishRefunded(b, r.getRefundedPaise()));
+        chefRepo.findById(id).ifPresent(b -> {   // the customer was told the amount when it was cancelled
+            List<CancellationRefund> all = refundRepo.findByBookingId(id);
+            boolean balanceHeld = notBlank(b.getBalanceRazorpayPaymentId())
+                    && all.stream().noneMatch(x -> BALANCE.equals(x.getKind()));
+            if (!balanceHeld && all.stream().allMatch(x -> PROCESSED.equals(x.getStatus()))) {
+                b.setPaymentStatus("REFUNDED");
+                chefRepo.save(b);
+            }
+        });
     }
 
     private static boolean notBlank(String s) { return s != null && !s.isBlank(); }

@@ -34,6 +34,7 @@ class CancellationRefundServiceTest {
 
     @Mock CancellationRefundRepository refundRepo;
     @Mock EventBookingRepository eventRepo;
+    @Mock com.safar.services.repository.ChefBookingRepository chefRepo;
     @Mock KafkaTemplate<String, String> kafka;
     @Mock EventBookingService eventBookingService;
     @InjectMocks CancellationRefundService service;
@@ -158,5 +159,35 @@ class CancellationRefundServiceTest {
         assertEquals(LocalTime.of(22, 0), BookingTime.parse("10:00 PM"));
         assertEquals(LocalTime.of(9, 30), BookingTime.parse("09:30:00"));
         assertEquals(LocalTime.MIDNIGHT, BookingTime.parse("evening"));
+    }
+
+    @Test
+    void cookBooking_bothOnlinePaymentsGoBack_andItIsMarkedRefundedWhenBothAreDone() {
+        UUID id = UUID.randomUUID();
+        var b = com.safar.services.entity.ChefBooking.builder().id(id).bookingRef("SC-1").paymentStatus("REFUND_INITIATED")
+                .razorpayPaymentId("pay_1").razorpayOrderId("order_1")
+                .balanceRazorpayPaymentId("pay_2").balanceRazorpayOrderId("order_2").build();
+        java.util.Map<String, com.safar.services.entity.CancellationRefund> rows = new java.util.LinkedHashMap<>();
+        org.mockito.Mockito.lenient().doAnswer(i -> {
+            com.safar.services.entity.CancellationRefund r = i.getArgument(0);
+            rows.put(r.getKind(), r);
+            return r;
+        }).when(refundRepo).save(org.mockito.ArgumentMatchers.any());
+        org.mockito.Mockito.lenient().when(refundRepo.findByBookingIdAndKind(org.mockito.ArgumentMatchers.eq(id), org.mockito.ArgumentMatchers.anyString()))
+                .thenAnswer(i -> java.util.Optional.ofNullable(rows.get(i.<String>getArgument(1))));
+        org.mockito.Mockito.lenient().when(refundRepo.findByBookingId(id)).thenAnswer(i -> java.util.List.copyOf(rows.values()));
+        org.mockito.Mockito.lenient().when(chefRepo.findById(id)).thenReturn(java.util.Optional.of(b));
+
+        service.onCookCancelled(b, false);
+        service.onCookCancelled(b, false);   // a repeat asks for nothing more
+        for (String p : new String[]{"pay_1", "pay_2"}) {
+            org.mockito.Mockito.verify(kafka).send(org.mockito.ArgumentMatchers.eq("event.booking.refund.requested"),
+                    org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.contains(p));
+        }
+        String done = "{\"bookingId\":\"" + id + "\",\"status\":\"PROCESSED\",\"amountPaise\":5,\"type\":\"";
+        service.onRefundResult(done + "CANCEL_ADVANCE\"}");
+        org.assertj.core.api.Assertions.assertThat(b.getPaymentStatus()).isEqualTo("REFUND_INITIATED");
+        service.onRefundResult(done + "CANCEL_BALANCE\"}");
+        org.assertj.core.api.Assertions.assertThat(b.getPaymentStatus()).isEqualTo("REFUNDED");
     }
 }

@@ -255,6 +255,7 @@ public class DriverBookingService {
         BigDecimal rate = listing != null ? commissionRateService.effectiveRate(listing) : null;
         long fee = service > 0 ? StorefrontPricing.split(service, rate).platformFeePaise() : 0;
 
+        long payoutBefore = VendorPayout.defaultFor(b);
         b.setTotalAmountPaise(finalTotal);
         b.setOtherAddonsPaise(finalTotal);
         b.setBalanceAmountPaise(Math.max(0, due));
@@ -291,6 +292,7 @@ public class DriverBookingService {
         b.setMenuDescription(write(md));
 
         EventBooking saved = eventRepo.save(b);
+        VendorPayout.priceChanged(assignmentRepo, saved, payoutBefore, true);   // extra km, tolls and parking reach the partner
         log.info("Driver trip {} settled by vendor user={} km={} final={} advance={} refundDue={}",
                 bookingId, vendorUserId, km, finalTotal, advance, refundDue);
         if (refundDue > 0) sendRefundAfterCommit(saved, refundDue);
