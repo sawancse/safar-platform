@@ -38,7 +38,8 @@ public interface PartnerVendorRepository extends JpaRepository<PartnerVendor, UU
     /**
      * Eligible vendors for assignment: active, KYC verified, service_type matches,
      * and either serves anywhere (empty cities array) or includes the booking city
-     * under any of its names (lowercase, see ServiceCoverage.cityNames).
+     * under any of its names (lowercase, see ServiceCoverage.cityNames). The home town of the
+     * vendor's own listing counts too.
      */
     @Query(value = """
         SELECT * FROM chefs.partner_vendors v
@@ -49,6 +50,9 @@ public interface PartnerVendorRepository extends JpaRepository<PartnerVendor, UU
                 cardinality(v.service_cities) = 0
              OR EXISTS (SELECT 1 FROM unnest(v.service_cities) c
                         WHERE LOWER(TRIM(c)) = ANY(CAST(:cityNames AS text[])))
+             OR EXISTS (SELECT 1 FROM services.service_listings l
+                        WHERE l.id = v.service_listing_id
+                          AND LOWER(TRIM(l.home_city)) = ANY(CAST(:cityNames AS text[])))
           )
         ORDER BY v.rating_avg DESC NULLS LAST, v.jobs_completed DESC, v.created_at DESC
         """, nativeQuery = true)

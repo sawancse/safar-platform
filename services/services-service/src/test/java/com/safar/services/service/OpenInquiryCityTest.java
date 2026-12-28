@@ -43,9 +43,16 @@ class OpenInquiryCityTest {
 
     @Test
     void asksForEverySpellingOfTheTown() {
-        assertThat(citiesAskedFor("Triveniganj", null)).containsExactlyInAnyOrder("triveniganj", "tribeniganj");
+        assertThat(citiesAskedFor("Triveniganj", List.of())).containsExactlyInAnyOrder("triveniganj", "tribeniganj");
         assertThat(citiesAskedFor("Patna", List.of(" Triveniganj ", "Supaul")))
-                .containsExactlyInAnyOrder("triveniganj", "tribeniganj", "supaul");
+                .containsExactlyInAnyOrder("triveniganj", "tribeniganj", "supaul", "patna");
+    }
+
+    @Test
+    void theHomeTownCountsWhenOnlyOtherTownsAreListed() {
+        assertThat(citiesAskedFor("Triveniganj", List.of("Supaul")))
+                .containsExactlyInAnyOrder("supaul", "triveniganj", "tribeniganj");
+        assertThat(citiesAskedFor(null, List.of("Supaul"))).containsExactly("supaul");
     }
 
     @Test

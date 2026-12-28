@@ -989,13 +989,14 @@ public class EventBookingService {
         for (ServiceListing l : myListings) {
             String mappedType = mapListingTypeToMenuType(l.getServiceType());
             if (mappedType != null) typesSet.add(mappedType);
-            if (l.getCities() != null && !l.getCities().isEmpty()) {
-                for (String c : l.getCities()) {
-                    citiesSet.addAll(List.of(ServiceCoverage.cityNames(c)));
-                }
-            } else if (l.getHomeCity() != null && !l.getHomeCity().isBlank()) {
-                citiesSet.addAll(List.of(ServiceCoverage.cityNames(l.getHomeCity())));
-            } else {
+            // The home town always counts, also when the vendor lists only other towns
+            boolean hasCities = l.getCities() != null && !l.getCities().isEmpty();
+            boolean hasHome = l.getHomeCity() != null && !l.getHomeCity().isBlank();
+            if (hasCities) {
+                for (String c : l.getCities()) citiesSet.addAll(List.of(ServiceCoverage.cityNames(c)));
+            }
+            if (hasHome) citiesSet.addAll(List.of(ServiceCoverage.cityNames(l.getHomeCity())));
+            if (!hasCities && !hasHome) {
                 // No city info → treat as serve-everywhere for this listing
                 serveEverywhere = true;
             }
