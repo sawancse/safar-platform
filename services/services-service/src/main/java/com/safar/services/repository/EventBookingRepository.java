@@ -133,6 +133,11 @@ public interface EventBookingRepository extends JpaRepository<EventBooking, UUID
     /** V40 — bookings whose refundable deposit still needs attention. */
     List<EventBooking> findByDepositStatusIn(java.util.Collection<String> statuses);
 
+    /** 1 for the one caller that moves the deposit on; 0 when someone else was first. Stops a double refund. */
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
+    @Query("update EventBooking e set e.depositStatus = :to where e.id = :id and e.depositStatus = :from")
+    int moveDeposit(UUID id, String from, String to);
+
     /** Payment reconciler: CONFIRMED awaiting the advance, or advance paid with a balance still due. */
     @Query("""
         SELECT e FROM EventBooking e

@@ -32,6 +32,7 @@ const GROUPS: Group[] = [
     { key: '/bookings', label: 'Stay Bookings', also: 'cash refund' },
     { key: '/cooks', label: 'Cooks & Service Bookings', also: 'event cake appliance driver decor pandit singer paid in cash' },
     { key: '/enquiries', label: 'Customer Requests', also: 'enquiry call back' },
+    { key: '/damage-claims', label: 'Damage Claims', also: 'deposit appliance photos rental' },
     { key: '/kyc', label: 'KYC Verification', also: 'pan aadhaar documents identity' },
   ] },
   { key: 'stays', label: 'Stays', icon: <HomeOutlined />, pages: [

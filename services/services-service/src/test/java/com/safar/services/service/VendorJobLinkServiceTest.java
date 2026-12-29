@@ -121,6 +121,23 @@ class VendorJobLinkServiceTest {
     }
 
     @Test
+    void aRentalLinkStaysOpenUntilTheDepositIsSettled_andOnlyForRentals() {
+        refused(HttpStatus.NOT_FOUND, () -> service.rentalBooking(TOKEN));   // a puja has nothing to return
+        b.setEventType("APPLIANCE_RENTAL");
+        b.setDepositPaise(100_000L);
+        b.setDepositStatus("HELD");
+        b.setStatus(EventBookingStatus.COMPLETED);
+        a.setStatus(VendorAssignmentStatus.DELIVERED);
+        b.setEventDate(LocalDate.now(INDIA).minusDays(9));
+        assertThat(service.rentalBooking(TOKEN)).isEqualTo(bookingId);
+        a.setStatus(VendorAssignmentStatus.CANCELLED);   // given to someone else
+        refused(HttpStatus.NOT_FOUND, () -> service.rentalBooking(TOKEN));
+        a.setStatus(VendorAssignmentStatus.DELIVERED);
+        b.setDepositStatus("REFUNDED");
+        refused(HttpStatus.NOT_FOUND, () -> service.rentalBooking(TOKEN));
+    }
+
+    @Test
     void locationReachesTheBooking_butNotDaysBefore() {
         service.updateLocation(TOKEN, 26.1, 86.9);
         assertThat(b.getChefLat()).isEqualTo(26.1);

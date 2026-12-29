@@ -98,7 +98,7 @@ public class FixedPriceService {
             if (amount != 1) throw new IllegalArgumentException("Unknown value for a muhurat date");
         } else {
             // A cake design and the extras may be free; the thing itself may not.
-            long min = switch (kind) { case "CAKE_DESIGN", "FEE", "STAFF_EXTRA_HOUR" -> 0; default -> 100; };
+            long min = switch (kind) { case "CAKE_DESIGN", "FEE", "STAFF_EXTRA_HOUR", ServicePriceList.APPLIANCE_DEPOSIT -> 0; default -> 100; };
             if (amount < min || amount > MAX_PAISE) throw new IllegalArgumentException("The price must be between ₹" + min / 100 + " and ₹10,00,000");
             if (amount % 100 != 0) throw new IllegalArgumentException("Use whole rupees");
         }

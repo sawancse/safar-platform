@@ -278,4 +278,18 @@ class JwtAuthFilterTest {
         assertThat(RequestLoggingFilter.hideSecret(job + "/start")).isEqualTo("/api/v1/services/jobs/***/start");
         assertThat(RequestLoggingFilter.hideSecret("/api/v1/services/listings/x")).isEqualTo("/api/v1/services/listings/x");
     }
+
+    @Test
+    void rentalPhotosOnTheJobPage_arePublic_butNotOnABooking() {
+        String job = "/api/v1/services/jobs/abcDEF123_-abcDEF123_-/rental", event = "/api/v1/chef-events/" + USER_ID + "/rental";
+        java.util.List<String> reached = new java.util.ArrayList<>();
+        for (var req : java.util.List.of(MockServerHttpRequest.get(job), MockServerHttpRequest.post(job + "/photos"),
+                MockServerHttpRequest.post(job + "/photos/" + USER_ID + "/remove"), MockServerHttpRequest.post(job + "/delivery"),
+                MockServerHttpRequest.post(job + "/return"), MockServerHttpRequest.post(job + "/answer"), MockServerHttpRequest.delete(job + "/photos"),
+                MockServerHttpRequest.get(event), MockServerHttpRequest.post(event + "/photos"), MockServerHttpRequest.post(event + "/answer"),
+                MockServerHttpRequest.get("/api/v1/chef-events/admin/damage-claims"))) {
+            filter.filter(MockServerWebExchange.from(req.build()), e -> { reached.add(e.getRequest().getPath().value()); return Mono.empty(); }).block();
+        }
+        assertThat(reached).containsExactly(job, job + "/photos", job + "/photos/" + USER_ID + "/remove", job + "/delivery", job + "/return");
+    }
 }

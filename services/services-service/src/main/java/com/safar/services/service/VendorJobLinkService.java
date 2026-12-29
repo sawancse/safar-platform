@@ -61,7 +61,7 @@ public class VendorJobLinkService {
                           LocalDate date, String time, Integer durationHours, Integer guestCount,
                           String customerName, String customerPhone, String address, String city, String pincode,
                           String specialRequests, Long payoutPaise, boolean started, boolean canStart,
-                          boolean canShare, OffsetDateTime shareFrom, OffsetDateTime locationUpdatedAt) {}
+                          boolean canShare, OffsetDateTime shareFrom, OffsetDateTime locationUpdatedAt, boolean rental) {}
 
     /** Carries its own status, so the page can show the reason. */
     public static class JobLinkException extends RuntimeException {
@@ -168,6 +168,14 @@ public class VendorJobLinkService {
         return view(job);
     }
 
+    /** Rented appliances: the booking whose photos and return this link may record. */
+    @Transactional(readOnly = true)
+    public UUID rentalBooking(String token) {
+        EventBooking b = open(token).booking();
+        if (!RentalCheckService.isRental(b)) throw new JobLinkException(HttpStatus.NOT_FOUND, "This job has no rented items");
+        return b.getId();
+    }
+
     // ── Rules ─────────────────────────────────────────────────
 
     private Job open(String token) {
@@ -181,6 +189,9 @@ public class VendorJobLinkService {
     }
 
     static boolean isOpen(EventBookingVendor a, EventBooking b, ZonedDateTime now) {
+        // A rental isn't over until its deposit is settled: the vendor still has to confirm the return.
+        if (a.getStatus() != VendorAssignmentStatus.CANCELLED && b.getStatus() != EventBookingStatus.CANCELLED
+                && (DepositService.HELD.equals(b.getDepositStatus()) || DepositService.CLAIMED.equals(b.getDepositStatus()))) return true;
         if (a.getStatus() != VendorAssignmentStatus.ASSIGNED && a.getStatus() != VendorAssignmentStatus.CONFIRMED) return false;
         if (b.getStatus() == EventBookingStatus.CANCELLED || b.getStatus() == EventBookingStatus.COMPLETED) return false;
         if (b.getEventDate() == null) return true;
@@ -214,6 +225,6 @@ public class VendorJobLinkService {
                 b.getSpecialRequests(), job.assignment().getPayoutPaise(),
                 b.getJobStartedAt() != null, canStart(b, ZonedDateTime.now(INDIA)), canShare(b, ZonedDateTime.now(INDIA)),
                 b.getEventDate() == null ? null : startOf(b).minusHours(SHARE_HOURS_BEFORE).toOffsetDateTime(),
-                b.getLocationUpdatedAt());
+                b.getLocationUpdatedAt(), RentalCheckService.isRental(b));
     }
 }

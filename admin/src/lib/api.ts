@@ -817,6 +817,15 @@ export const adminApi = {
   listVendorLeads(token: string) {
     return axios.get(`${BASE}/services/admin/leads`, { headers: authHeaders(token) }).then(r => r.data);
   },
+  listDamageClaims(token: string) {
+    return axios.get(`${BASE}/chef-events/admin/damage-claims`, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  getRental(bookingId: string, token: string) {
+    return axios.get(`${BASE}/chef-events/${bookingId}/rental`, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  decideDamageClaim(bookingId: string, body: { keepPaise: number; note: string }, token: string) {
+    return axios.post(`${BASE}/chef-events/admin/${bookingId}/damage-decision`, body, { headers: authHeaders(token) }).then(r => r.data);
+  },
   listEnquiries(token: string) {
     return axios.get(`${BASE}/services/admin/enquiries`, { headers: authHeaders(token) }).then(r => r.data);
   },

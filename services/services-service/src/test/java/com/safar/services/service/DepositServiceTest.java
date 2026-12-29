@@ -1,6 +1,5 @@
 package com.safar.services.service;
 
-import com.safar.services.entity.ApplianceRentalAttributes;
 import com.safar.services.entity.EventBooking;
 import com.safar.services.entity.EventBookingVendor;
 import com.safar.services.entity.ServiceItem;
@@ -8,7 +7,6 @@ import com.safar.services.entity.enums.EventBookingStatus;
 import com.safar.services.entity.enums.VendorAssignmentStatus;
 import com.safar.services.repository.EventBookingRepository;
 import com.safar.services.repository.EventBookingVendorRepository;
-import com.safar.services.repository.ServiceListingRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -18,7 +16,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.security.access.AccessDeniedException;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -34,22 +31,16 @@ class DepositServiceTest {
 
     @Mock EventBookingRepository eventRepo;
     @Mock EventBookingVendorRepository assignmentRepo;
-    @Mock ServiceListingRepository listingRepo;
     @Mock KafkaTemplate<String, String> kafka;
     @Mock EventBookingService eventBookingService;
     @InjectMocks DepositService service;
 
-    final UUID vendor = UUID.randomUUID();
     final UUID listingId = UUID.randomUUID();
     EventBooking booking;
     EventBookingVendor assignment;
 
     @BeforeEach
     void setUp() {
-        ApplianceRentalAttributes listing = new ApplianceRentalAttributes();
-        listing.setId(listingId);
-        listing.setVendorUserId(vendor);
-        when(listingRepo.findById(listingId)).thenReturn(Optional.of(listing));
         booking = EventBooking.builder().id(UUID.randomUUID()).bookingRef("SF-TEST0001")
                 .serviceListingId(listingId).status(EventBookingStatus.ADVANCE_PAID)
                 .eventDate(LocalDate.now(ZoneId.of("Asia/Kolkata")).minusDays(1))
@@ -58,6 +49,7 @@ class DepositServiceTest {
                 .advanceRazorpayPaymentId("pay_1").advanceRazorpayOrderId("order_1")
                 .chefEarningsPaise(900000L).build();
         when(eventRepo.findById(booking.getId())).thenReturn(Optional.of(booking));
+        when(eventRepo.moveDeposit(any(), any(), any())).thenReturn(1);
         when(eventRepo.save(any())).thenAnswer(i -> i.getArgument(0));
         assignment = EventBookingVendor.builder().id(UUID.randomUUID()).eventBookingId(booking.getId())
                 .status(VendorAssignmentStatus.CONFIRMED).payoutPaise(900000L).build();
@@ -81,7 +73,7 @@ class DepositServiceTest {
 
     @Test
     void vendorKeepsPartAndTheRestIsRefunded() {
-        EventBooking b = service.vendorReturn(vendor, booking.getId(), 150000L, "Grill knob broken", "https://x.test/p.jpg");
+        EventBooking b = claimAndSettle(150000L);
         assertEquals(DepositService.REFUND_REQUESTED, b.getDepositStatus());
         assertEquals(150000L, b.getDepositKeptPaise());
         assertEquals(350000L, b.getDepositRefundPaise());
@@ -93,29 +85,56 @@ class DepositServiceTest {
 
     @Test
     void returnWithNothingKeptRefundsEverything() {
-        EventBooking b = service.vendorReturn(vendor, booking.getId(), null, null, null);
+        EventBooking b = service.returnedFine(booking);
         assertEquals(500000L, b.getDepositRefundPaise());
         assertEquals(900000L, b.getChefEarningsPaise());
     }
 
     @Test
     void keepingAllNeedsNoRefund() {
-        EventBooking b = service.vendorReturn(vendor, booking.getId(), 500000L, "Grill not returned", null);
+        EventBooking b = claimAndSettle(500000L);
         assertEquals(DepositService.KEPT, b.getDepositStatus());
         verify(kafka, never()).send(any(), any(), any());
     }
 
+    private EventBooking claimAndSettle(long keep) {
+        service.holdForClaim(booking);
+        assertEquals(DepositService.CLAIMED, booking.getDepositStatus());
+        return service.settleClaim(booking, keep, "Grill knob broken");
+    }
+
     @Test
-    void vendorReturnIsValidated() {
-        assertThrows(AccessDeniedException.class, () -> service.vendorReturn(UUID.randomUUID(), booking.getId(), 0L, null, null));
-        assertThrows(IllegalArgumentException.class, () -> service.vendorReturn(vendor, booking.getId(), 600000L, "too much kept", null));
-        assertThrows(IllegalArgumentException.class, () -> service.vendorReturn(vendor, booking.getId(), 1000L, "", null));
-        assertThrows(IllegalArgumentException.class, () -> service.vendorReturn(vendor, booking.getId(), 1000L, "scratched", "javascript:x"));
-        booking.setEventDate(LocalDate.now(ZoneId.of("Asia/Kolkata")).plusDays(2));
-        assertThrows(IllegalStateException.class, () -> service.vendorReturn(vendor, booking.getId(), 0L, null, null));
-        booking.setEventDate(LocalDate.now(ZoneId.of("Asia/Kolkata")));
-        booking.setDepositStatus(DepositService.UNPAID);
-        assertThrows(IllegalStateException.class, () -> service.vendorReturn(vendor, booking.getId(), 0L, null, null));
+    void theDepositIsSettledOnlyOnce() {
+        when(eventRepo.moveDeposit(any(), any(), any())).thenReturn(0);   // someone else was first
+        assertThrows(IllegalStateException.class, () -> service.returnedFine(booking));
+        assertThrows(IllegalStateException.class, () -> service.holdForClaim(booking));
+        verify(kafka, never()).send(any(), any(), any());
+        assertEquals(900000L, assignment.getPayoutPaise());
+    }
+
+    @Test
+    void anOpenClaimIsNotRefundedByTheSweep() {
+        service.sweep();
+        verify(eventRepo).findByDepositStatusIn(argThat(c -> !c.contains(DepositService.CLAIMED)));
+    }
+
+    @Test
+    void keptMoneyAlsoReachesAVendorWhoseJobIsFinished_andTheTeamHearsWhenHeWasPaidBefore() {
+        assignment.setStatus(VendorAssignmentStatus.DELIVERED);
+        claimAndSettle(100000L);
+        assertEquals(1000000L, assignment.getPayoutPaise());
+
+        booking.setDepositStatus(DepositService.HELD);
+        assignment.setPayoutStatus("PAID");
+        claimAndSettle(100000L);
+        assertEquals(1000000L, assignment.getPayoutPaise());
+        verify(kafka).send(eq("event.booking.reminder"), any(), argThat(j -> j.contains("DAMAGE_PAY_VENDOR") && j.contains("100000")));
+    }
+
+    @Test
+    void ordersFromOurOwnPageEndOnThePickupDate() {
+        booking.setMenuDescription("{\"pickupDate\":\"2027-01-07\"}");
+        assertEquals(LocalDate.of(2027, 1, 7), DepositService.rentalEnd(booking));
     }
 
     @Test
@@ -167,7 +186,7 @@ class DepositServiceTest {
 
     @Test
     void adminCanGiveBackPartOfWhatWasKeptOnce() {
-        service.vendorReturn(vendor, booking.getId(), 200000L, "Burner cracked", null);
+        claimAndSettle(200000L);
         EventBooking b = service.adminAdjust(booking.getId(), 50000L, "Customer showed the burner was cracked on delivery");
         assertEquals(150000L, b.getDepositKeptPaise());
         assertEquals(1050000L, b.getChefEarningsPaise());

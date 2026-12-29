@@ -93,6 +93,7 @@ public class SecurityConfig {
                         // Vendor's private job page: the token in the link is the key
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/jobs/*").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/jobs/*/location", "/api/v1/services/jobs/*/start").permitAll()
+                        .requestMatchers("/api/v1/services/jobs/*/rental", "/api/v1/services/jobs/*/rental/**").permitAll()
                         // Pandit vertical: matcher + muhurat (public, read-only, no PII)
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/pandit/match").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/pandit/muhurat").permitAll()

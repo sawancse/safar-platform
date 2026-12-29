@@ -90,6 +90,22 @@ class EventReminderConsumerTest {
     }
 
     @Test
+    void aDamageClaim_asksTheCustomer_thenTheTeam_andTellsTheVendorTheResult() {
+        String msg = """
+                {"kind":"%s","bookingId":"b1","bookingRef":"SE-1","customerId":"%s","partnerId":"%s","partnerName":"Asha Rentals",
+                 "depositPaise":600000,"claimPaise":150000,"keptPaise":50000,"disputed":true,"deadline":"8 Jan, 6:00 pm"}""";
+        consumer.onReminder(msg.formatted("DAMAGE_CLAIM", customer, ""));
+        verify(inApp).create(eq(customer), contains("damage reported"), contains("asks for \u20B91,500 of your \u20B96,000 deposit"), any(), eq("b1"), any());
+        consumer.onReminder(msg.formatted("DAMAGE_REVIEW", "", ""));
+        verify(email).send(eq("team@example.com"), contains("Decide a damage claim"), contains("The customer disagrees"));
+        consumer.onReminder(msg.formatted("DAMAGE_RESULT", "", vendor));
+        verify(inApp).create(eq(vendor), any(), contains("\u20B9500 of the deposit is added"), any(), any(), any());
+        consumer.onReminder(msg.formatted("DAMAGE_PAY_VENDOR", "", ""));
+        verify(email).send(eq("team@example.com"), contains("\u20B91,500 more"), any());
+        verifyNoMoreInteractions(inApp);
+    }
+
+    @Test
     void anUnreadableMessage_isSkipped() {
         consumer.onReminder("not json");
         verifyNoInteractions(inApp, email);

@@ -98,4 +98,25 @@ class PrivateFilesTest {
         assertThat(askLink("someone", "ROLE_HOST", "https://api.test" + FILES + "vendor-kyc/someone/../owner-1/pan.jpg")).isEqualTo(403);
         assertThat(askLink("vendor-kyc", "ROLE_HOST", url)).isEqualTo(403);
     }
+
+    @Test
+    void rentalPhotos_arePrivate_realImagesOnly_andOpenWithALink() throws Exception {
+        StorageRouter router = mock(StorageRouter.class);
+        when(router.local()).thenReturn(gw);
+        MockMvc internal = MockMvcBuilders.standaloneSetup(new com.safar.media.controller.InternalPrivateFileController(router))
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
+        String base = "/api/v1/internal/media/rental-photos/";
+        byte[] jpg = {(byte) 0xff, (byte) 0xd8, (byte) 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+        String body = internal.perform(post(base + java.util.UUID.randomUUID()).content(jpg)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String key = body.replaceAll(".*\"key\":\"([^\"]+)\".*", "$1");
+        mvc.perform(get(URI.create(FILES + key))).andExpect(status().isForbidden());
+        String links = internal.perform(post(base + "links").contentType(MediaType.APPLICATION_JSON).content("[\"" + key + "\"]"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String link = links.replaceAll(".*\"(https:[^\"]+)\".*", "$1");
+        mvc.perform(get(URI.create(link.replace("https://api.test", "")))).andExpect(status().isOk()).andExpect(content().contentType("image/jpeg"));
+
+        internal.perform(post(base + java.util.UUID.randomUUID()).content("<script>alert(1)</script>")).andExpect(status().isBadRequest());
+        // never a way to open somebody's ID documents
+        internal.perform(post(base + "links").contentType(MediaType.APPLICATION_JSON).content("[\"" + DOC + "\"]")).andExpect(status().isBadRequest());
+    }
 }

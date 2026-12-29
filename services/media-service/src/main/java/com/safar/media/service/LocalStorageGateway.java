@@ -39,8 +39,9 @@ public class LocalStorageGateway implements StorageGateway {
     public static final String FILES_PATH  = "/api/v1/media/files/";
     private static final String CONTENT_TYPE_SUFFIX = ".__ct";
     private static final long PRESIGN_TTL_SECONDS = 15 * 60;
-    /** Identity documents, face videos and bank proofs: only opened with a short-lived signed link. */
-    private static final Set<String> PRIVATE_FOLDERS = Set.of("kyc", "host-kyc", "vendor-kyc");
+    public static final String RENTAL_PHOTOS = "rental-photos";
+    /** Identity documents, face videos, bank proofs and rental photos: only opened with a short-lived signed link. */
+    private static final Set<String> PRIVATE_FOLDERS = Set.of("kyc", "host-kyc", "vendor-kyc", RENTAL_PHOTOS);
     /** Plain names only: the disk may ignore case, so "KYC/.." must not pass as a public folder. */
     private static final Pattern FOLDER_NAME = Pattern.compile("[a-z0-9_-]+");
     static final long PRIVATE_LINK_TTL_SECONDS = 15 * 60;

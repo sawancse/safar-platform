@@ -418,20 +418,6 @@ public class EventBookingController {
         return ResponseEntity.ok(eventBookingService.claimBooking(vendorUserId, id));
     }
 
-    public record DepositReturnRequest(Long keepPaise, String reason, String photoUrl) {}
-
-    /**
-     * Appliance rentals: the vendor confirms the items came back, optionally keeping part of the
-     * refundable deposit for damage (reason required). The rest is refunded to the customer.
-     */
-    @PostMapping("/{id}/vendor-deposit-return")
-    public ResponseEntity<EventBooking> vendorDepositReturn(Authentication auth, @PathVariable UUID id,
-                                                            @RequestBody(required = false) DepositReturnRequest req) {
-        UUID vendorUserId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(contact.partnerView(depositService.vendorReturn(vendorUserId, id,
-                req == null ? null : req.keepPaise(), req == null ? null : req.reason(), req == null ? null : req.photoUrl())));
-    }
-
     /** V29 — Self-service vendor marks the booking complete (after job is done). */
     @PostMapping("/{id}/complete-as-vendor")
     public ResponseEntity<EventBooking> completeAsVendor(Authentication auth, @PathVariable UUID id) {

@@ -92,6 +92,25 @@ class ServicePriceListTest {
                 .hasMessageContaining("price has changed");
     }
 
+    @Test
+    void aRentalDepositIsPerPieceForTheWholeRental_andNotInTheTotal() throws Exception {
+        var o = new ServicePriceList.Overrides(Map.of("APPLIANCE_DEPOSIT", Map.of("tandoor", 300_000L)));
+        String md = "{'type':'APPLIANCE_RENTAL','items':[{'key':'tandoor','qty':2},{'key':'induction','qty':1}],"
+                + "'deliveryDate':'2027-01-01','pickupDate':'2027-01-03','breakdown':{'deposit':%s},'deposit':{'totalPaise':5}}";
+        ServicePriceList.Priced p = ServicePriceList.price(md.formatted("600000").replace('\'', '"'), null, o);
+        assertThat(p.deposit()).isEqualTo(600_000);
+        assertThat(p.total()).isEqualTo((2 * 180_000 * 3 + 30_000 * 3 + 30_000) * 118L / 100);
+        JsonNode out = JSON.readTree(p.menuDescription());
+        assertThat(out.at("/deposit/totalPaise").asLong()).isEqualTo(600_000);
+        assertThat(out.at("/deposit/lines")).hasSize(1);
+        // a page that shows no deposit, or an old one, can't charge the wrong amount
+        assertThatThrownBy(() -> ServicePriceList.price(md.formatted("0").replace('\'', '"'), null, o)).hasMessageContaining("deposit has changed");
+        // none set: nothing changes, and a made-up one is dropped
+        ServicePriceList.Priced none = price(md.formatted("0").replace('\'', '"'));
+        assertThat(none.deposit()).isZero();
+        assertThat(JSON.readTree(none.menuDescription()).has("deposit")).isFalse();
+    }
+
     private static final LocalDate WEDNESDAY = LocalDate.of(2027, 2, 10), SUNDAY = LocalDate.of(2027, 2, 14), FRIDAY = LocalDate.of(2027, 2, 19);
 
     private static ServicePriceList.Priced on(LocalDate date, String md) {

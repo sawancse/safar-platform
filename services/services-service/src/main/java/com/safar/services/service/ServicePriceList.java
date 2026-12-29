@@ -25,7 +25,7 @@ public final class ServicePriceList {
 
     /** Server price + menuDescription with its breakdown and names replaced by the server's. */
     public record Priced(String type, long total, long advance, String menuDescription,
-                         Integer hours, String staffRolesJson) {}
+                         Integer hours, String staffRolesJson, long deposit) {}
 
     static final int GST_PCT = 18;
     static final long SOUND_EQUIPMENT_PAISE = 200_000;
@@ -197,6 +197,9 @@ public final class ServicePriceList {
     /** key = the date (2027-02-14), amount = 1 */
     public static final String MUHURAT_DATE = "MUHURAT_DATE";
 
+    /** Refundable deposit per piece, for the whole rental. ₹0 until an admin sets it. */
+    public static final String APPLIANCE_DEPOSIT = "APPLIANCE_DEPOSIT";
+
     /** Commission is in 1/100 percent (1500 = 15%), everything else in paise. */
     public static final String COMMISSION = "COMMISSION";
     static final long STANDARD_COMMISSION = 1_500;
@@ -215,6 +218,7 @@ public final class ServicePriceList {
         add(all, "STAFF", STAFF);
         STAFF.forEach((k, i) -> all.add(new Entry("STAFF_EXTRA_HOUR", k, i.label() + ", extra hour", STAFF_EXTRA_HOUR.get(k))));
         add(all, "APPLIANCE", APPLIANCES);
+        APPLIANCES.forEach((k, i) -> all.add(new Entry(APPLIANCE_DEPOSIT, k, i.label(), 0)));
         all.add(new Entry("FEE", "sound_equipment", "Live music: sound equipment", SOUND_EQUIPMENT_PAISE));
         all.add(new Entry("FEE", "appliance_delivery", "Appliances: delivery and pickup", APPLIANCE_DELIVERY_PAISE));
         Map.of("PANDIT_PUJA", "Puja", "DESIGNER_CAKE", "Cakes", "EVENT_DECOR", "Decoration", "LIVE_MUSIC", "Live music",
@@ -258,6 +262,7 @@ public final class ServicePriceList {
         int advancePct = 60;
         Integer hours = null;
         String staffRoles = null;
+        long deposit = 0;   // refundable, on top of the total
         switch (type) {
             case "DESIGNER_CAKE" -> {
                 Item weight = pick(prices, "CAKE_WEIGHT", CAKE_WEIGHTS, md, "weightKey", "weight", "Choose the cake weight");
@@ -304,6 +309,7 @@ public final class ServicePriceList {
                     throw new IllegalArgumentException("Choose at least one appliance");
                 }
                 List<Map<String, Object>> priced = new java.util.ArrayList<>();
+                List<Map<String, Object>> deposits = new java.util.ArrayList<>();
                 for (Object o : items) {
                     Object key = o instanceof Map<?, ?> m ? m.get("key") : null;
                     Item a = key instanceof String k ? APPLIANCES.get(k) : null;
@@ -317,8 +323,20 @@ public final class ServicePriceList {
                     line.put("qty", qty);
                     line.put("dailyRatePaise", daily);
                     priced.add(line);
+                    long each = prices.of(APPLIANCE_DEPOSIT, (String) key, 0);
+                    if (each > 0) {
+                        deposit += each * qty;
+                        Map<String, Object> d = new LinkedHashMap<>();
+                        d.put("label", a.label());
+                        d.put("qty", qty);
+                        d.put("unitPaise", each);
+                        d.put("linePaise", each * qty);
+                        deposits.add(d);
+                    }
                 }
                 md.put("items", priced);
+                md.remove("deposit");
+                if (deposit > 0) md.put("deposit", Map.of("totalPaise", deposit, "lines", deposits));
                 b.put("subtotal", subtotal);
                 long delivery = prices.of("FEE", "appliance_delivery", APPLIANCE_DELIVERY_PAISE);
                 b.put("delivery", delivery);
@@ -347,6 +365,10 @@ public final class ServicePriceList {
         if (shown.get("total") instanceof Number n && n.longValue() != total) {
             throw new IllegalArgumentException("The price has changed. Please refresh the page and try again");
         }
+        if ((shown.get("deposit") instanceof Number n ? n.longValue() : 0) != deposit) {
+            throw new IllegalArgumentException("The deposit has changed. Please refresh the page and try again");
+        }
+        if (deposit > 0) b.put("deposit", deposit);
         b.put("service", service);
         b.put("discount", discount);
         b.put("gst", gst);
@@ -356,7 +378,7 @@ public final class ServicePriceList {
         if (shown.get("dakshina") instanceof Number n) b.put("dakshina", n.longValue());   // information only, paid in cash
         md.put("breakdown", b);
         try {
-            return new Priced(type, total, advance, JSON.writeValueAsString(md), hours, staffRoles);
+            return new Priced(type, total, advance, JSON.writeValueAsString(md), hours, staffRoles, deposit);
         } catch (Exception e) {
             throw new IllegalArgumentException("Invalid booking details");
         }

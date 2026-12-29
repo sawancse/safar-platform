@@ -5,19 +5,16 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.safar.services.entity.EventBooking;
 import com.safar.services.entity.EventBookingVendor;
 import com.safar.services.entity.ServiceItem;
-import com.safar.services.entity.ServiceListing;
 import com.safar.services.entity.enums.EventBookingStatus;
 import com.safar.services.entity.enums.VendorAssignmentStatus;
 import com.safar.services.repository.EventBookingRepository;
 import com.safar.services.repository.EventBookingVendorRepository;
-import com.safar.services.repository.ServiceListingRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -35,10 +32,10 @@ import java.util.*;
  *   <li>Vendor sets a deposit per item; at booking deposit = Σ item deposit × qty. It is charged
  *       with the advance ({@code advanceAmountPaise} includes it; {@code totalAmountPaise} doesn't),
  *       so the platform holds it.</li>
- *   <li>After the rental the vendor confirms the items came back. They may keep part or all of it
- *       for damage or missing items (reason required, photo optional); the rest is refunded
- *       automatically to the original payment (payment-service, Kafka). What they keep is added to
- *       their payout.</li>
+ *   <li>After the rental the vendor confirms the items came back, or reports damage with photos
+ *       ({@link RentalCheckService}). The customer agrees or an admin decides what the vendor keeps;
+ *       that is added to their payout and the rest is refunded automatically to the original
+ *       payment (payment-service, Kafka).</li>
  *   <li>No answer within {@code services.deposit.auto-refund-days} after the rental ends → full refund.
  *       Cancelled after paying → full refund.</li>
  *   <li>Admin can give back part of what the vendor kept (a second refund) and retry failed refunds.</li>
@@ -51,6 +48,8 @@ public class DepositService {
 
     public static final String UNPAID = "UNPAID";
     public static final String HELD = "HELD";
+    /** The vendor reported damage; nothing is refunded or kept until that is settled. */
+    public static final String CLAIMED = "CLAIMED";
     public static final String REFUND_REQUESTED = "REFUND_REQUESTED";
     public static final String REFUNDED = "REFUNDED";
     public static final String REFUND_FAILED = "REFUND_FAILED";
@@ -65,7 +64,6 @@ public class DepositService {
 
     private final EventBookingRepository eventRepo;
     private final EventBookingVendorRepository assignmentRepo;
-    private final ServiceListingRepository listingRepo;
     private final KafkaTemplate<String, String> kafka;
     private final EventBookingService eventBookingService;
 
@@ -118,47 +116,22 @@ public class DepositService {
         }
     }
 
-    // ── Vendor: items returned ─────────────────────────────────────────────
+    // ── Return and damage (rules in RentalCheckService) ────────────────────
 
-    /**
-     * The vendor confirms the items came back. {@code keepPaise} (0 = none) is kept for damage or
-     * missing items, with a reason; the rest is refunded to the customer.
-     */
-    @Transactional
-    public EventBooking vendorReturn(UUID vendorUserId, UUID bookingId, Long keepPaise, String reason, String photoUrl) {
-        EventBooking b = eventRepo.findById(bookingId).orElseThrow(() -> new NoSuchElementException("Booking not found"));
-        ServiceListing listing = b.getServiceListingId() == null ? null : listingRepo.findById(b.getServiceListingId()).orElse(null);
-        if (listing == null || !vendorUserId.equals(listing.getVendorUserId())) {
-            throw new AccessDeniedException("Only the vendor on this booking can confirm the return");
-        }
-        long deposit = depositOf(b);
-        if (deposit <= 0) throw new IllegalStateException("This booking has no deposit");
-        if (!HELD.equals(b.getDepositStatus())) {
-            throw new IllegalStateException(UNPAID.equals(b.getDepositStatus())
-                    ? "The customer hasn't paid the deposit yet"
-                    : "The deposit was already settled");
-        }
-        if (b.getStatus() == EventBookingStatus.CANCELLED) throw new IllegalStateException("This booking was cancelled");
-        if (b.getEventDate() != null && LocalDate.now(IST).isBefore(b.getEventDate())) {
-            throw new IllegalStateException("You can confirm the return once the rental has started");
-        }
-        long keep = keepPaise == null ? 0 : keepPaise;
-        if (keep < 0 || keep > deposit) {
-            throw new IllegalArgumentException("You can keep between ₹0 and the full deposit of " + rupees(deposit));
-        }
-        String why = reason == null ? null : reason.trim();
-        if (keep > 0 && (why == null || why.length() < 5)) {
-            throw new IllegalArgumentException("Say what was damaged or missing (at least a few words)");
-        }
-        if (why != null && why.length() > 500) throw new IllegalArgumentException("Keep the reason under 500 characters");
-        String photo = photoUrl == null || photoUrl.isBlank() ? null : photoUrl.trim();
-        if (photo != null && (!photo.matches("(?i)https?://\\S+") || photo.length() > 1000)) {
-            throw new IllegalArgumentException("The photo link isn't valid");
-        }
-        EventBooking saved = settle(b, keep, keep > 0 ? why : null, photo, null);
-        log.info("Deposit settled by vendor for {}: deposit={} kept={} refund={}",
-                b.getBookingRef(), deposit, keep, deposit - keep);
-        return saved;
+    /** Everything came back fine: the full deposit goes back to the customer. */
+    EventBooking returnedFine(EventBooking b) {
+        return settle(b, 0, null, null, null);
+    }
+
+    /** The vendor reported damage: the money waits for the customer's answer or an admin. */
+    void holdForClaim(EventBooking b) {
+        if (eventRepo.moveDeposit(b.getId(), HELD, CLAIMED) == 0) throw new IllegalStateException("The deposit was already settled");
+        b.setDepositStatus(CLAIMED);
+    }
+
+    /** The claim is agreed or decided: {@code keep} goes to the vendor, the rest back to the customer. */
+    EventBooking settleClaim(EventBooking b, long keep, String reason) {
+        return settle(b, keep, keep > 0 ? reason : null, null, keep > 0 ? null : "Refunded in full after a damage claim");
     }
 
     /**
@@ -168,6 +141,9 @@ public class DepositService {
     private EventBooking settle(EventBooking b, long keep, String reason, String photo, String autoNote) {
         long deposit = depositOf(b);
         long refund = deposit - keep;
+        if (eventRepo.moveDeposit(b.getId(), b.getDepositStatus(), refund > 0 ? REFUND_REQUESTED : KEPT) == 0) {
+            throw new IllegalStateException("The deposit was already settled");
+        }
         b.setDepositKeptPaise(keep);
         b.setDepositKeptReason(reason != null ? reason : autoNote);
         b.setDepositPhotoUrl(photo);
@@ -192,11 +168,26 @@ public class DepositService {
     private void addToPayout(EventBooking b, long paise) {
         b.setChefEarningsPaise((b.getChefEarningsPaise() == null ? 0 : b.getChefEarningsPaise()) + paise);
         for (EventBookingVendor v : assignmentRepo.findByEventBookingIdOrderByCreatedAtDesc(b.getId())) {
-            if (v.getStatus() == VendorAssignmentStatus.CONFIRMED || v.getStatus() == VendorAssignmentStatus.ASSIGNED) {
+            if (v.getStatus() != VendorAssignmentStatus.CANCELLED) {
+                if ("PAID".equals(v.getPayoutStatus())) {
+                    // Already paid out: a person has to settle this difference with the vendor.
+                    log.warn("{}: {} paise of the deposit came after the vendor was paid", b.getBookingRef(), paise);
+                    if (paise > 0) afterCommit(() -> tellTeamToPay(b, paise));
+                    break;
+                }
                 v.setPayoutPaise((v.getPayoutPaise() == null ? 0 : v.getPayoutPaise()) + paise);
                 assignmentRepo.save(v);
                 break;
             }
+        }
+    }
+
+    private void tellTeamToPay(EventBooking b, long paise) {
+        try {
+            kafka.send("event.booking.reminder", b.getId().toString(), JSON.writeValueAsString(Map.of("kind", "DAMAGE_PAY_VENDOR",
+                    "bookingId", b.getId().toString(), "bookingRef", b.getBookingRef(), "claimPaise", paise)));
+        } catch (Exception e) {
+            log.warn("Pay-vendor alert for {} not sent: {}", b.getBookingRef(), e.getMessage());
         }
     }
 
@@ -297,6 +288,7 @@ public class DepositService {
         try {
             JsonNode md = JSON.readTree(b.getMenuDescription() == null ? "{}" : b.getMenuDescription());
             String end = md.path("endDate").asText(null);
+            if (end == null) end = md.path("pickupDate").asText(null);   // orders from our own appliance page
             if (end != null && !end.isBlank()) return LocalDate.parse(end);
         } catch (Exception ignored) { /* not JSON */ }
         return b.getEventDate();

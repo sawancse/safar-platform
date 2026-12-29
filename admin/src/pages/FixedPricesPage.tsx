@@ -22,6 +22,7 @@ const KINDS: { key: string; label: string; per: string; commission?: string }[] 
   { key: 'STAFF',            label: 'Event staff',        per: 'per person, first 4 hours', commission: 'STAFF_HIRE' },
   { key: 'STAFF_EXTRA_HOUR', label: 'Staff extra hours',  per: 'per person per hour', commission: 'STAFF_HIRE' },
   { key: 'APPLIANCE',        label: 'Appliances',         per: 'per piece per day', commission: 'APPLIANCE_RENTAL' },
+  { key: 'APPLIANCE_DEPOSIT', label: 'Appliance deposits', per: 'refundable, per piece' },
   { key: 'FEE',              label: 'Extra charges',      per: 'per booking' },
   { key: 'WEEKEND_PCT',      label: 'Weekend extra',      per: 'extra on Saturday and Sunday' },
   { key: 'MUHURAT_PCT',      label: 'Muhurat extra',      per: 'extra on muhurat dates' },

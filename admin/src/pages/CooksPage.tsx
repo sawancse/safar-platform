@@ -926,6 +926,7 @@ export default function CooksPage() {
               const kept = r.depositKeptPaise || 0;
               const tag = st === 'HELD' ? <Tag color="blue">Deposit held {inr(r.depositPaise)}</Tag>
                 : st === 'REFUNDED' ? <Tag color="green">Deposit refunded {inr(r.depositRefundPaise)}{kept ? ` · kept ${inr(kept)}` : ''}</Tag>
+                : st === 'CLAIMED' ? <a href="/damage-claims"><Tag color="orange">Damage reported, deposit on hold</Tag></a>
                 : st === 'KEPT' ? <Tag color="orange">Deposit kept {inr(kept)}</Tag>
                 : st === 'REFUND_REQUESTED' ? <Tag color="cyan">Deposit refund pending {inr(r.depositRefundPaise)}</Tag>
                 : st === 'REFUND_FAILED' ? null

@@ -177,6 +177,7 @@ public class EventBookingService {
         BespokeBreakdown bespoke;
         Integer durationHours = req.durationHours();
         String staffRolesJson = req.staffRolesJson();
+        long depositPaise = 0;
         if ("DRIVER_HIRE".equals(menuType(menuDescription))) {
             DriverHirePricing.Priced priced = DriverHirePricing.price(menuDescription, req.eventTime());
             menuDescription = priced.menuDescription();
@@ -187,6 +188,7 @@ public class EventBookingService {
             if (priced.hours() != null) durationHours = priced.hours();   // staff: what was paid for
             if (priced.staffRolesJson() != null) staffRolesJson = priced.staffRolesJson();
             bespoke = new BespokeBreakdown(priced.type(), priced.total(), priced.advance());
+            depositPaise = priced.deposit();
         } else {
             bespoke = null;
         }
@@ -267,7 +269,9 @@ public class EventBookingService {
                 .staffPaise(staffPaise)
                 .otherAddonsPaise(servicesEstPaise)
                 .totalAmountPaise(totalAmountPaise)
-                .advanceAmountPaise(advanceAmountPaise)
+                .advanceAmountPaise(advanceAmountPaise + depositPaise)   // a refundable deposit rides with the advance
+                .depositPaise(depositPaise > 0 ? depositPaise : null)
+                .depositStatus(depositPaise > 0 ? DepositService.UNPAID : null)
                 .balanceAmountPaise(balanceAmountPaise)
                 .platformFeePaise(platformFeePaise)
                 .chefEarningsPaise(chefEarningsPaise)

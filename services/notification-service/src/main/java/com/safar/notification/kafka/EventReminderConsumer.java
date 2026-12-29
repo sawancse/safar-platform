@@ -57,6 +57,24 @@ public class EventReminderConsumer {
         if ("REPLY_1".equals(kind) || "REPLY_2".equals(kind)) alertTeam(n, "REPLY_2".equals(kind));
         if ("OVERDUE".equals(kind)) alertOverdue(n);
         if ("CASH_CANCELLED".equals(kind)) alertCashCancelled(n);
+        if ("DAMAGE_REVIEW".equals(kind) || "DAMAGE_PAY_VENDOR".equals(kind)) alertDamage(n, "DAMAGE_REVIEW".equals(kind));
+    }
+
+    /** A deposit waits for our decision, or the vendor was paid before the deposit was settled. */
+    private void alertDamage(JsonNode n, boolean review) {
+        try {
+            String ref = n.path("bookingRef").asText();
+            email.send(team, review ? "Decide a damage claim: booking " + ref : "Pay the vendor " + inr(n, "claimPaise") + " more: booking " + ref,
+                    PlainMail.html(review
+                    ? "The vendor asks for " + inr(n, "claimPaise") + " of the " + inr(n, "depositPaise") + " deposit on booking " + ref + ". "
+                        + (n.path("disputed").asBoolean(false) ? "The customer disagrees." : "The customer did not answer in time.")
+                        + "\n\nCompare the photos and decide in admin, under Damage Claims: https://admin.bhramankaro.com/damage-claims\n\n"
+                        + "The deposit stays on hold until you decide."
+                    : "Booking " + ref + " was already paid out to the vendor when " + inr(n, "claimPaise")
+                        + " of the deposit became theirs. Please send them this amount separately."));
+        } catch (Exception e) {
+            log.warn("Damage alert failed for booking {}: {}", n.path("bookingId").asText(), e.getMessage());
+        }
     }
 
     /** Cash can't be refunded through Razorpay, so a person must settle it. */
@@ -126,6 +144,10 @@ public class EventReminderConsumer {
             case "TOMORROW" -> new Text("Your booking is tomorrow", vendor + " is coming tomorrow" + at(n) + " for " + ref
                     + ". Need to talk? Open your booking page.");
             case "TODAY" -> new Text("Your booking is today", "Today" + at(n) + ": " + vendor + ", booking " + ref + ".");
+            case "DAMAGE_CLAIM" -> new Text("Please check: damage reported on " + ref, vendor + " reported damage and asks for "
+                    + inr(n, "claimPaise") + " of your " + inr(n, "depositPaise") + " deposit for " + ref
+                    + ". See the photos on your booking page and answer by " + n.path("deadline").asText()
+                    + ". If you disagree, BhramanKaro looks at both sides and decides.");
             case "BALANCE_1", "BALANCE_2" -> new Text("Balance due for " + ref, "Balance of " + inr(n, "balancePaise")
                     + " for " + ref + " is due. Pay from your booking page.");
             default -> null;
@@ -163,6 +185,9 @@ public class EventReminderConsumer {
                             : ", or it will be cancelled automatically."));
             case "VISIT" -> new Text("Site visit tomorrow", "Your site visit for " + ref + " is tomorrow" + at(n)
                     + ". Open the booking for the address.");
+            case "DAMAGE_RESULT" -> new Text("Damage claim settled: " + ref, n.path("keptPaise").asLong(0) > 0
+                    ? inr(n, "keptPaise") + " of the deposit is added to your payout for " + ref + "."
+                    : "The full deposit for " + ref + " went back to the customer. Open the booking for the reason.");
             case "TOMORROW" -> new Text("Job tomorrow", "Job " + ref + " is tomorrow" + at(n)
                     + (locality.isEmpty() ? "" : ", " + locality) + ". Open the booking for the address.");
             case "TODAY" -> new Text("Job today", "Today" + at(n) + ": booking " + ref
