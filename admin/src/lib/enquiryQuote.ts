@@ -80,17 +80,31 @@ export function estimate(type: string, lines: Line[], delivery: number, date: st
   return { subtotal, dateCharge, dateReason: muhurat >= weekend ? 'Muhurat day' : 'Weekend', delivery, gst, total, advance: Math.round(total * advancePct(type) / 100) };
 }
 
-export type SupplierLead = { id: string; phone: string; businessName?: string; serviceType: string; city?: string; locality?: string };
+export type SupplierLead = { id: string; phone: string; businessName?: string; serviceType: string; city?: string; locality?: string; optedIn?: boolean };
+export type WhatsAppConsent = { phone: string; action: 'OPT_IN' | 'OPT_OUT'; name?: string; category?: string; city?: string; pincode?: string };
+
+/** Business kinds on the bhramankaro.com/whatsapp form ('other' fits no service). */
+const OPT_IN_TYPE: Record<string, string> = {
+  pg: 'STAY', stay: 'STAY', venue: 'VENUE', tent: 'TENT_HOUSE', decorate: 'DECORATOR', mehndi: 'MEHENDI', makeup: 'MAKEUP_ARTIST',
+  cook: 'COOK', photo: 'PHOTOGRAPHER', driver: 'DRIVER_HIRE', rental: 'APPLIANCE_RENTAL',
+};
 
 const cityWords = (s: string) => ` ${s.toLowerCase().replace(/[^a-z\u0900-\u097f]+/g, ' ').trim()} `
   .replace(' bengaluru ', ' bangalore ').replace(' new delhi ', ' delhi ').replace(' bombay ', ' mumbai ');
 
-/** Vendor leads for the same service in the customer's city ('Powai, Mumbai 400076' is in 'Mumbai'), one per phone. */
-export function suppliersFor(e: EnquiryInfo, leads: { lead: SupplierLead; stage: string }[]): SupplierLead[] {
-  const place = cityWords(e.city), seen = new Set<string>();
-  return leads.filter(({ lead, stage }) => lead.serviceType === e.serviceType && !['NOT_INTERESTED', 'INVALID'].includes(stage)
-    && !!lead.city?.trim() && place.includes(cityWords(lead.city)))
-    .map(v => v.lead).filter(l => !seen.has(l.phone) && !!seen.add(l.phone));
+/**
+ * WhatsApp opt-ins, then vendor leads, for the same service in the customer's city ('Powai, Mumbai 400076' is in 'Mumbai').
+ * One per phone; numbers that asked us to stop are left out.
+ */
+export function suppliersFor(e: EnquiryInfo, leads: { lead: SupplierLead; stage: string }[], consents: WhatsAppConsent[]): SupplierLead[] {
+  const place = cityWords(e.city), seen = new Set(consents.filter(c => c.action === 'OPT_OUT').map(c => c.phone));
+  const optedIn = consents.filter(c => c.action === 'OPT_IN').map((c): SupplierLead => ({
+    id: `optin-${c.phone}`, phone: c.phone, businessName: c.name, serviceType: OPT_IN_TYPE[c.category ?? ''] ?? '', city: c.city,
+    locality: [c.city, c.pincode].filter(Boolean).join(' '), optedIn: true,
+  }));
+  const usable = leads.filter(v => !['NOT_INTERESTED', 'INVALID'].includes(v.stage)).map(v => v.lead);
+  return [...optedIn, ...usable].filter(l => l.serviceType === e.serviceType && !!l.city?.trim() && place.includes(cityWords(l.city)))
+    .filter(l => !seen.has(l.phone) && !!seen.add(l.phone));
 }
 
 export const rupees = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 });

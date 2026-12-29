@@ -56,7 +56,8 @@ export default function EnquiryMessageModal({ row, token, onSave, onClose }: {
   useEffect(() => {
     if (kind !== 'supplier' || suppliers) return;
     let gone = false;
-    adminApi.listVendorLeads(token).then(d => { if (!gone) { setSuppliers(suppliersFor(row, d.leads ?? [])); setSupplierError(''); } })
+    Promise.all([adminApi.listVendorLeads(token), adminApi.listWhatsAppConsents(token)])
+      .then(([d, consents]) => { if (!gone) { setSuppliers(suppliersFor(row, d.leads ?? [], consents ?? [])); setSupplierError(''); } })
       .catch(e => { if (!gone) setSupplierError(e?.response?.data?.detail || 'Could not load the vendor leads'); });
     return () => { gone = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -155,14 +156,14 @@ export default function EnquiryMessageModal({ row, token, onSave, onClose }: {
           onChange={e => setEdited(e.target.value)} />
         {asking && (
           <div style={{ border: '1px solid #f0f0f0', borderRadius: 8, padding: 12 }}>
-            <Text strong>Send to{suppliers?.length ? ` (${suppliers.length} in your vendor leads)` : ''}</Text>
+            <Text strong>Send to{suppliers?.length ? ` (${suppliers.length} in your vendor leads and opt-ins)` : ''}</Text>
             {supplierError && <Alert type="error" showIcon message={supplierError} style={{ marginTop: 8 }} />}
             {!suppliers && !supplierError && <div><Text type="secondary">Looking in your vendor leads…</Text></div>}
             {suppliers?.length === 0 && <div><Text type="secondary">No vendor leads for this service in {row.city} yet. Type a number below, or add suppliers on the Vendor Leads page.</Text></div>}
             <div style={{ maxHeight: 260, overflowY: 'auto' }}>
               {suppliers?.map(l => (
                 <div key={l.id} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f5f5f5' }}>
-                  <div style={{ minWidth: 160, flex: 1 }}><Text>{l.businessName || l.phone}</Text>{opened.includes(l.phone) && <Text type="success"> · opened</Text>}
+                  <div style={{ minWidth: 160, flex: 1 }}><Text>{l.businessName || l.phone}</Text>{l.optedIn && <Text type="success"> · opted in</Text>}{opened.includes(l.phone) && <Text type="success"> · opened</Text>}
                     <br /><Text type="secondary" style={{ fontSize: 12 }}>{[l.phone, l.locality || l.city].filter(Boolean).join(' · ')}</Text></div>
                   <Space>
                     <Button icon={<PhoneOutlined />} href={`tel:${l.phone}`}>Call</Button>
