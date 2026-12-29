@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, DatePicker, Input, InputNumber, Modal, Radio, Select, Space, Typography, message } from 'antd';
-import { CloseOutlined, WhatsAppOutlined } from '@ant-design/icons';
+import { CloseOutlined, PhoneOutlined, WhatsAppOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { adminApi, type FixedPriceRow } from '../lib/api';
+import { isValidPhone, phoneError, sanitizePhone } from './PhoneInput';
 import {
-  advancePct, choices, deliveryFee, estimate, guessLines, hasPriceList, lineFor, rupees, timesUnit, writeMessage,
-  type EnquiryInfo, type Lang, type Line, type MessageKind,
+  advancePct, choices, deliveryFee, estimate, guessLines, hasPriceList, lineFor, rupees, suppliersFor, timesUnit, writeMessage,
+  type EnquiryInfo, type Lang, type Line, type MessageKind, type SupplierLead,
 } from '../lib/enquiryQuote';
 
 const { Text } = Typography;
@@ -33,6 +34,10 @@ export default function EnquiryMessageModal({ row, token, onSave, onClose }: {
   const [cost, setCost] = useState(0);
   const [kind, setKind] = useState<MessageKind>('hello');
   const [lang, setLang] = useState<Lang>('en');
+  const [suppliers, setSuppliers] = useState<SupplierLead[] | null>(null);
+  const [supplierError, setSupplierError] = useState('');
+  const [opened, setOpened] = useState<string[]>([]);
+  const [other, setOther] = useState('');
   const [edited, setEdited] = useState<string | null>(null);
 
   useEffect(() => {
@@ -48,6 +53,15 @@ export default function EnquiryMessageModal({ row, token, onSave, onClose }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [row.id, token, listed]);
 
+  useEffect(() => {
+    if (kind !== 'supplier' || suppliers) return;
+    let gone = false;
+    adminApi.listVendorLeads(token).then(d => { if (!gone) { setSuppliers(suppliersFor(row, d.leads ?? [])); setSupplierError(''); } })
+      .catch(e => { if (!gone) setSupplierError(e?.response?.data?.detail || 'Could not load the vendor leads'); });
+    return () => { gone = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, suppliers, row.id, token]);
+
   const est = useMemo(() => estimate(row.serviceType, lines, delivery, date, prices), [row.serviceType, lines, delivery, date, prices]);
   const total = listed ? (lines.length ? est.total : 0) : typed;
   const written = writeMessage(kind, lang, { ...row, eventDate: date }, lines, est, typed);
@@ -56,8 +70,8 @@ export default function EnquiryMessageModal({ row, token, onSave, onClose }: {
   const ready = !noPrice && !!text.trim() && !loading;
   const beforeGst = listed ? total - est.gst : total;
   const change = (i: number, part: Partial<Line>) => setLines(ls => ls.map((l, n) => (n === i ? { ...l, ...part } : l)));
-  // A supplier is chosen inside WhatsApp, so that message has no number.
-  const to = kind === 'supplier' ? '' : row.phone.replace(/\D/g, '');
+  const asking = kind === 'supplier';
+  const chat = (phone: string) => (ready ? `https://wa.me/${phone.replace(/\D/g, '')}?text=${encodeURIComponent(text)}` : undefined);
   const quote = `Estimate ${rupees(total)}`;
   const note = [(row.note ?? '').replace(/\s*Estimate ₹[\d,.]*\d/g, '').trim(), quote].filter(Boolean).join(' ');
 
@@ -139,16 +153,43 @@ export default function EnquiryMessageModal({ row, token, onSave, onClose }: {
           action={<Button size="small" onClick={() => setEdited(null)}>Write it again</Button>} />}
         <Input.TextArea aria-label="Message text" value={noPrice ? '' : text} disabled={noPrice} autoSize={{ minRows: 6, maxRows: 16 }} maxLength={1500}
           onChange={e => setEdited(e.target.value)} />
+        {asking && (
+          <div style={{ border: '1px solid #f0f0f0', borderRadius: 8, padding: 12 }}>
+            <Text strong>Send to{suppliers?.length ? ` (${suppliers.length} in your vendor leads)` : ''}</Text>
+            {supplierError && <Alert type="error" showIcon message={supplierError} style={{ marginTop: 8 }} />}
+            {!suppliers && !supplierError && <div><Text type="secondary">Looking in your vendor leads…</Text></div>}
+            {suppliers?.length === 0 && <div><Text type="secondary">No vendor leads for this service in {row.city} yet. Type a number below, or add suppliers on the Vendor Leads page.</Text></div>}
+            <div style={{ maxHeight: 260, overflowY: 'auto' }}>
+              {suppliers?.map(l => (
+                <div key={l.id} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f5f5f5' }}>
+                  <div style={{ minWidth: 160, flex: 1 }}><Text>{l.businessName || l.phone}</Text>{opened.includes(l.phone) && <Text type="success"> · opened</Text>}
+                    <br /><Text type="secondary" style={{ fontSize: 12 }}>{[l.phone, l.locality || l.city].filter(Boolean).join(' · ')}</Text></div>
+                  <Space>
+                    <Button icon={<PhoneOutlined />} href={`tel:${l.phone}`}>Call</Button>
+                    <Button type="primary" icon={<WhatsAppOutlined />} disabled={!ready} target="_blank" rel="noopener noreferrer" href={chat(l.phone)}
+                      onClick={() => setOpened(o => [...o, l.phone])}>WhatsApp</Button>
+                  </Space>
+                </div>
+              ))}
+            </div>
+            <Space wrap style={{ marginTop: 10 }}>
+              <Input addonBefore="+91" inputMode="numeric" aria-label="Another supplier number" placeholder="Another number" style={{ width: 210 }}
+                value={other} status={other && phoneError(other) ? 'error' : ''} onChange={e => setOther(sanitizePhone(e.target.value))} />
+              <Button icon={<WhatsAppOutlined />} disabled={!ready || !isValidPhone(other)} target="_blank" rel="noopener noreferrer"
+                href={isValidPhone(other) ? chat(`91${other}`) : undefined}>WhatsApp</Button>
+            </Space>
+          </div>
+        )}
         <Space wrap>
-          <Button type="primary" icon={<WhatsAppOutlined />} disabled={!ready} target="_blank" rel="noopener noreferrer"
-            href={ready ? `https://wa.me/${to}?text=${encodeURIComponent(text)}` : undefined}>Open WhatsApp</Button>
+          {!asking && <Button type="primary" icon={<WhatsAppOutlined />} disabled={!ready} target="_blank" rel="noopener noreferrer"
+            href={chat(row.phone)}>Open WhatsApp</Button>}
           <Button disabled={!ready} onClick={copy}>Copy message</Button>
-          {row.email && kind !== 'supplier' && <Button disabled={!ready}
+          {row.email && !asking && <Button disabled={!ready}
             href={ready ? `mailto:${row.email}?subject=${encodeURIComponent('Your BhramanKaro request')}&body=${encodeURIComponent(text)}` : undefined}>Email</Button>}
-          {row.status === 'NEW' && <Button onClick={() => onSave({ status: 'CONTACTED' })}>Mark as contacted</Button>}
+          {row.status === 'NEW' && !asking && <Button onClick={() => onSave({ status: 'CONTACTED' })}>Mark as contacted</Button>}
         </Space>
         <Text type="secondary" style={{ fontSize: 12 }}>
-          {kind === 'supplier' ? 'WhatsApp opens and you choose the supplier. The customer’s name and number are not in this message.' : 'WhatsApp opens with this message. Check it, then press send.'}
+          {asking ? 'WhatsApp opens for that supplier; press send there. The customer’s name and number are not in this message.' : 'WhatsApp opens with this message. Check it, then press send.'}
         </Text>
       </Space>
     </Modal>

@@ -80,6 +80,19 @@ export function estimate(type: string, lines: Line[], delivery: number, date: st
   return { subtotal, dateCharge, dateReason: muhurat >= weekend ? 'Muhurat day' : 'Weekend', delivery, gst, total, advance: Math.round(total * advancePct(type) / 100) };
 }
 
+export type SupplierLead = { id: string; phone: string; businessName?: string; serviceType: string; city?: string; locality?: string };
+
+const cityWords = (s: string) => ` ${s.toLowerCase().replace(/[^a-z\u0900-\u097f]+/g, ' ').trim()} `
+  .replace(' bengaluru ', ' bangalore ').replace(' new delhi ', ' delhi ').replace(' bombay ', ' mumbai ');
+
+/** Vendor leads for the same service in the customer's city ('Powai, Mumbai 400076' is in 'Mumbai'), one per phone. */
+export function suppliersFor(e: EnquiryInfo, leads: { lead: SupplierLead; stage: string }[]): SupplierLead[] {
+  const place = cityWords(e.city), seen = new Set<string>();
+  return leads.filter(({ lead, stage }) => lead.serviceType === e.serviceType && !['NOT_INTERESTED', 'INVALID'].includes(stage)
+    && !!lead.city?.trim() && place.includes(cityWords(lead.city)))
+    .map(v => v.lead).filter(l => !seen.has(l.phone) && !!seen.add(l.phone));
+}
+
 export const rupees = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
