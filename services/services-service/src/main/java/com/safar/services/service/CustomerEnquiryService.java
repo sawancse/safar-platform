@@ -38,9 +38,9 @@ public class CustomerEnquiryService {
     private final ResilientKafkaService kafka;
 
     public record Request(String name, String phone, String serviceType, String city, LocalDate eventDate, String message,
-                          UUID listingId, String page, String utmSource, String utmMedium, String utmCampaign) {}
+                          UUID listingId, String page, String utmSource, String utmMedium, String utmCampaign, String email) {}
 
-    public record Enquiry(long id, String name, String phone, String serviceType, String city, LocalDate eventDate,
+    public record Enquiry(long id, String name, String phone, String email, String serviceType, String city, LocalDate eventDate,
                           String message, String vendor, String page, String utmSource, String utmMedium, String utmCampaign,
                           String status, String note, OffsetDateTime contactedAt, OffsetDateTime createdAt) {}
 
@@ -52,6 +52,7 @@ public class CustomerEnquiryService {
         if (r.serviceType() == null || !NEEDS.contains(r.serviceType())) throw new IllegalArgumentException("Please choose what you need");
         String city = WhatsAppConsentService.clean(r.city(), 80);
         if (city == null) throw new IllegalArgumentException("Please enter your city or area");
+        String email = WhatsAppConsentService.email(r.email());      // optional
         LocalDate today = LocalDate.now(IST);
         if (r.eventDate() != null && (r.eventDate().isBefore(today) || r.eventDate().isAfter(today.plusYears(2)))) {
             throw new IllegalArgumentException("Please choose a date from today onwards");
@@ -74,14 +75,15 @@ public class CustomerEnquiryService {
         String page = WhatsAppConsentService.clean(r.page(), 200);
         String source = WhatsAppConsentService.clean(r.utmSource(), 60);
         Long id = jdbc.queryForObject("insert into services.customer_enquiries (name, phone, service_type, city, event_date, message, "
-                        + "service_listing_id, page, utm_source, utm_medium, utm_campaign) values (?,?,?,?,?,?,?,?,?,?,?) returning id",
+                        + "service_listing_id, page, utm_source, utm_medium, utm_campaign, email) values (?,?,?,?,?,?,?,?,?,?,?,?) returning id",
                 Long.class, name, phone, r.serviceType(), city, r.eventDate(), message, vendor.isEmpty() ? null : r.listingId(), page,
-                source, WhatsAppConsentService.clean(r.utmMedium(), 60), WhatsAppConsentService.clean(r.utmCampaign(), 60));
+                source, WhatsAppConsentService.clean(r.utmMedium(), 60), WhatsAppConsentService.clean(r.utmCampaign(), 60), email);
 
         Map<String, Object> event = new LinkedHashMap<>();
         event.put("id", id);
         event.put("name", name);
         event.put("phone", phone);
+        event.put("email", email == null ? "" : email);
         event.put("serviceType", r.serviceType());
         event.put("city", city);
         event.put("eventDate", r.eventDate() == null ? "" : r.eventDate().toString());
@@ -101,7 +103,7 @@ public class CustomerEnquiryService {
         return jdbc.query("select e.*, l.business_name as vendor from services.customer_enquiries e "
                 + "left join services.service_listings l on l.id = e.service_listing_id "
                 + "order by (e.status = 'NEW') desc, e.id desc limit 500", (rs, i) -> new Enquiry(
-                rs.getLong("id"), rs.getString("name"), rs.getString("phone"), rs.getString("service_type"), rs.getString("city"),
+                rs.getLong("id"), rs.getString("name"), rs.getString("phone"), rs.getString("email"), rs.getString("service_type"), rs.getString("city"),
                 rs.getObject("event_date", LocalDate.class), rs.getString("message"), rs.getString("vendor"), rs.getString("page"),
                 rs.getString("utm_source"), rs.getString("utm_medium"), rs.getString("utm_campaign"), rs.getString("status"),
                 rs.getString("note"), rs.getObject("contacted_at", OffsetDateTime.class), rs.getObject("created_at", OffsetDateTime.class)));

@@ -33,6 +33,7 @@ public class CustomerEnquiryConsumer {
             StringBuilder body = new StringBuilder("A customer asked for a call back.\n\n");
             line(body, "Name", n, "name");
             line(body, "Phone", n, "phone");
+            line(body, "Email", n, "email");
             body.append("Needs: ").append(need).append('\n');
             line(body, "City", n, "city");
             line(body, "Date", n, "eventDate");

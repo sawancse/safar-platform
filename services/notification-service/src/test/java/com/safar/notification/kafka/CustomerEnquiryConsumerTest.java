@@ -20,13 +20,14 @@ class CustomerEnquiryConsumerTest {
         consumer.onEnquiry("{\"name\":\"Asha\",\"phone\":\"+919876543210\",\"serviceType\":\"DRIVER_HIRE\",\"city\":\"Supaul\",\"eventDate\":\"\"}");
         ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
         verify(email).send(eq("team@example.com"), eq("New customer request: driver hire in Supaul"), body.capture());
-        assertThat(body.getValue()).contains("Phone: +919876543210").doesNotContain("Date:");
+        assertThat(body.getValue()).contains("Phone: +919876543210").doesNotContain("Date:").doesNotContain("Email:");
     }
 
     @Test
     void typedTextCannotActAsHtml() {
-        consumer.onEnquiry("{\"name\":\"<b>x</b>\",\"phone\":\"+919876543210\",\"serviceType\":\"PANDIT\",\"city\":\"Patna\"}");
+        consumer.onEnquiry("{\"name\":\"<b>x</b>\",\"phone\":\"+919876543210\",\"email\":\"asha@example.com\",\"serviceType\":\"PANDIT\",\"city\":\"Patna\"}");
         verify(email).send(any(), any(), contains("Name: &lt;b&gt;x&lt;/b&gt;<br>"));
+        verify(email).send(any(), any(), contains("Email: asha@example.com"));
     }
 
     @Test

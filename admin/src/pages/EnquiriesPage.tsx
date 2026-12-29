@@ -6,7 +6,7 @@ import { adminApi } from '../lib/api';
 const { Title, Text } = Typography;
 
 type Enquiry = {
-  id: number; name: string; phone: string; serviceType: string; city: string; eventDate?: string; message?: string; vendor?: string;
+  id: number; name: string; phone: string; email?: string; serviceType: string; city: string; eventDate?: string; message?: string; vendor?: string;
   page?: string; utmSource?: string; utmCampaign?: string; status: string; note?: string; createdAt: string;
 };
 
@@ -64,7 +64,7 @@ export default function EnquiriesPage() {
       {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} />}
       <Table<Enquiry> rowKey="id" size="middle" loading={loading} scroll={{ x: 1080 }}
         dataSource={filter ? rows.filter(r => r.status === filter) : rows} columns={[
-          { title: 'Customer', width: 175, render: (_, r) => <><Text strong>{r.name}</Text><br /><Text copyable style={{ whiteSpace: 'nowrap' }}>{r.phone}</Text><br /><Text type="secondary" style={{ fontSize: 12 }}>{asked(r.createdAt)}</Text></> },
+          { title: 'Customer', width: 175, render: (_, r) => <><Text strong>{r.name}</Text><br /><Text copyable style={{ whiteSpace: 'nowrap' }}>{r.phone}</Text><br />{r.email && <><a href={`mailto:${r.email}`} style={{ wordBreak: 'break-all' }}>{r.email}</a><br /></>}<Text type="secondary" style={{ fontSize: 12 }}>{asked(r.createdAt)}</Text></> },
           { title: 'Contact', render: (_, r) => (
             <Space>
               <Button type="primary" icon={<PhoneOutlined />} href={`tel:${r.phone}`}>Call</Button>
