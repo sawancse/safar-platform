@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Input, message, Select, Space, Table, Tag, Typography } from 'antd';
 import { PhoneOutlined, ReloadOutlined, WhatsAppOutlined } from '@ant-design/icons';
 import { adminApi } from '../lib/api';
+import EnquiryMessageModal from '../components/EnquiryMessageModal';
 
 const { Title, Text } = Typography;
 
@@ -24,6 +25,7 @@ export default function EnquiriesPage() {
   const [rows, setRows] = useState<Enquiry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [answering, setAnswering] = useState<number | null>(null);
   const [filter, setFilter] = useState<string | undefined>();
 
   const load = useCallback(() => {
@@ -44,8 +46,7 @@ export default function EnquiriesPage() {
     }
   };
 
-  const hello = (r: Enquiry) => `https://wa.me/${r.phone.replace(/\D/g, '')}?text=${encodeURIComponent(
-    `Hi ${r.name}, this is BhramanKaro. You asked us about ${need(r.serviceType).toLowerCase()} in ${r.city}. How can we help?`)}`;
+  const open = rows.find(r => r.id === answering);
   const waiting = rows.filter(r => r.status === 'NEW').length;
 
   return (
@@ -68,7 +69,7 @@ export default function EnquiriesPage() {
           { title: 'Contact', render: (_, r) => (
             <Space>
               <Button type="primary" icon={<PhoneOutlined />} href={`tel:${r.phone}`}>Call</Button>
-              <Button icon={<WhatsAppOutlined />} href={hello(r)} target="_blank">WhatsApp</Button>
+              <Button icon={<WhatsAppOutlined />} onClick={() => setAnswering(r.id)}>Message & price</Button>
             </Space>
           ) },
           { title: 'Needs', width: 260, render: (_, r) => (
@@ -89,6 +90,7 @@ export default function EnquiriesPage() {
           ) },
           { title: 'Came from', width: 170, render: (_, r) => <><Text>{r.utmSource || 'Website'}</Text>{r.utmCampaign && <> · {r.utmCampaign}</>}<br /><Text type="secondary" ellipsis={{ tooltip: r.page }} style={{ fontSize: 12, maxWidth: 150 }}>{r.page}</Text></> },
         ]} />
+      {open && <EnquiryMessageModal key={open.id} row={open} token={token} onSave={change => save(open, change)} onClose={() => setAnswering(null)} />}
     </div>
   );
 }
