@@ -115,7 +115,7 @@ class Assistant:
         box = ToolBox(self.http, now.date())
         # The date travels with the message, so the fixed instructions stay cached.
         context = f"<context>Today is {now:%A, %Y-%m-%d} in India.{f' Page open: {page}' if page else ''}</context>"
-        messages: list[dict[str, Any]] = [*history, {"role": "user", "content": [
+        messages: list[dict[str, Any]] = [*({"role": m["role"], "content": m["content"]} for m in history), {"role": "user", "content": [
             {"type": "text", "text": context}, {"type": "text", "text": text},
         ]}]
 

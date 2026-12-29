@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from .basic import BasicAssistant
 from .config import Settings
 from .engine import IST, Action, Assistant, AssistantUnavailable, Section
+from .enquiry import EnquiryAssistant
 from .store import MemoryStore, RedisStore, Store
 from .tools import Card
 
@@ -59,7 +60,7 @@ def _assistant() -> Union[Assistant, BasicAssistant]:
     s = get_settings()
     http = httpx.AsyncClient(base_url=s.api_base, timeout=8.0)
     if s.mode == "basic":
-        return BasicAssistant(http)
+        return EnquiryAssistant(http)
     return Assistant(s, anthropic.AsyncAnthropic(timeout=25.0, max_retries=1), http)
 
 

@@ -227,7 +227,7 @@ _DATES = [   # (pattern, order of the groups)
 _DAYS = [("day after tomorrow, parso, परसों", 2), ("tomorrow, kal, कल", 1), ("today, tonight, aaj, आज", 0)]
 _WEEKDAYS = ["monday, somvar, सोमवार", "tuesday, mangalvar, मंगलवार", "wednesday, budhvar, बुधवार", "thursday, guruvar, गुरुवार",
              "friday, shukravar, शुक्रवार", "saturday, shanivar, शनिवार", "sunday, ravivar, रविवार"]
-_PRIVATE = re.compile(r"\b(?:otp|cvv|pin)\b\D{0,15}\d{3,8}\b|(?<!\d)(?:\d[ -]?){12,19}(?!\d)|\b[a-z]{5}\d{4}[a-z]\b", re.I)
+_PRIVATE = re.compile(r"\b(?:otp|cvv|pin(?!\s*-?\s*code))\b\D{0,15}\d{3,8}\b|(?<!\d)(?:\d[ -]?){12,19}(?!\d)|\b[a-z]{5}\d{4}[a-z]\b", re.I)
 
 
 @dataclass(frozen=True)
@@ -382,7 +382,8 @@ def understand(message: str, today: date, before: Need = Need()) -> Need:
 
 
 def _said(history: list[dict[str, Any]]) -> list[str]:
-    return [m["content"][-1]["text"] for m in history if m["role"] == "user" and m["content"][-1]["type"] == "text"]
+    return [m["content"][-1]["text"] for m in history
+            if m["role"] == "user" and m["content"][-1]["type"] == "text" and not m.get("enquiry")]
 
 
 class BasicAssistant:

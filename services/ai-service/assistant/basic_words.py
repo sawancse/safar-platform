@@ -13,7 +13,10 @@ SERVICES: dict[str, tuple[str, str, str]] = {
     "COOK": ("cooks", "कुक", "cook, cooks, chef, chefs, caterer, caterers, catering, rasoiya, halwai, khana banane wala, "
              "कुक, शेफ, रसोइया, हलवाई, कैटरिंग"),
     "APPLIANCE_RENTAL": ("appliance rentals", "किराये के उपकरण", "appliance, appliances, appliance rental, ac on rent, "
-                         "ac rental, fridge on rent, cooler on rent, washing machine on rent, tv on rent"),
+                         "ac rental, fridge on rent, cooler on rent, washing machine on rent, tv on rent, "
+                         "juice dispenser, juice machine, juice dispenser machine, beverage dispenser, coffee machine, tea urn, "
+                         "chafing dish, chafing dishes, tandoor, gas stove, induction, mixer grinder, wet grinder, electric grill, "
+                         "जूस मशीन, जूस डिस्पेंसर, तंदूर, गैस चूल्हा"),
     "DRIVER_HIRE": ("drivers", "ड्राइवर", "driver, drivers, chauffeur, ड्राइवर, ड्राईवर"),
     "VENUE": ("venues", "वेन्यू", "venue, venues, banquet, banquets, banquet hall, banquet halls, marriage hall, wedding hall, "
               "party hall, function hall, shaadi hall, lawn, marriage lawn, marriage garden, wedding venue, "

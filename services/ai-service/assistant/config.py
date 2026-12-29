@@ -40,7 +40,7 @@ class Settings:
             effort=os.getenv("ASSISTANT_EFFORT") or Settings.effort,
             api_base=(os.getenv("ASSISTANT_API_BASE") or Settings.api_base).rstrip("/"),
             redis_url=os.getenv("REDIS_URL", ""),
-            turns_per_chat=_int("ASSISTANT_TURNS_PER_CHAT", Settings.turns_per_chat),
+            turns_per_chat=_int("ASSISTANT_TURNS_PER_CHAT", 50 if mode == "basic" else Settings.turns_per_chat),
             messages_per_visitor=_int("ASSISTANT_MESSAGES_PER_VISITOR", Settings.messages_per_visitor),
             messages_per_day=_int("ASSISTANT_MESSAGES_PER_DAY", Settings.messages_per_day),
         )
