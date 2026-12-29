@@ -16,6 +16,7 @@ type Item = { lead: Lead; stage: string; why: 'FOLLOW_UP' | 'OPENED' | 'NEW'; op
 type Stats = { serviceType: string; leads: number; contacted: number; interested: number; notInterested: number; unanswered: number; joined: number };
 type CallList = {
   followUps: Item[]; fresh: Item[]; newToday: number; dailyNew: number; newLeft: number; today: Record<string, number>; stats: Stats[];
+  cities?: string[];
 };
 
 const OUTCOME: Record<string, string> = {
@@ -168,7 +169,7 @@ export default function VendorCallList({ token, types, openWhatsApp, errMsg }: {
       <Space wrap style={{ marginBottom: 12 }}>
         <Select allowClear placeholder="All services" style={{ width: 190 }} value={type} onChange={setType} options={types} />
         <Select allowClear placeholder="All cities" style={{ width: 150 }} value={city} onChange={setCity}
-                options={['Hyderabad', 'Bangalore', 'New Delhi'].map(c => ({ value: c, label: c }))} />
+                showSearch options={(data.cities ?? []).map(c => ({ value: c, label: c }))} />
         <Button icon={<ReloadOutlined />} onClick={load}>Refresh</Button>
       </Space>
 

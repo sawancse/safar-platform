@@ -120,4 +120,15 @@ class VendorCallListServiceTest {
         assertThat(build(List.of(a, b, c, d)).stats())
                 .containsExactly(new VendorCallListService.TypeStats("VENUE", 4, 3, 1, 1, 1, 0));
     }
+
+    @Test
+    void theCityFilterOffersEveryCityOnTheList() {
+        VendorLead a = lead("APPLIANCE_RENTAL"), b = lead("APPLIANCE_RENTAL"), c = lead("VENUE"), none = lead("VENUE");
+        a.setCity("Mumbai");
+        b.setCity("mumbai ");
+        none.setCity(null);
+        var list = VendorCallListService.build(List.of(a, b, c, none), Map.of(), Set.of(), null, "Mumbai", DAY, Map.of());
+        assertThat(list.cities()).containsExactly("Hyderabad", "Mumbai");      // still all of them while one is chosen
+        assertThat(list.fresh()).extracting(i -> i.lead().getId()).containsExactly(a.getId(), b.getId());
+    }
 }

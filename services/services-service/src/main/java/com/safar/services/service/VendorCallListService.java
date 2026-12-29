@@ -51,7 +51,7 @@ public class VendorCallListService {
                             int unanswered, int joined) {}
 
     public record CallList(List<Item> followUps, List<Item> fresh, int newToday, int dailyNew, int newLeft,
-                           Map<Outcome, Long> today, List<TypeStats> stats) {}
+                           Map<Outcome, Long> today, List<TypeStats> stats, List<String> cities) {}
 
     @Transactional(readOnly = true)
     public CallList today(String serviceType, String city) {
@@ -89,7 +89,7 @@ public class VendorCallListService {
             count(stats.computeIfAbsent(l.getServiceType(), k -> new int[6]), l, v.stage());
             if (FINISHED.contains(v.stage()) || saidNo.contains(l.getPhone()) || vendors.contains(last10(l.getPhone()))) continue;
             if (serviceType != null && !serviceType.isBlank() && !serviceType.equalsIgnoreCase(l.getServiceType())) continue;
-            if (city != null && !city.isBlank() && !city.trim().equalsIgnoreCase(l.getCity())) continue;
+            if (city != null && !city.isBlank() && (l.getCity() == null || !city.trim().equalsIgnoreCase(l.getCity().trim()))) continue;
             if (l.getFollowUpOn() != null) {
                 if (!l.getFollowUpOn().isAfter(day)) followUps.add(new Item(l, v.stage(), "FOLLOW_UP", v.openedAt()));
             } else if (!contacted.contains(l.getPhone())) {
@@ -107,7 +107,14 @@ public class VendorCallListService {
                 done, stats.entrySet().stream().map(e -> {
                     int[] n = e.getValue();
                     return new TypeStats(e.getKey(), n[0], n[1], n[2], n[3], n[4], n[5]);
-                }).toList());
+                }).toList(), cities(leads));
+    }
+
+    /** Every city on the list, for the filter. The filter ignores capitals, so "mumbai" and "Mumbai" are one. */
+    static List<String> cities(List<VendorLead> leads) {
+        Set<String> all = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        leads.stream().map(VendorLead::getCity).filter(c -> c != null && !c.isBlank()).map(String::trim).forEach(all::add);
+        return List.copyOf(all);
     }
 
     private static void count(int[] n, VendorLead l, String stage) {
