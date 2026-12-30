@@ -16,9 +16,6 @@ const eventStatusColor: Record<string, string> = {
   INQUIRY: 'default', QUOTED: 'orange', CONFIRMED: 'blue',
   ADVANCE_PAID: 'cyan', IN_PROGRESS: 'purple', COMPLETED: 'green', CANCELLED: 'red',
 };
-const subStatusColor: Record<string, string> = {
-  ACTIVE: 'green', PAUSED: 'orange', CANCELLED: 'red', EXPIRED: 'default',
-};
 const verifyColor: Record<string, string> = {
   PENDING: 'orange', VERIFIED: 'green', REJECTED: 'red', SUSPENDED: 'volcano',
 };
@@ -141,7 +138,6 @@ export default function CooksPage() {
   const [chefs, setChefs]         = useState<any[]>([]);
   const [bookings, setBookings]   = useState<any[]>([]);
   const [events, setEvents]       = useState<any[]>([]);
-  const [subs, setSubs]           = useState<any[]>([]);
   const [loading, setLoading]     = useState(true);
   const [search, setSearch]       = useState('');
   const [assignModal, setAssignModal] = useState<{ visible: boolean; type: 'booking' | 'event'; id: string } | null>(null);
@@ -172,13 +168,11 @@ export default function CooksPage() {
       adminApi.getChefs(token).then((d: any) => d?.content || []),
       adminApi.getChefBookings(token).then((d: any) => d?.content || d || []),
       adminApi.getChefEvents(token).then((d: any) => d?.content || d || []),
-      adminApi.getChefSubscriptions(token).then((d: any) => d?.content || d || []),
       adminApi.getDishCatalog(token),
-    ]).then(([c, b, e, s, d]) => {
+    ]).then(([c, b, e, d]) => {
       setChefs(Array.isArray(c) ? c : []);
       setBookings(Array.isArray(b) ? b : []);
       setEvents(Array.isArray(e) ? e : []);
-      setSubs(Array.isArray(s) ? s : []);
       setDishes(Array.isArray(d) ? d : []);
     }).finally(() => setLoading(false));
   };
@@ -752,7 +746,7 @@ export default function CooksPage() {
     },
     { title: 'Date', dataIndex: 'serviceDate', width: 100, sorter: (a: any, b: any) => (a.serviceDate || '').localeCompare(b.serviceDate || '') },
     { title: 'Time', dataIndex: 'serviceTime', width: 70 },
-    { title: 'Meal', dataIndex: 'mealType', width: 80, render: (v: string) => <Tag>{v}</Tag> },
+    { title: 'Meal', dataIndex: 'mealType', width: 80, render: (v: string, r: any) => <>{r.serviceType === 'MONTHLY' && <Tag color="purple">ONE MONTH</Tag>}{v && <Tag>{v}</Tag>}</> },
     { title: 'Guests', dataIndex: 'guestsCount', width: 65 },
     { title: 'Total', dataIndex: 'totalAmountPaise', width: 90, render: (v: number) => v ? <Text strong>{INR(v)}</Text> : '—', sorter: (a: any, b: any) => (a.totalAmountPaise || 0) - (b.totalAmountPaise || 0) },
     { title: 'Payment', key: 'paymentView', width: 150,
@@ -1006,19 +1000,6 @@ export default function CooksPage() {
     },
   ];
 
-  // ── Subscription columns ──
-  const subCols: ColumnsType<any> = [
-    { title: 'Ref', dataIndex: 'subscriptionRef', width: 120, render: (v: string) => <Text copyable={{ text: v }} style={{ fontSize: 12, fontFamily: 'monospace' }}>{v}</Text> },
-    { title: 'Chef', dataIndex: 'chefName', width: 140, ellipsis: true },
-    { title: 'Customer', dataIndex: 'customerName', width: 140, ellipsis: true },
-    { title: 'Plan', dataIndex: 'plan', width: 100, render: (p: string) => <Tag>{p}</Tag> },
-    { title: 'Monthly', dataIndex: 'monthlyRatePaise', width: 100, render: (v: number) => v ? INR(v) : '—' },
-    { title: 'Start', dataIndex: 'startDate', width: 100 },
-    { title: 'End', dataIndex: 'endDate', width: 100 },
-    { title: 'Status', dataIndex: 'status', width: 100,
-      render: (s: string) => <Tag color={subStatusColor[s] ?? 'default'}>{s}</Tag> },
-  ];
-
   // ── Expandable row for bookings ──
   const bookingExpandable = {
     expandedRowRender: (r: any) => {
@@ -1133,7 +1114,6 @@ export default function CooksPage() {
         <Col span={5}><Card size="small"><Statistic title="Total Chefs" value={chefs.length} prefix={<FireOutlined />} /></Card></Col>
         <Col span={5}><Card size="small"><Statistic title="Active Bookings" value={activeBookings} prefix={<CalendarOutlined />} valueStyle={{ color: '#1890ff' }} /></Card></Col>
         <Col span={4}><Card size="small"><Statistic title="Events" value={events.length} prefix={<TeamOutlined />} /></Card></Col>
-        <Col span={5}><Card size="small"><Statistic title="Subscriptions" value={subs.length} valueStyle={{ color: '#52c41a' }} /></Card></Col>
         <Col span={5}><Card size="small"><Statistic title="Total Revenue" value={INR(totalRevenue)} valueStyle={{ color: '#f97316', fontWeight: 700 }} /></Card></Col>
       </Row>
 
@@ -1250,11 +1230,6 @@ export default function CooksPage() {
               </div>
             );
           })(),
-        },
-        {
-          key: 'subscriptions', label: `Subscriptions (${subs.length})`,
-          children: <Table columns={subCols} dataSource={subs} rowKey="id" scroll={{ x: 900 }}
-            pagination={{ pageSize: 20 }} locale={{ emptyText: 'No subscriptions yet' }} />,
         },
         {
           key: 'dishes', label: `Dish Catalog (${dishes.length})`,

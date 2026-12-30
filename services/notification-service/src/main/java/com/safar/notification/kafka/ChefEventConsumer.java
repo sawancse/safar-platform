@@ -274,11 +274,12 @@ public class ChefEventConsumer {
     private void handleReminder(String bookingId, String customerId, String chefId,
                                  String chefName, String customerName, String bookingRef,
                                  String serviceDate, String serviceTime, String mealType, EmailContext ctx) {
+        String at = serviceTime == null || serviceTime.isBlank() ? "" : " at " + serviceTime;
         if (customerId != null) {
             inAppNotificationService.create(
                     UUID.fromString(customerId),
                     "Reminder: Cook Arriving Tomorrow",
-                    "Your cook " + chefName + " will arrive tomorrow (" + serviceDate + ") at " + serviceTime + " for " + mealType + ". Booking: " + bookingRef,
+                    "Your cook " + chefName + " will arrive tomorrow (" + serviceDate + ")" + at + " for " + mealType + ". Booking: " + bookingRef,
                     "CHEF_BOOKING_REMINDER", bookingId, "CHEF_BOOKING");
 
             sendHtmlEmail(customerId, "Reminder: Cook Tomorrow — " + bookingRef,
@@ -289,7 +290,7 @@ public class ChefEventConsumer {
             inAppNotificationService.create(
                     UUID.fromString(chefId),
                     "Reminder: Booking Tomorrow",
-                    "You have a booking " + bookingRef + " with " + customerName + " tomorrow (" + serviceDate + ") at " + serviceTime + ".",
+                    "You have a booking " + bookingRef + " with " + customerName + " tomorrow (" + serviceDate + ")" + at + ".",
                     "CHEF_BOOKING_REMINDER", bookingId, "VENDOR_BOOKING");
 
             sendHtmlEmail(chefId, "Reminder: Booking Tomorrow — " + bookingRef,

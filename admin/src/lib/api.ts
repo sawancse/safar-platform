@@ -437,10 +437,6 @@ export const adminApi = {
     return axios.get(`${BASE}/chef-events/admin/all?size=200&sort=createdAt,desc`, { headers: authHeaders(token) }).then(r => r.data).catch(() => ({ content: [] }));
   },
 
-  getChefSubscriptions(token: string) {
-    return axios.get(`${BASE}/chef-subscriptions/admin/all?size=200&sort=createdAt,desc`, { headers: authHeaders(token) }).then(r => r.data).catch(() => ({ content: [] }));
-  },
-
   assignChefToBooking(bookingId: string, chefId: string, token: string) {
     return axios.post(`${BASE}/chef-bookings/admin/${bookingId}/assign?chefId=${chefId}`, null, { headers: authHeaders(token) }).then(r => r.data);
   },

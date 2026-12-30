@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -65,13 +66,14 @@ public class ChefBookingService {
         int guests = req.guestsCount() != null ? req.guestsCount() : 1;
         int meals = req.numberOfMeals() != null ? req.numberOfMeals() : 1;
 
+        if (guests < 1 || meals < 1) throw new IllegalArgumentException("Guests and meals must be at least 1");
+
         // Calculate total: use menu price if menuId provided, otherwise chef's daily rate
         ServiceType svcType = req.serviceType() != null ? ServiceType.valueOf(req.serviceType()) : ServiceType.DAILY;
         long totalAmountPaise;
         String menuName = null;
-        if (req.menuId() != null) {
-            ChefMenu menu = menuRepo.findById(req.menuId())
-                    .orElseThrow(() -> new IllegalArgumentException("Menu not found"));
+        if (req.menuId() != null && svcType != ServiceType.MONTHLY) {   // a month has one price, never a menu's
+            ChefMenu menu = menuOf(chef.getId(), req.menuId());
             totalAmountPaise = menu.getPricePerPlatePaise() * guests * meals;
             menuName = menu.getName();
         } else {
@@ -97,7 +99,7 @@ public class ChefBookingService {
                 .serviceTime(req.serviceTime())
                 .guestsCount(guests)
                 .numberOfMeals(meals)
-                .menuId(req.menuId())
+                .menuId(svcType == ServiceType.MONTHLY ? null : req.menuId())
                 .menuName(menuName)
                 .specialRequests(req.specialRequests())
                 .address(req.address())
@@ -121,6 +123,12 @@ public class ChefBookingService {
         homeJobs.send("chef.booking.created", saved);
 
         return saved;
+    }
+
+    /** Only the cook's own menu: another cook's cheaper one must not set the price. */
+    private ChefMenu menuOf(UUID chefId, UUID menuId) {
+        return menuRepo.findById(menuId).filter(m -> m.getChefId().equals(chefId))
+                .orElseThrow(() -> new IllegalArgumentException("Menu not found"));
     }
 
     /** Without a menu: the cook's own rate. */
@@ -408,6 +416,10 @@ public class ChefBookingService {
         if (booking.getStatus() != ChefBookingStatus.CONFIRMED && booking.getStatus() != ChefBookingStatus.IN_PROGRESS) {
             throw new IllegalArgumentException("Booking must be CONFIRMED or IN_PROGRESS to complete");
         }
+        if (booking.getServiceType() == ServiceType.MONTHLY && booking.getServiceDate() != null
+                && LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).isBefore(booking.getServiceDate().plusDays(27))) {
+            throw new IllegalArgumentException("The month is not over yet. If it ended early, please call BhramanKaro");
+        }
 
         booking.setStatus(ChefBookingStatus.COMPLETED);
         booking.setCompletedAt(OffsetDateTime.now());
@@ -487,26 +499,26 @@ public class ChefBookingService {
         boolean recalculate = false;
         if (req.guestsCount() != null) { booking.setGuestsCount(req.guestsCount()); recalculate = true; }
         if (req.numberOfMeals() != null) { booking.setNumberOfMeals(req.numberOfMeals()); recalculate = true; }
-        if (req.menuId() != null) { booking.setMenuId(req.menuId()); recalculate = true; }
+        if (req.menuId() != null && booking.getServiceType() != ServiceType.MONTHLY) { booking.setMenuId(req.menuId()); recalculate = true; }
 
         if (recalculate) {
             int guests = booking.getGuestsCount() != null ? booking.getGuestsCount() : 1;
             int meals = booking.getNumberOfMeals() != null ? booking.getNumberOfMeals() : 1;
+            if (guests < 1 || meals < 1) throw new IllegalArgumentException("Guests and meals must be at least 1");
 
             long payoutBefore = VendorPayout.defaultFor(CookHomeJobs.asEvent(booking));
             // Save previous total for audit
             booking.setPreviousTotalPaise(booking.getTotalAmountPaise());
 
+            if (booking.getChefId() == null) {
+                throw new IllegalStateException("We are finding another cook for you. Please contact us to change this booking");
+            }
             long totalAmountPaise;
             if (booking.getMenuId() != null) {
-                ChefMenu menu = menuRepo.findById(booking.getMenuId())
-                        .orElseThrow(() -> new IllegalArgumentException("Menu not found"));
+                ChefMenu menu = menuOf(booking.getChefId(), booking.getMenuId());
                 totalAmountPaise = menu.getPricePerPlatePaise() * guests * meals;
                 booking.setMenuName(menu.getName());
             } else {
-                if (booking.getChefId() == null) {
-                    throw new IllegalStateException("We are finding another cook for you. Please contact us to change this booking");
-                }
                 ChefProfile chef = chefProfileRepo.findById(booking.getChefId())
                         .orElseThrow(() -> new IllegalArgumentException("Chef not found"));
                 totalAmountPaise = rateTotal(chef, booking.getServiceType(), guests, meals);
@@ -523,6 +535,7 @@ public class ChefBookingService {
             // What was actually paid so far (immutable on modify)
             long alreadyPaid = booking.getAdvancePaidPaise() != null ? booking.getAdvancePaidPaise() : 0;
             boolean hasPaid = "ADVANCE_PAID".equals(booking.getPaymentStatus())
+                    || "ADDITIONAL_PAYMENT_REQUIRED".equals(booking.getPaymentStatus())   // changed before
                     || "PAID".equals(booking.getPaymentStatus())
                     || "FULLY_PAID".equals(booking.getPaymentStatus());
 

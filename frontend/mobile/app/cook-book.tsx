@@ -153,11 +153,13 @@ export default function CookBookScreen() {
     }
     setSubmitting(true);
     try {
-      const sub = await api.createChefSubscription({
+      // Answers with the one-month booking: it starts only after the advance is paid
+      const booking = await api.createChefSubscription({
         chefId, serviceType: 'MONTHLY', plan, mealsPerDay: Number(mealsPerDay), schedule, startDate,
-        dietaryPreferences, mealType, address, city, locality, pincode, customerName, customerPhone, specialRequests,
+        dietaryPreferences, mealTypes: mealType, address, city, locality, pincode, customerName, customerPhone, specialRequests,
       }, token);
-      setDone({ ...sub, isSubscription: true });
+      const order = await api.createCookPaymentOrder(booking.id, booking.advanceAmountPaise, token);
+      setPayOrder({ order, booking });
     } catch (e: any) {
       Alert.alert('Subscription failed', e.message ?? 'Please try again.');
     } finally {
@@ -209,7 +211,7 @@ export default function CookBookScreen() {
         serviceType: 'MONTHLY', chefId, chefName,
         summary: `${plan} · ${mealsPerDay} meal(s)/day · from ${startDate}`,
         estTotalPaise: chef?.monthlyRatePaise ?? 0,
-        payload: { chefId, serviceType: 'MONTHLY', plan, mealsPerDay: Number(mealsPerDay), schedule, startDate, dietaryPreferences, mealType, address, city, locality, pincode, customerName, customerPhone, specialRequests },
+        payload: { chefId, serviceType: 'MONTHLY', plan, mealsPerDay: Number(mealsPerDay), schedule, startDate, dietaryPreferences, mealTypes: mealType, address, city, locality, pincode, customerName, customerPhone, specialRequests },
       });
     } else {
       if (!eventDate) { Alert.alert('Pick a date', 'Choose an event date.'); return; }
@@ -260,14 +262,12 @@ export default function CookBookScreen() {
       <View style={styles.center}>
         <Stack.Screen options={{ title: 'Booked' }} />
         <Text style={styles.successIcon}>✅</Text>
-        <Text style={styles.successTitle}>{done.isEvent ? 'Event request sent!' : done.isSubscription ? 'Subscription created!' : 'Booking confirmed!'}</Text>
+        <Text style={styles.successTitle}>{done.isEvent ? 'Event request sent!' : 'Advance paid!'}</Text>
         {done.bookingRef ? <Text style={styles.successRef}>Ref: {done.bookingRef}</Text> : null}
         <Text style={styles.successMsg}>
           {done.isEvent
             ? 'The cook/caterer will review your event and send a quote. Track it in My Bookings.'
-            : done.isSubscription
-            ? 'Your monthly cook subscription is set up. Manage it under the Subscriptions tab.'
-            : 'Your cook is booked. The balance is payable after the service.'}
+            : 'We are asking the cook to confirm. The balance is payable later.'}
         </Text>
         <TouchableOpacity style={styles.primaryBtn} onPress={() => router.replace('/cook-bookings')}>
           <Text style={styles.primaryBtnText}>View my bookings</Text>

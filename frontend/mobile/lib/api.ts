@@ -1569,9 +1569,6 @@ export const api = {
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     });
   },
-  getMyChefSubscriptions(token: string) {
-    return apiFetch<any[]>('/api/v1/chef-subscriptions/my', { headers: { Authorization: `Bearer ${token}` } });
-  },
   getShoppingList(menuId: string, guests: number) {
     return apiFetch<any>(`/api/v1/chefs/menus/${menuId}/shopping-list?guests=${guests}`);
   },

@@ -9,7 +9,6 @@ public record CreateSubscriptionRequest(
         Integer mealsPerDay,
         String mealTypes,
         String schedule,
-        Long monthlyRatePaise,
         LocalDate startDate,
         String address,
         String city,
@@ -17,5 +16,6 @@ public record CreateSubscriptionRequest(
         String pincode,
         String specialRequests,
         String dietaryPreferences,
-        String customerName
+        String customerName,
+        Integer guestsCount
 ) {}

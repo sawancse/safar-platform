@@ -1,144 +1,67 @@
 package com.safar.services.service;
 
+import com.safar.services.dto.CreateChefBookingRequest;
+import com.safar.services.entity.ChefBooking;
+import com.safar.services.entity.enums.MealType;
+import com.safar.services.entity.enums.ServiceType;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Arrays;
+import java.util.Objects;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import com.safar.services.dto.CreateSubscriptionRequest;
-import com.safar.services.dto.ModifySubscriptionRequest;
 import com.safar.services.entity.ChefProfile;
 import com.safar.services.entity.ChefSubscription;
-import com.safar.services.entity.enums.SubscriptionStatus;
 import com.safar.services.repository.ChefProfileRepository;
 import com.safar.services.repository.ChefSubscriptionRepository;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.security.SecureRandom;
-import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class ChefSubscriptionService {
+
+    private static final ZoneId INDIA = ZoneId.of("Asia/Kolkata");
 
     private final ChefSubscriptionRepository subscriptionRepo;
     private final ChefProfileRepository chefProfileRepo;
 
-    private static final SecureRandom RANDOM = new SecureRandom();
-    private static final String ALPHANUMERIC = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    private final ChefBookingService bookings;
 
-    private String generateSubscriptionRef() {
-        StringBuilder sb = new StringBuilder("SS-");
-        for (int i = 0; i < 8; i++) {
-            sb.append(ALPHANUMERIC.charAt(RANDOM.nextInt(ALPHANUMERIC.length())));
+    /**
+     * A monthly plan is a one-month cook-at-home booking: the cook's own monthly price, an advance to pay,
+     * then the cook's answer, job link and payout. Nothing starts before the payment. The plan's details
+     * go into the note, which the cook, the customer and our team all see.
+     */
+    @Transactional
+    public ChefBooking createSubscription(UUID customerId, CreateSubscriptionRequest req) {
+        if (req.chefId() == null) throw new IllegalArgumentException("Please choose a cook");
+        if (req.startDate() == null || req.startDate().isBefore(LocalDate.now(INDIA))) {
+            throw new IllegalArgumentException("Please choose a start date from today on");
         }
-        return sb.toString();
+        if (req.address() == null || req.address().isBlank()) {
+            throw new IllegalArgumentException("Please book the monthly plan on the cook's page: we need your address");
+        }
+        int meals = req.mealsPerDay() == null ? 1 : req.mealsPerDay();
+        String types = req.mealTypes() == null ? "" : req.mealTypes().trim();
+        String mealType = Arrays.stream(MealType.values()).map(Enum::name).filter(types::equalsIgnoreCase).findFirst().orElse(null);
+        return bookings.createBooking(customerId, new CreateChefBookingRequest(req.chefId(), ServiceType.MONTHLY.name(), mealType,
+                req.startDate(), "", req.guestsCount(), meals, null, note(req, meals, mealType == null ? types : ""), req.address(),
+                req.city(), req.locality(), req.pincode(), req.customerName(), null, null, null));
     }
 
-    @Transactional
-    public ChefSubscription createSubscription(UUID customerId, CreateSubscriptionRequest req) {
-        ChefProfile chef = chefProfileRepo.findById(req.chefId())
-                .orElseThrow(() -> new IllegalArgumentException("Chef not found"));
-
-        if (!chef.getAvailable()) {
-            throw new IllegalArgumentException("Chef is currently not available");
-        }
-
-        // Use provided rate or fall back to chef's monthly rate
-        Long monthlyRatePaise = req.monthlyRatePaise() != null ? req.monthlyRatePaise() : chef.getMonthlyRatePaise();
-        if (monthlyRatePaise == null) {
-            throw new IllegalArgumentException("No monthly rate specified and chef has no default monthly rate");
-        }
-
-        long platformFeePaise = monthlyRatePaise * 10 / 100;
-        long chefEarningsPaise = monthlyRatePaise - platformFeePaise;
-
-        ChefSubscription subscription = ChefSubscription.builder()
-                .subscriptionRef(generateSubscriptionRef())
-                .chefId(chef.getId())
-                .customerId(customerId)
-                .chefName(chef.getName())
-                .customerName(req.customerName())
-                .plan(req.plan())
-                .mealsPerDay(req.mealsPerDay() != null ? req.mealsPerDay() : 1)
-                .mealTypes(req.mealTypes())
-                .schedule(req.schedule())
-                .monthlyRatePaise(monthlyRatePaise)
-                .platformFeePaise(platformFeePaise)
-                .chefEarningsPaise(chefEarningsPaise)
-                .startDate(req.startDate())
-                .endDate(req.startDate().plusDays(30))
-                .nextRenewalDate(req.startDate().plusDays(30))
-                .address(req.address())
-                .city(req.city())
-                .locality(req.locality())
-                .pincode(req.pincode())
-                .specialRequests(req.specialRequests())
-                .dietaryPreferences(req.dietaryPreferences())
-                .status(SubscriptionStatus.ACTIVE)
-                .build();
-
-        ChefSubscription saved = subscriptionRepo.save(subscription);
-        log.info("Chef subscription created: {} ref={} chef={} customer={}", saved.getId(), saved.getSubscriptionRef(), chef.getId(), customerId);
-        return saved;
-    }
-
-    @Transactional
-    public ChefSubscription cancelSubscription(UUID userId, UUID subscriptionId, String reason) {
-        ChefSubscription subscription = subscriptionRepo.findById(subscriptionId)
-                .orElseThrow(() -> new IllegalArgumentException("Subscription not found"));
-
-        // Either the customer or the chef (by userId) can cancel
-        ChefProfile chefProfile = chefProfileRepo.findByUserId(userId).orElse(null);
-        boolean isChef = chefProfile != null && subscription.getChefId().equals(chefProfile.getId());
-        boolean isCustomer = subscription.getCustomerId().equals(userId);
-
-        if (!isChef && !isCustomer) {
-            throw new IllegalArgumentException("Not authorized to cancel this subscription");
-        }
-        if (isChef) {
-            chefProfile.ensureNotSuspended();
-        }
-        if (subscription.getStatus() == SubscriptionStatus.CANCELLED) {
-            throw new IllegalArgumentException("Subscription is already cancelled");
-        }
-
-        subscription.setStatus(SubscriptionStatus.CANCELLED);
-        subscription.setCancellationReason(reason);
-        subscription.setCancelledAt(OffsetDateTime.now());
-        log.info("Chef subscription cancelled: {} by userId={}", subscriptionId, userId);
-        return subscriptionRepo.save(subscription);
-    }
-
-    @Transactional
-    public ChefSubscription modifySubscription(UUID customerId, UUID subscriptionId, ModifySubscriptionRequest req) {
-        ChefSubscription subscription = subscriptionRepo.findById(subscriptionId)
-                .orElseThrow(() -> new IllegalArgumentException("Subscription not found"));
-
-        if (!subscription.getCustomerId().equals(customerId)) {
-            throw new IllegalArgumentException("Not authorized to modify this subscription");
-        }
-        if (subscription.getStatus() != SubscriptionStatus.ACTIVE) {
-            throw new IllegalArgumentException("Subscription can only be modified while ACTIVE");
-        }
-
-        if (req.mealsPerDay() != null) subscription.setMealsPerDay(req.mealsPerDay());
-        if (req.mealTypes() != null) subscription.setMealTypes(req.mealTypes());
-        if (req.schedule() != null) subscription.setSchedule(req.schedule());
-        if (req.address() != null) subscription.setAddress(req.address());
-        if (req.city() != null) subscription.setCity(req.city());
-        if (req.locality() != null) subscription.setLocality(req.locality());
-        if (req.pincode() != null) subscription.setPincode(req.pincode());
-        if (req.specialRequests() != null) subscription.setSpecialRequests(req.specialRequests());
-        if (req.dietaryPreferences() != null) subscription.setDietaryPreferences(req.dietaryPreferences());
-
-        subscription.setModifiedAt(OffsetDateTime.now());
-        subscription.setModificationCount(subscription.getModificationCount() != null ? subscription.getModificationCount() + 1 : 1);
-
-        ChefSubscription saved = subscriptionRepo.save(subscription);
-        log.info("Chef subscription modified: {} by customer={}", subscriptionId, customerId);
-        return saved;
+    private static String note(CreateSubscriptionRequest r, int meals, String types) {
+        String plan = Stream.of(r.plan(), meals + (meals == 1 ? " meal a day" : " meals a day"), r.schedule(), types)
+                .filter(x -> x != null && !x.isBlank()).map(String::trim).collect(Collectors.joining(", "));
+        return Stream.of("Monthly plan: " + plan,
+                        r.dietaryPreferences() == null || r.dietaryPreferences().isBlank() ? null : "Food: " + r.dietaryPreferences().trim(),
+                        r.specialRequests() == null || r.specialRequests().isBlank() ? null : r.specialRequests().trim())
+                .filter(Objects::nonNull).collect(Collectors.joining(". "));
     }
 
     @Transactional(readOnly = true)

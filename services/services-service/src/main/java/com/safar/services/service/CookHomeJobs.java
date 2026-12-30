@@ -188,7 +188,7 @@ public class CookHomeJobs {
         m.put("customerName", nz(b.getCustomerName()));
         m.put("serviceDate", b.getServiceDate() == null ? "" : b.getServiceDate().toString());
         m.put("serviceTime", nz(b.getServiceTime()));
-        m.put("mealType", b.getMealType() == null ? "" : b.getMealType().name());
+        m.put("mealType", b.getServiceType() == ServiceType.MONTHLY ? "one month" : b.getMealType() == null ? "cooking at home" : b.getMealType().name());
         m.put("guestsCount", b.getGuestsCount() == null ? 0 : b.getGuestsCount());
         m.put("numberOfMeals", b.getNumberOfMeals() == null ? 1 : b.getNumberOfMeals());
         m.put("status", b.getStatus().name());

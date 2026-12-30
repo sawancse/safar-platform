@@ -32,6 +32,7 @@ class CookHomeJobsTest {
     final EventBookingVendorRepository rows = mock(EventBookingVendorRepository.class);
     final VendorAssignmentNotifier notifier = mock(VendorAssignmentNotifier.class);
     final KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
+    final ChefMenuRepository menus = mock(ChefMenuRepository.class);
     final UserClient users = mock(UserClient.class);
     final FixedPriceService prices = mock(FixedPriceService.class);
     final CookHomeJobs jobs = new CookHomeJobs(bookings, cooks, kafka, new ObjectMapper(), users);
@@ -39,7 +40,7 @@ class CookHomeJobsTest {
             new ContactAccess(events, bookings, cooks, vendors, rows, true), notifier, jobs);
     final CookVendorService cookVendors = new CookVendorService(cooks, vendors, mock(ServiceListingRepository.class), rows,
             notifier, links, users, mock(EventBookingStaffRepository.class));
-    final ChefBookingService service = new ChefBookingService(bookings, null, cooks, mock(ChefMenuRepository.class), kafka,
+    final ChefBookingService service = new ChefBookingService(bookings, null, cooks, menus, kafka,
             mock(PaymentClient.class), prices, mock(CancellationRefundService.class), cookVendors, jobs);
 
     final UUID customer = UUID.randomUUID();
@@ -181,5 +182,58 @@ class CookHomeJobsTest {
         assertThat(links.view(row.getJobToken()).accepted()).isTrue();
         b.setServiceDate(LocalDate.now().minusDays(40));
         assertThatThrownBy(() -> links.view(row.getJobToken())).isInstanceOf(VendorJobLinkService.JobLinkException.class);
+    }
+
+    private com.safar.services.dto.CreateSubscriptionRequest plan(LocalDate start, String address) {
+        return new com.safar.services.dto.CreateSubscriptionRequest(sunita.getId(), "Full Day", 2, "Lunch, Dinner", "Mon-Sat", start,
+                address, "Pune", null, null, "No garlic", "Jain", "Ravi", 4);
+    }
+
+    @Test
+    void subscribingMakesAOneMonthBookingThatWaitsForTheAdvance() {
+        var plans = new ChefSubscriptionService(mock(ChefSubscriptionRepository.class), cooks, service);
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Kolkata"));
+        ChefBooking p = plans.createSubscription(customer, plan(today, "Main Road 5"));
+        assertThat(p.getStatus()).isEqualTo(ChefBookingStatus.PENDING_PAYMENT);
+        assertThat(p.getServiceType()).isEqualTo(ServiceType.MONTHLY);
+        assertThat(p.getTotalAmountPaise()).isEqualTo(1_500_000L);   // the cook's own price: the request has no price any more
+        assertThat(p.getAdvanceAmountPaise()).isEqualTo(150_000L);
+        assertThat(p.getSpecialRequests()).isEqualTo("Monthly plan: Full Day, 2 meals a day, Mon-Sat, Lunch, Dinner. Food: Jain. No garlic");
+        assertThat(row).isNull();   // no job for the cook before the payment
+        assertThatThrownBy(() -> plans.createSubscription(customer, plan(today.minusDays(1), "x"))).hasMessageContaining("start date");
+        assertThatThrownBy(() -> plans.createSubscription(customer, plan(today, " "))).hasMessageContaining("address");
+        sunita.setMonthlyRatePaise(null);
+        assertThatThrownBy(() -> plans.createSubscription(customer, plan(today, "x"))).hasMessageContaining("monthly rate");
+    }
+
+    @Test
+    void anotherCooksMenuOrZeroGuestsCannotLowerThePrice() {
+        UUID menu = UUID.randomUUID();
+        when(menus.findById(menu)).thenReturn(Optional.of(ChefMenu.builder().id(menu).chefId(asha.getId()).name("Cheap").pricePerPlatePaise(100L).build()));
+        var other = new com.safar.services.dto.CreateChefBookingRequest(sunita.getId(), "DAILY", "LUNCH", LocalDate.now(), "12:00", 1, 1, menu,
+                null, "x", "Pune", null, null, "Ravi", null, null, null);
+        assertThatThrownBy(() -> service.createBooking(customer, other)).hasMessageContaining("Menu not found");
+        var month = new com.safar.services.dto.CreateChefBookingRequest(asha.getId(), "MONTHLY", null, LocalDate.now(), "", 1, 1, menu,
+                null, "x", "Pune", null, null, "Ravi", null, null, null);
+        assertThat(service.createBooking(customer, month).getTotalAmountPaise()).isEqualTo(1_500_000L);
+        var none = new com.safar.services.dto.CreateChefBookingRequest(sunita.getId(), "DAILY", "LUNCH", LocalDate.now(), "12:00", 1, 0, null,
+                null, "x", "Pune", null, null, "Ravi", null, null, null);
+        assertThatThrownBy(() -> service.createBooking(customer, none)).hasMessageContaining("at least 1");
+    }
+
+    @Test
+    void aMonthIsOnlyFinishedInItsLastDays_andTwoChangesKeepThePaidAdvance() {
+        pay();
+        var twice = new com.safar.services.dto.ModifyChefBookingRequest(null, null, null, 2, null, null, null, null, null, null, null, null);
+        var thrice = new com.safar.services.dto.ModifyChefBookingRequest(null, null, null, 3, null, null, null, null, null, null, null, null);
+        service.modifyBooking(customer, b.getId(), twice);
+        assertThat(service.modifyBooking(customer, b.getId(), thrice).getBalanceAmountPaise()).isEqualTo(240_000L - 8_000L);
+
+        b.setServiceType(ServiceType.MONTHLY);
+        b.setStatus(ChefBookingStatus.IN_PROGRESS);
+        assertThatThrownBy(() -> service.completeBooking(sunita.getUserId(), b.getId())).hasMessageContaining("not over yet");
+        b.setServiceDate(LocalDate.now().minusDays(29));
+        service.completeBooking(sunita.getUserId(), b.getId());
+        assertThat(b.getStatus()).isEqualTo(ChefBookingStatus.COMPLETED);
     }
 }

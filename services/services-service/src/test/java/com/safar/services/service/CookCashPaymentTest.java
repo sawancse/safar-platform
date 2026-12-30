@@ -149,6 +149,8 @@ class CookCashPaymentTest {
         UUID menu = UUID.randomUUID();
         ChefMenu m = mock(ChefMenu.class);
         when(m.getPricePerPlatePaise()).thenReturn(50_000L);
+        b.setChefId(UUID.randomUUID());
+        when(m.getChefId()).thenReturn(b.getChefId());
         when(menuRepo.findById(menu)).thenReturn(Optional.of(m));
         ModifyChefBookingRequest req = mock(ModifyChefBookingRequest.class);
         when(req.menuId()).thenReturn(menu);

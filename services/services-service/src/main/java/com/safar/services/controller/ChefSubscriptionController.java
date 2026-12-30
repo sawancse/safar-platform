@@ -1,7 +1,7 @@
 package com.safar.services.controller;
 
 import com.safar.services.dto.CreateSubscriptionRequest;
-import com.safar.services.dto.ModifySubscriptionRequest;
+import com.safar.services.entity.ChefBooking;
 import com.safar.services.entity.ChefSubscription;
 import com.safar.services.service.ChefSubscriptionService;
 import lombok.RequiredArgsConstructor;
@@ -40,28 +40,13 @@ public class ChefSubscriptionController {
         return ResponseEntity.ok(subscriptionService.adminListAll(pageable));
     }
 
+    /** Answers with the booking to pay: see ChefSubscriptionService. */
     @PostMapping
-    public ResponseEntity<ChefSubscription> create(Authentication auth,
+    public ResponseEntity<ChefBooking> create(Authentication auth,
                                                     @RequestBody CreateSubscriptionRequest req) {
         UUID customerId = UUID.fromString(auth.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(subscriptionService.createSubscription(customerId, req));
-    }
-
-    @PostMapping("/{id}/cancel")
-    public ResponseEntity<ChefSubscription> cancel(Authentication auth,
-                                                    @PathVariable UUID id,
-                                                    @RequestParam(required = false) String reason) {
-        UUID userId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(subscriptionService.cancelSubscription(userId, id, reason));
-    }
-
-    @PutMapping("/{id}")
-    public ResponseEntity<ChefSubscription> modify(Authentication auth,
-                                                    @PathVariable UUID id,
-                                                    @RequestBody ModifySubscriptionRequest req) {
-        UUID customerId = UUID.fromString(auth.getName());
-        return ResponseEntity.ok(subscriptionService.modifySubscription(customerId, id, req));
     }
 
     @GetMapping("/my")
