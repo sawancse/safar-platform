@@ -34,8 +34,9 @@ class VendorJobLinkServiceTest {
     private final EventBookingVendorRepository assignments = mock(EventBookingVendorRepository.class);
     private final EventBookingRepository bookings = mock(EventBookingRepository.class);
     private final PartnerVendorRepository vendors = mock(PartnerVendorRepository.class);
+    private final VendorAssignmentNotifier told = mock(VendorAssignmentNotifier.class);
     private final VendorJobLinkService service = new VendorJobLinkService(assignments, bookings, vendors,
-            new ContactAccess(bookings, mock(ChefBookingRepository.class), mock(ChefProfileRepository.class), vendors, assignments, true));
+            new ContactAccess(bookings, mock(ChefBookingRepository.class), mock(ChefProfileRepository.class), vendors, assignments, true), told);
 
     private final UUID bookingId = UUID.randomUUID();
     private EventBooking b;
@@ -65,6 +66,16 @@ class VendorJobLinkServiceTest {
         when(assignments.useCodeAttempt(any(), anyInt())).thenReturn(1);
         when(bookings.findById(bookingId)).thenReturn(Optional.of(b));
         when(vendors.findById(a.getVendorId())).thenReturn(Optional.of(v));
+        when(assignments.accept(eq(a.getId()), any())).thenAnswer(i -> {
+            if (a.getStatus() != VendorAssignmentStatus.ASSIGNED) return 0;
+            a.setStatus(VendorAssignmentStatus.CONFIRMED);
+            return 1;
+        });
+        when(assignments.decline(eq(a.getId()), any(), any())).thenAnswer(i -> {
+            if (a.getStatus() == VendorAssignmentStatus.CANCELLED) return 0;
+            a.setStatus(VendorAssignmentStatus.CANCELLED);
+            return 1;
+        });
     }
 
     private void at(ZonedDateTime when) {
@@ -188,5 +199,51 @@ class VendorJobLinkServiceTest {
         b.setEventDate(LocalDate.now(INDIA).minusDays(9));
         assign.assign(bookingId, req);
         verify(notifier).publishAssigned(any(), any(), eq(b), isNull());
+    }
+
+    @Test
+    void theVendorAccepts_andPressingTwiceIsFine() {
+        assertThat(service.view(TOKEN).canAnswer()).isTrue();
+        assertThat(service.view(TOKEN).accepted()).isFalse();
+        assertThat(service.accept(TOKEN).accepted()).isTrue();
+        assertThat(service.accept(TOKEN).accepted()).isTrue();
+        verifyNoInteractions(told);
+    }
+
+    @Test
+    void theVendorDeclines_withAReason_onceAndTheTeamIsTold() {
+        refused(HttpStatus.BAD_REQUEST, () -> service.decline(TOKEN, "  "));
+        service.accept(TOKEN);
+        service.decline(TOKEN, " Van broke ");
+        verify(assignments).decline(eq(a.getId()), eq("Vendor can't do it: Van broke"), any());
+        verify(told).publishDeclined(any(), eq(b), eq("Van broke"), eq(true));
+        refused(HttpStatus.NOT_FOUND, () -> service.decline(TOKEN, "again"));
+        refused(HttpStatus.NOT_FOUND, () -> service.accept(TOKEN));
+        verifyNoMoreInteractions(told);
+    }
+
+    @Test
+    void noAnswerAfterTheStart_afterTheDay_orForAnOrderOnTheVendorsOwnPage() {
+        b.setJobStartedAt(java.time.OffsetDateTime.now());
+        refused(HttpStatus.CONFLICT, () -> service.decline(TOKEN, "late"));
+        b.setJobStartedAt(null);
+        b.setEventDate(LocalDate.now(INDIA).minusDays(1));
+        refused(HttpStatus.CONFLICT, () -> service.accept(TOKEN));
+        b.setEventDate(LocalDate.now(INDIA));
+        a.setSource(EventBookingVendor.SOURCE_STOREFRONT);
+        refused(HttpStatus.CONFLICT, () -> service.decline(TOKEN, "own page"));
+        assertThat(a.getStatus()).isEqualTo(VendorAssignmentStatus.ASSIGNED);
+        verifyNoInteractions(told);
+    }
+
+    @Test
+    void ourTeamCanConfirmOnlyAJobThatWaitsForAnAnswer() {
+        var assign = new EventBookingVendorService(assignments, vendors, bookings, mock(PartnerVendorService.class),
+                told, mock(ServiceListingRepository.class), mock(VendorRewardService.class), service);
+        when(assignments.save(any())).thenAnswer(i -> i.getArgument(0));
+        assign.confirm(bookingId, a.getId());
+        assertThat(a.getStatus()).isEqualTo(VendorAssignmentStatus.CONFIRMED);
+        a.setStatus(VendorAssignmentStatus.CANCELLED);   // must not bring a cancelled vendor back
+        assertThatThrownBy(() -> assign.confirm(bookingId, a.getId())).isInstanceOf(IllegalStateException.class);
     }
 }

@@ -96,6 +96,9 @@ public class EventBookingVendorService {
     @Transactional
     public VendorAssignmentResponse confirm(UUID bookingId, UUID assignmentId) {
         EventBookingVendor a = loadActive(bookingId, assignmentId);
+        if (a.getStatus() != VendorAssignmentStatus.ASSIGNED) {
+            throw new IllegalStateException("This job is not waiting for the vendor's answer any more. Refresh the page.");
+        }
         a.setStatus(VendorAssignmentStatus.CONFIRMED);
         a.setConfirmedAt(OffsetDateTime.now());
         a = assignmentRepo.save(a);

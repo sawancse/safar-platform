@@ -74,5 +74,25 @@ public class VendorAssignmentNotifier {
         }
     }
 
+    /** Our team has to find someone else: notification-service emails them. */
+    public void publishDeclined(PartnerVendor v, EventBooking b, String reason, boolean hadAccepted) {
+        try {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("kind", "VENDOR_DECLINED");
+            payload.put("bookingId", b.getId().toString());
+            payload.put("bookingRef", nz(b.getBookingRef()));
+            payload.put("partnerName", v == null ? "The vendor" : nz(v.getBusinessName()));
+            payload.put("partnerPhone", v == null ? "" : nz(v.getPhone()));
+            payload.put("date", b.getEventDate() == null ? "" : b.getEventDate().toString());
+            payload.put("time", nz(b.getEventTime()));
+            payload.put("city", nz(b.getCity()));
+            payload.put("reason", reason);
+            payload.put("hadAccepted", hadAccepted);
+            kafka.send("event.booking.reminder", b.getId().toString(), objectMapper.writeValueAsString(payload));
+        } catch (Exception e) {
+            log.error("Failed to tell the team that the vendor declined booking {}", b.getBookingRef(), e);
+        }
+    }
+
     private String nz(String s) { return s == null ? "" : s; }
 }

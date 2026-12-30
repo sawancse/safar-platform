@@ -214,7 +214,7 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
         if (path.matches("/api/v1/services/jobs/[A-Za-z0-9_-]+")) return HttpMethod.GET.equals(method);
         if (path.matches("/api/v1/services/jobs/[A-Za-z0-9_-]+/rental")) return HttpMethod.GET.equals(method);
         if (path.matches("/api/v1/services/jobs/[A-Za-z0-9_-]+/rental/(photos|delivery|return|photos/[0-9a-f-]+/remove)")) return HttpMethod.POST.equals(method);
-        if (path.matches("/api/v1/services/jobs/[A-Za-z0-9_-]+/(location|start)")) return HttpMethod.POST.equals(method);
+        if (path.matches("/api/v1/services/jobs/[A-Za-z0-9_-]+/(location|start|accept|decline)")) return HttpMethod.POST.equals(method);
         // Meta WhatsApp webhook (GET check, POST events): signature-verified inside services-service
         if (path.equals("/api/v1/services/whatsapp/webhook")) return true;
         // Services-leg storefront — public GET reads only (mirrors services-service SecurityConfig).

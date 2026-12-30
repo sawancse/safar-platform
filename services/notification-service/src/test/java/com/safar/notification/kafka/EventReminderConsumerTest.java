@@ -106,6 +106,19 @@ class EventReminderConsumerTest {
     }
 
     @Test
+    void aDeclinedJob_tellsOnlyTheTeam() {
+        String msg = """
+                {"kind":"VENDOR_DECLINED","bookingId":"b1","bookingRef":"SE-1","partnerName":"Asha Rentals","partnerPhone":"9800000001",
+                 "date":"2026-12-31","time":"09:00","city":"Mumbai","reason":"Van <b>broke</b>","hadAccepted":%s}""";
+        consumer.onReminder(msg.formatted(false));
+        verify(email).send(eq("team@example.com"), contains("Find another vendor: Asha Rentals"), contains("Reason: Van &lt;b&gt;broke"));
+        consumer.onReminder(msg.formatted(true));
+        verify(email).send(eq("team@example.com"), any(), contains("had accepted booking SE-1 but"));
+        verifyNoMoreInteractions(email);
+        verifyNoInteractions(inApp);
+    }
+
+    @Test
     void anUnreadableMessage_isSkipped() {
         consumer.onReminder("not json");
         verifyNoInteractions(inApp, email);

@@ -57,7 +57,26 @@ public class EventReminderConsumer {
         if ("REPLY_1".equals(kind) || "REPLY_2".equals(kind)) alertTeam(n, "REPLY_2".equals(kind));
         if ("OVERDUE".equals(kind)) alertOverdue(n);
         if ("CASH_CANCELLED".equals(kind)) alertCashCancelled(n);
+        if ("VENDOR_DECLINED".equals(kind)) alertDeclined(n);
         if ("DAMAGE_REVIEW".equals(kind) || "DAMAGE_PAY_VENDOR".equals(kind)) alertDamage(n, "DAMAGE_REVIEW".equals(kind));
+    }
+
+    /** The vendor pressed "Can't do it" on the job page: the booking has nobody now. */
+    private void alertDeclined(JsonNode n) {
+        try {
+            String ref = n.path("bookingRef").asText(), name = n.path("partnerName").asText();
+            String when = (n.path("date").asText("") + " " + n.path("time").asText("")).trim(), city = n.path("city").asText("");
+            String phone = n.path("partnerPhone").asText("");
+            email.send(team, "Find another vendor: " + name + " can't do booking " + ref, PlainMail.html(
+                    name + (n.path("hadAccepted").asBoolean(false) ? " had accepted booking " : " can't do booking ") + ref
+                    + (n.path("hadAccepted").asBoolean(false) ? " but can't do it any more." : ".")
+                    + "\n\nReason: " + n.path("reason").asText()
+                    + (when.isEmpty() ? "" : "\nJob: " + when) + (city.isBlank() ? "" : ", " + city)
+                    + (phone.isBlank() ? "" : "\nVendor's phone: " + phone)
+                    + "\n\nNobody is assigned now. Choose another vendor in admin, under Cooks & Service Bookings: https://admin.bhramankaro.com"));
+        } catch (Exception e) {
+            log.warn("Declined-job alert failed for booking {}: {}", n.path("bookingId").asText(), e.getMessage());
+        }
     }
 
     /** A deposit waits for our decision, or the vendor was paid before the deposit was settled. */

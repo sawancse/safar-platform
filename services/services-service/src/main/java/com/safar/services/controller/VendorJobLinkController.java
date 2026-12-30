@@ -28,10 +28,22 @@ public class VendorJobLinkController {
 
     public record LocationRequest(double lat, double lng) {}
     public record StartRequest(String code) {}
+    public record DeclineRequest(String reason) {}
 
     @GetMapping
     public ResponseEntity<JobView> get(@PathVariable String token) {
         return ok(jobs.view(token));
+    }
+
+    @PostMapping("/accept")
+    public ResponseEntity<JobView> accept(@PathVariable String token) {
+        return ok(jobs.accept(token));
+    }
+
+    @PostMapping("/decline")
+    public ResponseEntity<Map<String, Boolean>> decline(@PathVariable String token, @RequestBody DeclineRequest req) {
+        jobs.decline(token, req.reason());
+        return ResponseEntity.ok(Map.of("declined", true));
     }
 
     @PostMapping("/location")

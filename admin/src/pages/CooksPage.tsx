@@ -354,6 +354,16 @@ export default function CooksPage() {
     }
   };
 
+  const handleVendorConfirmed = async (bookingId: string, assignmentId: string) => {
+    try {
+      const result = await adminApi.confirmBookingVendor(bookingId, assignmentId, token);
+      message.success('Marked confirmed');
+      setVendorByBookingId(prev => ({ ...prev, [bookingId]: result }));
+    } catch (e: any) {
+      message.error(e?.response?.data?.detail || e?.response?.data?.message || 'Update failed');
+    }
+  };
+
   const handleVendorDelivered = async (bookingId: string, assignmentId: string) => {
     try {
       const result = await adminApi.markBookingVendorDelivered(bookingId, assignmentId, token);
@@ -843,6 +853,14 @@ export default function CooksPage() {
                   onClick={() => setSendJob({ bookingId: r.id, bookingRef: r.bookingRef, assignmentId: v.id, vendorName: v.vendorBusinessName, vendorPhone: v.vendorPhone })}>
                   Send job
                 </Button>
+              )}
+              {v.status === 'ASSIGNED' && !['COMPLETED', 'CANCELLED'].includes(r.status) && (
+                <Tooltip title="The vendor said yes on the phone">
+                  <Button size="small" type="link" style={{ padding: 0, fontSize: 11 }}
+                    onClick={() => handleVendorConfirmed(r.id, v.id)}>
+                    Mark confirmed
+                  </Button>
+                </Tooltip>
               )}
               {v.status !== 'DELIVERED' && v.status !== 'CANCELLED' && (
                 <Button size="small" type="link" style={{ padding: 0, fontSize: 11 }}

@@ -39,6 +39,7 @@ import java.util.UUID;
 public class VendorJobLinkService {
 
     static final int MAX_CODE_ATTEMPTS = 5;
+    static final int MAX_REASON = 300;
     /** The customer's map says "on the way" as soon as a location arrives, so not days before the job. */
     static final int SHARE_HOURS_BEFORE = 6;
     /** A job nobody closed must not show the customer's address forever. */
@@ -51,6 +52,7 @@ public class VendorJobLinkService {
     private final EventBookingRepository bookingRepo;
     private final PartnerVendorRepository vendorRepo;
     private final ContactAccess contact;
+    private final VendorAssignmentNotifier notifier;
 
     @Value("${safar.web-url:https://bhramankaro.com}")
     private String webUrl;
@@ -61,7 +63,8 @@ public class VendorJobLinkService {
                           LocalDate date, String time, Integer durationHours, Integer guestCount,
                           String customerName, String customerPhone, String address, String city, String pincode,
                           String specialRequests, Long payoutPaise, boolean started, boolean canStart,
-                          boolean canShare, OffsetDateTime shareFrom, OffsetDateTime locationUpdatedAt, boolean rental) {}
+                          boolean canShare, OffsetDateTime shareFrom, OffsetDateTime locationUpdatedAt, boolean rental,
+                          boolean accepted, boolean canAnswer) {}
 
     /** Carries its own status, so the page can show the reason. */
     public static class JobLinkException extends RuntimeException {
@@ -114,7 +117,7 @@ public class VendorJobLinkService {
                 + "Booking: " + b.getBookingRef() + "\n"
                 + (when.isEmpty() ? "" : "Date: " + when + "\n")
                 + (b.getCity() == null || b.getCity().isBlank() ? "" : "Place: " + b.getCity() + "\n")
-                + "\nपूरा पता देखने और लोकेशन शेयर करने के लिए यह लिंक खोलें / Open this link for the address and to share your location:\n"
+                + "\nकृपया यह लिंक खोलकर बताएँ कि आप आ रहे हैं या नहीं। पता भी यहीं है / Please open this link and tell us if you can do it. The address is there too:\n"
                 + url + "\n\n"
                 + "यह लिंक सिर्फ़ आपके लिए है, किसी को न भेजें / This link is only for you, please don't forward it.";
     }
@@ -124,6 +127,39 @@ public class VendorJobLinkService {
     @Transactional(readOnly = true)
     public JobView view(String token) {
         return view(open(token));
+    }
+
+    /** "Yes, I'll do it". Pressing twice is fine. */
+    @Transactional
+    public JobView accept(String token) {
+        Job job = answerable(token);
+        if (assignmentRepo.accept(job.assignment().getId(), OffsetDateTime.now()) == 1) {
+            log.info("Vendor accepted booking {} through the job link", job.booking().getBookingRef());
+        }
+        return view(open(token));   // read again: our team may just have given the job to someone else
+    }
+
+    /** "I can't do it", also after a yes. The link closes and our team is told to find someone else. */
+    @Transactional
+    public void decline(String token, String reason) {
+        String why = reason == null ? "" : reason.strip();
+        if (why.isEmpty()) throw new JobLinkException(HttpStatus.BAD_REQUEST, "कारण बताएँ / Please tell us why");
+        if (why.length() > MAX_REASON) why = why.substring(0, MAX_REASON);
+        Job job = answerable(token);
+        boolean hadAccepted = job.assignment().getStatus() == VendorAssignmentStatus.CONFIRMED;
+        if (assignmentRepo.decline(job.assignment().getId(), "Vendor can't do it: " + why, OffsetDateTime.now()) == 0) {
+            throw new JobLinkException(HttpStatus.NOT_FOUND, "This job link is closed");
+        }
+        log.info("Vendor declined booking {} through the job link", job.booking().getBookingRef());
+        notifier.publishDeclined(vendorRepo.findById(job.assignment().getVendorId()).orElse(null), job.booking(), why, hadAccepted);
+    }
+
+    private Job answerable(String token) {
+        Job job = open(token);
+        if (!canAnswer(job, LocalDate.now(INDIA))) {
+            throw new JobLinkException(HttpStatus.CONFLICT, "इस काम के लिए BhramanKaro को कॉल करें। / Please call BhramanKaro about this job.");
+        }
+        return job;
     }
 
     @Transactional
@@ -199,6 +235,17 @@ public class VendorJobLinkService {
         return now.isBefore(startOf(b).plusHours(hours).plusDays(OPEN_DAYS_AFTER));
     }
 
+    /** Only jobs our team gave out: an order on the vendor's own page has its own accept step and refund. */
+    private static boolean canAnswer(Job job, LocalDate today) {
+        EventBookingVendor a = job.assignment();
+        EventBooking b = job.booking();
+        return EventBookingVendor.SOURCE_ADMIN.equals(a.getSource())
+                && (a.getStatus() == VendorAssignmentStatus.ASSIGNED || a.getStatus() == VendorAssignmentStatus.CONFIRMED)
+                && b.getJobStartedAt() == null && b.getStatus() != EventBookingStatus.IN_PROGRESS
+                && b.getStatus() != EventBookingStatus.COMPLETED && b.getStatus() != EventBookingStatus.CANCELLED
+                && (b.getEventDate() == null || !b.getEventDate().isBefore(today));
+    }
+
     static boolean canShare(EventBooking b, ZonedDateTime now) {
         boolean live = b.getStatus() == EventBookingStatus.CONFIRMED || b.getStatus() == EventBookingStatus.ADVANCE_PAID
                 || b.getStatus() == EventBookingStatus.IN_PROGRESS;
@@ -225,6 +272,7 @@ public class VendorJobLinkService {
                 b.getSpecialRequests(), job.assignment().getPayoutPaise(),
                 b.getJobStartedAt() != null, canStart(b, ZonedDateTime.now(INDIA)), canShare(b, ZonedDateTime.now(INDIA)),
                 b.getEventDate() == null ? null : startOf(b).minusHours(SHARE_HOURS_BEFORE).toOffsetDateTime(),
-                b.getLocationUpdatedAt(), RentalCheckService.isRental(b));
+                b.getLocationUpdatedAt(), RentalCheckService.isRental(b),
+                job.assignment().getStatus() == VendorAssignmentStatus.CONFIRMED, canAnswer(job, LocalDate.now(INDIA)));
     }
 }

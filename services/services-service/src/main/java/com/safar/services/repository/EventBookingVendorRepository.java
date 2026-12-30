@@ -33,6 +33,28 @@ public interface EventBookingVendorRepository extends JpaRepository<EventBooking
 
     Optional<EventBookingVendor> findByJobToken(String jobToken);
 
+    /** The vendor says yes. One statement, so it can't undo a change our team makes at the same moment. */
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true, clearAutomatically = true)
+    @org.springframework.data.jpa.repository.Query("""
+        UPDATE EventBookingVendor v SET v.status = com.safar.services.entity.enums.VendorAssignmentStatus.CONFIRMED,
+               v.confirmedAt = :now, v.updatedAt = :now
+        WHERE v.id = :id AND v.status = com.safar.services.entity.enums.VendorAssignmentStatus.ASSIGNED
+        """)
+    int accept(@org.springframework.data.repository.query.Param("id") UUID id,
+               @org.springframework.data.repository.query.Param("now") java.time.OffsetDateTime now);
+
+    /** The vendor can't do it: the job is free for someone else. */
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true, clearAutomatically = true)
+    @org.springframework.data.jpa.repository.Query("""
+        UPDATE EventBookingVendor v SET v.status = com.safar.services.entity.enums.VendorAssignmentStatus.CANCELLED,
+               v.cancelledAt = :now, v.cancelReason = :reason, v.updatedAt = :now
+        WHERE v.id = :id AND v.status IN (com.safar.services.entity.enums.VendorAssignmentStatus.ASSIGNED,
+                                          com.safar.services.entity.enums.VendorAssignmentStatus.CONFIRMED)
+        """)
+    int decline(@org.springframework.data.repository.query.Param("id") UUID id,
+                @org.springframework.data.repository.query.Param("reason") String reason,
+                @org.springframework.data.repository.query.Param("now") java.time.OffsetDateTime now);
+
     /** Takes one try at the start code; 0 when none are left. One statement, so parallel tries can't slip through. */
     @org.springframework.data.jpa.repository.Modifying
     @org.springframework.data.jpa.repository.Query("""
