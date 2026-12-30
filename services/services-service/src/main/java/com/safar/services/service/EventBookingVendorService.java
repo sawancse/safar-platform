@@ -58,6 +58,16 @@ public class EventBookingVendorService {
         return VendorAssignmentResponse.from(a, v, slug, city);
     }
 
+    /** Who has which job, for the admin list: one call instead of one per booking. */
+    @Transactional(readOnly = true)
+    public List<VendorAssignmentResponse> allActive() {
+        List<EventBookingVendor> jobs = assignmentRepo.findByStatusNot(VendorAssignmentStatus.CANCELLED);
+        java.util.Map<UUID, PartnerVendor> byId = new java.util.HashMap<>();
+        vendorRepo.findAllById(jobs.stream().map(EventBookingVendor::getVendorId).distinct().toList())
+                .forEach(v -> byId.put(v.getId(), v));
+        return jobs.stream().map(a -> VendorAssignmentResponse.from(a, byId.get(a.getVendorId()), null, null)).toList();
+    }
+
     @Transactional
     public VendorAssignmentResponse assign(UUID bookingId, AssignVendorRequest req) {
         EventBooking booking = bookingRepo.findById(bookingId)

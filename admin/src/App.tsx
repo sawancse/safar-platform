@@ -76,7 +76,8 @@ export default function App() {
         <Route path="sale-properties" element={<SalePropertiesPage />} />
         <Route path="builder-projects" element={<BuilderProjectsPage />} />
         <Route path="room-occupancy" element={<RoomOccupancyPage />} />
-        <Route path="cooks" element={<CooksPage />} />
+        <Route path="service-bookings" element={<CooksPage key="bookings" section="bookings" />} />
+        <Route path="cooks" element={<CooksPage key="cooks" section="cooks" />} />
         <Route path="staff-pool" element={<StaffPoolPage />} />
         <Route path="event-pricing" element={<EventPricingPage />} />
         <Route path="vendors" element={<PartnerVendorsPage />} />

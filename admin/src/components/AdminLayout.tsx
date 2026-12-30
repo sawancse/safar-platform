@@ -30,7 +30,7 @@ const HOME: Page = { key: '/dashboard', label: 'Dashboard' };
 const GROUPS: Group[] = [
   { key: 'daily', label: 'Daily work', icon: <CalendarOutlined />, pages: [
     { key: '/bookings', label: 'Stay Bookings', also: 'cash refund' },
-    { key: '/cooks', label: 'Cooks & Service Bookings', also: 'event cake appliance driver decor pandit singer paid in cash' },
+    { key: '/service-bookings', label: 'Service Bookings', also: 'cook event cake appliance driver decor pandit singer paid in cash' },
     { key: '/enquiries', label: 'Customer Requests', also: 'enquiry call back' },
     { key: '/damage-claims', label: 'Damage Claims', also: 'deposit appliance photos rental' },
     { key: '/kyc', label: 'KYC Verification', also: 'pan aadhaar documents identity' },
@@ -46,6 +46,7 @@ const GROUPS: Group[] = [
   { key: 'services', label: 'Services & vendors', icon: <ShopOutlined />, pages: [
     { key: '/service-listings', label: 'Service Listings', also: 'approve vendor' },
     { key: '/vendors', label: 'Vendors', also: 'partner phone' },
+    { key: '/cooks', label: 'Cooks & Dishes', also: 'chef verify menu' },
     { key: '/staff-pool', label: 'Staff Pool' },
     { key: '/fixed-prices', label: 'Fixed Prices', also: 'puja cake decor staff appliance commission rate' },
     { key: '/event-pricing', label: 'Event Pricing' },

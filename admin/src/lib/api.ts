@@ -429,12 +429,21 @@ export const adminApi = {
     return axios.post(`${BASE}/chefs/admin/${chefId}/suspend`, null, { headers: authHeaders(token) }).then(r => r.data);
   },
 
-  getChefBookings(token: string) {
-    return axios.get(`${BASE}/chef-bookings/admin/all?size=200&sort=createdAt,desc`, { headers: authHeaders(token) }).then(r => r.data).catch(() => ({ content: [] }));
+  /** Every cook-at-home booking / every event booking. Throws when it can't load: an empty list would look like no work. */
+  async allServiceBookings(kind: 'booking' | 'event', token: string): Promise<any[]> {
+    const path = kind === 'booking' ? 'chef-bookings' : 'chef-events';
+    const out: any[] = [];
+    for (let page = 0; ; page++) {
+      const { data } = await axios.get(`${BASE}/${path}/admin/all?size=200&page=${page}&sort=createdAt,desc`, { headers: authHeaders(token) });
+      if (!Array.isArray(data?.content)) throw new Error('Unexpected answer');
+      out.push(...data.content);
+      if (data.content.length < 200) return out;
+    }
   },
 
-  getChefEvents(token: string) {
-    return axios.get(`${BASE}/chef-events/admin/all?size=200&sort=createdAt,desc`, { headers: authHeaders(token) }).then(r => r.data).catch(() => ({ content: [] }));
+  /** Who has which job, for all service bookings at once. */
+  allVendorJobs(token: string): Promise<any[]> {
+    return axios.get(`${BASE}/chef-events/admin/vendor-jobs`, { headers: authHeaders(token) }).then(r => r.data);
   },
 
   assignChefToBooking(bookingId: string, chefId: string, token: string) {

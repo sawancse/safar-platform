@@ -1,21 +1,15 @@
-import { useEffect, useState } from 'react';
-import { Table, Tag, Typography, Tabs, Card, Row, Col, Statistic, Spin, Input, Avatar, Button, Space, message, Popconfirm, Modal, Select, Descriptions, Badge, Tooltip } from 'antd';
-import { FireOutlined, CalendarOutlined, TeamOutlined, SearchOutlined, UserOutlined, CheckCircleOutlined, CloseCircleOutlined, StopOutlined, PhoneOutlined, MailOutlined, EnvironmentOutlined, PrinterOutlined, CopyOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Table, Tag, Typography, Tabs, Row, Col, Spin, Input, Avatar, Button, Space, message, Popconfirm, Modal, Select, Descriptions, Badge, Tooltip, Alert } from 'antd';
+import { SearchOutlined, UserOutlined, CheckCircleOutlined, CloseCircleOutlined, StopOutlined, PhoneOutlined, MailOutlined, EnvironmentOutlined, PrinterOutlined, CopyOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { adminApi } from '../lib/api';
+import { CATEGORIES, STAGES, VIEWS, inOrder, matches, todayIst, toRow, vendorType, type Row as Booking } from '../lib/serviceBookings';
 import SendJobModal, { type JobToSend } from '../components/SendJobModal';
 
 const { Title, Text } = Typography;
 const INR = (paise: number) => `₹${(paise / 100).toLocaleString('en-IN')}`;
 
-const bookingStatusColor: Record<string, string> = {
-  PENDING: 'orange', PENDING_PAYMENT: 'gold', CONFIRMED: 'blue', IN_PROGRESS: 'cyan',
-  COMPLETED: 'green', CANCELLED: 'red', NO_SHOW: 'volcano',
-};
-const eventStatusColor: Record<string, string> = {
-  INQUIRY: 'default', QUOTED: 'orange', CONFIRMED: 'blue',
-  ADVANCE_PAID: 'cyan', IN_PROGRESS: 'purple', COMPLETED: 'green', CANCELLED: 'red',
-};
 const verifyColor: Record<string, string> = {
   PENDING: 'orange', VERIFIED: 'green', REJECTED: 'red', SUSPENDED: 'volcano',
 };
@@ -79,6 +73,9 @@ function eventPayment(r: any): PaymentView {
     }
     return { label: 'Cancelled', color: 'default' };
   }
+  if (s === 'COMPLETED' && !balancePaid && balance > 0) {
+    return { label: 'Balance not recorded', color: 'orange', sub: `${INR(balance)} not marked paid` };
+  }
   if (s === 'COMPLETED' || balancePaid) {
     return { label: 'Fully paid', color: 'green', sub: total ? `${INR(total)} received` : undefined };
   }
@@ -133,7 +130,8 @@ function buildChefMap(chefs: any[]): Record<string, any> {
   return map;
 }
 
-export default function CooksPage() {
+/** Two pages that share the cook list and the assign windows: all service bookings, and the cooks themselves. */
+export default function CooksPage({ section }: { section: 'bookings' | 'cooks' }) {
   const token = localStorage.getItem('admin_token') ?? '';
   const [chefs, setChefs]         = useState<any[]>([]);
   const [bookings, setBookings]   = useState<any[]>([]);
@@ -157,24 +155,32 @@ export default function CooksPage() {
   const [payoutModal, setPayoutModal] = useState<{ visible: boolean; bookingId: string; assignmentId: string; payoutPaise?: number; rewardPaise?: number; payTo?: any } | null>(null);
   const [payoutRef, setPayoutRef] = useState('');
 
-  // ── Event category quick-filter (chip strip above Events table) ──
-  type EventCategory = 'ALL' | 'COOK' | 'PANDIT_PUJA' | 'DESIGNER_CAKE'
-    | 'EVENT_DECOR' | 'LIVE_MUSIC' | 'STAFF_HIRE' | 'APPLIANCE_RENTAL' | 'DRIVER_HIRE' | 'VENUE' | 'TENT_HOUSE' | 'MEHENDI' | 'MAKEUP_ARTIST' | 'CARPENTER' | 'INTERIOR_DESIGNER';
-  const [eventCategory, setEventCategory] = useState<EventCategory>('ALL');
+  const [params, setParams] = useSearchParams();
+  const view = VIEWS.find(v => v.key === params.get('view')) ?? VIEWS[0];
+  const [category, setCategory] = useState('ALL');
+  const [loadError, setLoadError] = useState('');
 
-  const loadData = () => {
-    setLoading(true);
-    Promise.all([
-      adminApi.getChefs(token).then((d: any) => d?.content || []),
-      adminApi.getChefBookings(token).then((d: any) => d?.content || d || []),
-      adminApi.getChefEvents(token).then((d: any) => d?.content || d || []),
-      adminApi.getDishCatalog(token),
-    ]).then(([c, b, e, d]) => {
-      setChefs(Array.isArray(c) ? c : []);
-      setBookings(Array.isArray(b) ? b : []);
-      setEvents(Array.isArray(e) ? e : []);
-      setDishes(Array.isArray(d) ? d : []);
-    }).finally(() => setLoading(false));
+  const loadData = async () => {
+    try {
+      if (section === 'cooks') {
+        const [c, d] = await Promise.all([adminApi.getChefs(token), adminApi.getDishCatalog(token)]);
+        setChefs(c?.content || []);
+        setDishes(Array.isArray(d) ? d : []);
+      } else {
+        const [c, b, e, jobs] = await Promise.all([
+          adminApi.getChefs(token), adminApi.allServiceBookings('booking', token),
+          adminApi.allServiceBookings('event', token), adminApi.allVendorJobs(token),
+        ]);
+        setChefs(c?.content || []);
+        setBookings(b);
+        setEvents(e);
+        const byBooking = Object.fromEntries(jobs.map((v: any) => [v.eventBookingId, v]));
+        setVendorByBookingId(Object.fromEntries([...b, ...e].map((x: any) => [x.id, byBooking[x.id] ?? null])));
+      }
+      setLoadError('');
+    } catch (e: any) {
+      setLoadError(e?.response?.data?.detail || e?.message || 'Could not load');
+    } finally { setLoading(false); }
   };
 
   useEffect(() => { loadData(); }, [token]);
@@ -216,21 +222,7 @@ export default function CooksPage() {
   };
 
   // ── Bespoke vendor assignment helpers ──
-  // The cake order page emits menuDescription.type === "DESIGNER_CAKE", but the
-  // canonical VendorServiceType enum (and every seeded baker row) uses
-  // "CAKE_DESIGNER". Normalise so listEligibleVendors() matches the directory.
-  const bespokeServiceType = (raw?: string): string | null => {
-    if (!raw) return null;
-    try {
-      const t = JSON.parse(raw)?.type;
-      if (typeof t !== 'string') return null;
-      const aliases: Record<string, string> = { DESIGNER_CAKE: 'CAKE_DESIGNER' };
-      const normalized = aliases[t] ?? t;
-      const allowed = ['CAKE_DESIGNER', 'EVENT_DECOR', 'PANDIT_PUJA', 'LIVE_MUSIC', 'APPLIANCE_RENTAL', 'STAFF_HIRE', 'DRIVER_HIRE', 'VENUE', 'TENT_HOUSE', 'MEHENDI', 'MAKEUP_ARTIST', 'CARPENTER', 'INTERIOR_DESIGNER'];
-      return allowed.includes(normalized) ? normalized : null;
-    } catch { /* legacy menu_description, no type */ }
-    return null;
-  };
+  const bespokeServiceType = vendorType;
 
   // Friendly label + color for the row's service. Returns null only when this
   // is a traditional cook event with no bespoke service type (caller renders
@@ -288,13 +280,6 @@ export default function CooksPage() {
       }
       default: return null;
     }
-  };
-
-  const fetchVendorForBooking = async (bookingId: string) => {
-    try {
-      const v = await adminApi.getActiveBookingVendor(bookingId, token);
-      setVendorByBookingId(prev => ({ ...prev, [bookingId]: v }));
-    } catch { /* leave as undefined */ }
   };
 
   const openVendorModal = async (row: any) => {
@@ -439,26 +424,6 @@ export default function CooksPage() {
     }
   };
 
-  // Cook-at-home: paid bookings carry the cook's job
-  useEffect(() => {
-    bookings.forEach(b => {
-      if (b.status !== 'PENDING_PAYMENT' && vendorByBookingId[b.id] === undefined) {
-        adminApi.getCookBookingVendor(b.id, token).then((v: any) => setVendorByBookingId(prev => ({ ...prev, [b.id]: v })));
-      }
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bookings]);
-
-  // Lazy-load vendor info for visible bespoke events on first paint.
-  useEffect(() => {
-    events.forEach(e => {
-      if ((bespokeServiceType(e.menuDescription) || e.chefId) && vendorByBookingId[e.id] === undefined) {
-        fetchVendorForBooking(e.id);
-      }
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [events]);
-
   // ── Cancel / Complete handlers ──
   const [cancelModal, setCancelModal] = useState<{ visible: boolean; type: 'booking' | 'event'; id: string; ref: string } | null>(null);
   const [cancelReason, setCancelReason] = useState('');
@@ -470,7 +435,6 @@ export default function CooksPage() {
     if (!cancelModal || !cancelReason.trim()) { message.warning('Please enter a reason'); return; }
     try {
       await adminApi.adminCancelChefBooking(cancelModal.id, cancelReason, token);
-      forgetJob(cancelModal.id);
       message.success('Booking cancelled + refund initiated');
       setCancelModal(null); setCancelReason(''); loadData();
     } catch { message.error('Failed to cancel'); }
@@ -485,11 +449,8 @@ export default function CooksPage() {
     } catch { message.error('Failed to cancel'); }
   };
 
-  /** The job follows the booking (delivered, cancelled): load it again. */
-  const forgetJob = (id: string) => setVendorByBookingId(({ [id]: _old, ...rest }) => rest);
-
   const handleCompleteBooking = async (id: string) => {
-    try { await adminApi.adminCompleteChefBooking(id, token); forgetJob(id); message.success('Booking marked complete'); loadData(); }
+    try { await adminApi.adminCompleteChefBooking(id, token); message.success('Booking marked complete'); loadData(); }
     catch { message.error('Failed to complete'); }
   };
 
@@ -605,11 +566,6 @@ export default function CooksPage() {
     return c.name?.toLowerCase().includes(q) || c.city?.toLowerCase().includes(q) || c.cuisines?.toLowerCase().includes(q) || c.phone?.includes(q);
   });
 
-  // Stats
-  const activeBookings = bookings.filter(b => !['CANCELLED', 'COMPLETED', 'NO_SHOW'].includes(b.status)).length;
-  const totalRevenue = bookings.filter(b => b.status !== 'CANCELLED').reduce((s, b) => s + (b.totalAmountPaise || 0), 0)
-    + events.filter(e => e.status !== 'CANCELLED').reduce((s, e) => s + (e.totalAmountPaise || 0), 0);
-
   // ── Chef columns ──
   const chefCols: ColumnsType<any> = [
     {
@@ -718,286 +674,161 @@ export default function CooksPage() {
     );
   };
 
-  // ── Booking columns ──
-  const bookingCols: ColumnsType<any> = [
-    { title: 'Ref', dataIndex: 'bookingRef', width: 120, render: (v: string) => <Text copyable={{ text: v }} style={{ fontSize: 12, fontFamily: 'monospace' }}>{v}</Text> },
-    {
-      title: 'Cook', width: 160,
-      render: (_, r) => {
-        const chef = chefMap[r.chefId];
-        return r.chefName ? (
-          <div>
-            <div style={{ fontWeight: 600, fontSize: 13 }}>{r.chefName}</div>
-            {chef?.phone && <div style={{ fontSize: 11, color: '#6b7280' }}><PhoneOutlined style={{ marginRight: 3 }} /><a href={`tel:${chef.phone}`}>{chef.phone}</a></div>}
-          </div>
-        ) : <Tag color="red">Unassigned</Tag>;
-      },
-    },
-    { title: 'Job & payout', width: 200,
-      render: (_: any, r: any) => vendorByBookingId[r.id] ? vendorCell(r, vendorByBookingId[r.id], 'booking') : <span style={{ color: '#bbb', fontSize: 11 }}>—</span> },
-    {
-      title: 'Customer', width: 160,
-      render: (_, r) => (
-        <div>
-          <div style={{ fontWeight: 600, fontSize: 13 }}>{r.customerName || '—'}</div>
-          {r.customerPhone && <div style={{ fontSize: 11, color: '#6b7280' }}><PhoneOutlined style={{ marginRight: 3 }} /><a href={`tel:${r.customerPhone}`}>{r.customerPhone}</a></div>}
-        </div>
-      ),
-    },
-    { title: 'Date', dataIndex: 'serviceDate', width: 100, sorter: (a: any, b: any) => (a.serviceDate || '').localeCompare(b.serviceDate || '') },
-    { title: 'Time', dataIndex: 'serviceTime', width: 70 },
-    { title: 'Meal', dataIndex: 'mealType', width: 80, render: (v: string, r: any) => <>{r.serviceType === 'MONTHLY' && <Tag color="purple">ONE MONTH</Tag>}{v && <Tag>{v}</Tag>}</> },
-    { title: 'Guests', dataIndex: 'guestsCount', width: 65 },
-    { title: 'Total', dataIndex: 'totalAmountPaise', width: 90, render: (v: number) => v ? <Text strong>{INR(v)}</Text> : '—', sorter: (a: any, b: any) => (a.totalAmountPaise || 0) - (b.totalAmountPaise || 0) },
-    { title: 'Payment', key: 'paymentView', width: 150,
-      render: (_: any, r: any) => <PaymentChip view={bookingPayment(r)} />,
-      filters: [
-        { text: 'Unpaid',       value: 'unpaid' },
-        { text: 'Advance paid', value: 'advance' },
-        { text: 'Fully paid',   value: 'full' },
-        { text: 'Refunded',     value: 'refund' },
-      ],
-      onFilter: (v: any, r: any) => {
-        const label = bookingPayment(r).label.toLowerCase();
-        if (v === 'unpaid')  return label.includes('unpaid');
-        if (v === 'advance') return label === 'advance paid';
-        if (v === 'full')    return label === 'fully paid';
-        if (v === 'refund')  return label === 'refunded';
-        return true;
-      },
-    },
-    { title: 'Status', dataIndex: 'status', width: 120,
-      render: (s: string) => <Tag color={bookingStatusColor[s] ?? 'default'}>{s}</Tag>,
-      filters: Object.keys(bookingStatusColor).map(k => ({ text: k, value: k })),
-      onFilter: (val: any, r: any) => r.status === val,
-    },
-    { title: 'Actions', width: 220, fixed: 'right' as const,
-      render: (_: any, r: any) => (
-        <Space size="small" wrap>
-          {!vendorByBookingId[r.id] && !['CANCELLED', 'COMPLETED'].includes(r.status) && (   // with a job, its column has Reassign
-            <Button size="small" type="primary"
-              onClick={() => { setAssignModal({ visible: true, type: 'booking', id: r.id }); setSelectedChef(r.chefId || null); }}>
-              {r.chefName ? 'Change cook' : 'Assign Cook'}
-            </Button>
-          )}
-          {cookCashDue(r).total > 0 && (
-            <Button size="small" onClick={() => { setCashKind('booking'); setCashModal(r); setCashPart('ALL'); setCashNote(''); }}>
-              Paid in cash
-            </Button>
-          )}
-          {!['CANCELLED', 'COMPLETED'].includes(r.status) && (
-            <>
-              <Popconfirm title="Mark as completed?" onConfirm={() => handleCompleteBooking(r.id)}>
-                <Button size="small" style={{ color: '#52c41a', borderColor: '#52c41a' }}>Complete</Button>
-              </Popconfirm>
-              <Button size="small" danger
-                onClick={() => setCancelModal({ visible: true, type: 'booking', id: r.id, ref: r.bookingRef })}>
-                Cancel
-              </Button>
-            </>
-          )}
-          <Tooltip title="Print"><Button size="small" icon={<PrinterOutlined />} onClick={() => printBooking(r, chefMap[r.chefId])} /></Tooltip>
-        </Space>
-      ),
-    },
-  ];
+  // ── Service bookings: one list ──
+  const homeActions = (r: any) => (
+    <Space size="small" wrap>
+      {cookCashDue(r).total > 0 && (
+        <Button size="small" onClick={() => { setCashKind('booking'); setCashModal(r); setCashPart('ALL'); setCashNote(''); }}>
+          Paid in cash
+        </Button>
+      )}
+      {!['CANCELLED', 'COMPLETED'].includes(r.status) && (
+        <>
+          <Popconfirm title="Mark as completed?" onConfirm={() => handleCompleteBooking(r.id)}>
+            <Button size="small" style={{ color: '#52c41a', borderColor: '#52c41a' }}>Complete</Button>
+          </Popconfirm>
+          <Button size="small" danger
+            onClick={() => setCancelModal({ visible: true, type: 'booking', id: r.id, ref: r.bookingRef })}>
+            Cancel
+          </Button>
+        </>
+      )}
+      <Tooltip title="Print"><Button size="small" icon={<PrinterOutlined />} onClick={() => printBooking(r, chefMap[r.chefId])} /></Tooltip>
+    </Space>
+  );
 
-  // ── Event columns ──
-  const eventCols: ColumnsType<any> = [
-    { title: 'Ref', dataIndex: 'bookingRef', width: 120, render: (v: string) => <Text copyable={{ text: v }} style={{ fontSize: 12, fontFamily: 'monospace' }}>{v}</Text> },
-    {
-      title: 'Service', width: 170,
-      render: (_: any, r: any) => {
-        const svc = eventServiceLabel(r.menuDescription);
-        return svc
-          ? <Tag color={svc.color} style={{ fontSize: 12, padding: '2px 8px' }}>{svc.label}</Tag>
-          : <Tag color="orange">Cook Event</Tag>;
-      },
-      filters: [
-        { text: 'Cook Event',       value: 'COOK' },
-        { text: 'Live Singer',      value: 'LIVE_MUSIC' },
-        { text: 'Event Decor',      value: 'EVENT_DECOR' },
-        { text: 'Designer Cake',    value: 'DESIGNER_CAKE' },
-        { text: 'Pandit / Puja',    value: 'PANDIT_PUJA' },
-        { text: 'Staff Hire',       value: 'STAFF_HIRE' },
-        { text: 'Appliance Rental', value: 'APPLIANCE_RENTAL' },
-        { text: 'Driver Hire',      value: 'DRIVER_HIRE' },
-        { text: 'Venue',            value: 'VENUE' },
-        { text: 'Tent House',       value: 'TENT_HOUSE' },
-        { text: 'Mehndi Artist',    value: 'MEHENDI' },
-        { text: 'Makeup Artist',    value: 'MAKEUP_ARTIST' },
-        { text: 'Carpenter',        value: 'CARPENTER' },
-        { text: 'Interior Designer', value: 'INTERIOR_DESIGNER' },
-      ],
-      onFilter: (val: any, r: any) => {
-        const t = bespokeServiceType(r.menuDescription);
-        if (val === 'COOK') return !t;
-        if (val === 'DESIGNER_CAKE') return t === 'DESIGNER_CAKE' || t === 'CAKE_DESIGNER';
-        return t === val;
-      },
-    },
-    {
-      title: 'Cook / Vendor', width: 160,
-      render: (_, r) => {
-        const chef = chefMap[r.chefId];
-        if (r.chefName) {
-          return (
-            <div>
-              <div style={{ fontWeight: 600, fontSize: 13 }}>{r.chefName}</div>
-              {chef?.phone && <div style={{ fontSize: 11, color: '#6b7280' }}><PhoneOutlined style={{ marginRight: 3 }} /><a href={`tel:${chef.phone}`}>{chef.phone}</a></div>}
-            </div>
-          );
-        }
-        // For bespoke services there's no chef — surface the assigned vendor inline.
-        const v = vendorByBookingId[r.id];
-        if (v) {
-          return (
-            <div>
-              <div style={{ fontWeight: 600, fontSize: 13 }}>{v.vendorBusinessName}</div>
-              {v.vendorPhone && <div style={{ fontSize: 11, color: '#6b7280' }}><PhoneOutlined style={{ marginRight: 3 }} /><a href={`tel:${v.vendorPhone}`}>{v.vendorPhone}</a></div>}
-            </div>
-          );
-        }
-        return <Tag color="red">Unassigned</Tag>;
-      },
-    },
-    {
-      title: 'Customer', width: 180,
-      render: (_, r) => (
-        <div>
-          <div style={{ fontWeight: 600, fontSize: 13 }}>{r.customerName || '—'}</div>
-          {r.customerPhone && <div style={{ fontSize: 11, color: '#6b7280' }}><PhoneOutlined style={{ marginRight: 3 }} /><a href={`tel:${r.customerPhone}`}>{r.customerPhone}</a></div>}
-          {r.customerEmail && <div style={{ fontSize: 11, color: '#6b7280' }}><MailOutlined style={{ marginRight: 3 }} />{r.customerEmail}</div>}
-        </div>
-      ),
-    },
-    { title: 'Event', dataIndex: 'eventType', width: 110, render: (t: string) => <Tag color="purple">{t}</Tag> },
-    { title: 'Date', dataIndex: 'eventDate', width: 100, sorter: (a: any, b: any) => (a.eventDate || '').localeCompare(b.eventDate || '') },
-    { title: 'Guests', dataIndex: 'guestCount', width: 65 },
-    { title: 'Total', dataIndex: 'totalAmountPaise', width: 100, render: (v: number) => v ? <Text strong>{INR(v)}</Text> : '—' },
-    { title: 'Advance', dataIndex: 'advanceAmountPaise', width: 90, render: (v: number) => v ? INR(v) : '—' },
-    { title: 'Payment', key: 'eventPaymentView', width: 160,
-      render: (_: any, r: any) => <PaymentChip view={eventPayment(r)} />,
-      filters: [
-        { text: 'No quote',         value: 'none' },
-        { text: 'Awaiting advance', value: 'await' },
-        { text: 'Advance paid',     value: 'advance' },
-        { text: 'Fully paid',       value: 'full' },
-        { text: 'Refund pending',   value: 'refund' },
-      ],
-      onFilter: (v: any, r: any) => {
-        const label = eventPayment(r).label.toLowerCase();
-        if (v === 'none')    return label === 'no quote yet';
-        if (v === 'await')   return label === 'awaiting advance';
-        if (v === 'advance') return label === 'advance paid';
-        if (v === 'full')    return label === 'fully paid';
-        if (v === 'refund')  return label === 'refund pending';
-        return true;
-      },
-    },
-    { title: 'Status', dataIndex: 'status', width: 120,
-      render: (s: string) => <Tag color={eventStatusColor[s] ?? 'default'}>{s}</Tag>,
-      filters: Object.keys(eventStatusColor).map(k => ({ text: k, value: k })),
-      onFilter: (val: any, r: any) => r.status === val,
-    },
-    { title: 'Vendor', width: 200,
-      render: (_: any, r: any) => {
-        const isCookEvent = !bespokeServiceType(r.menuDescription);
-        const v = vendorByBookingId[r.id];
-        // Cooks are given with Assign Cook; from then on they are a vendor like the others
-        if (isCookEvent && !v) return <span style={{ color: '#bbb', fontSize: 11 }}>—</span>;
-        if (v === undefined) return <span style={{ color: '#bbb', fontSize: 11 }}>…</span>;
-        if (!v) {
-          return (
-            <Button size="small" type="dashed" onClick={() => openVendorModal(r)}>
-              Assign Vendor
-            </Button>
-          );
-        }
-        return vendorCell(r, v, 'event');
-      },
-    },
-    { title: 'Actions', width: 220, fixed: 'right' as const,
-      render: (_: any, r: any) => {
-        // Bespoke events (cake / decor / singer / pandit / staff / appliance)
-        // have no chef — they're fulfilled by partner vendors. The Vendor
-        // column already exposes Assign-vendor, so suppress Assign-Cook here
-        // to avoid the misleading "Assign Cook to Event" modal.
-        const isBespoke = bespokeServiceType(r.menuDescription) !== null;
+  const eventActions = (r: any) => (
+    <Space size="small" wrap>
+      {eventCashDue(r).total > 0 && (
+        <Button size="small" onClick={() => { setCashKind('event'); setCashModal(r); setCashPart('ALL'); setCashNote(''); }}>
+          Paid in cash
+        </Button>
+      )}
+      {!['CANCELLED', 'COMPLETED'].includes(r.status) && (
+        <>
+          <Popconfirm title="Mark as completed?" onConfirm={() => handleCompleteEvent(r.id)}>
+            <Button size="small" style={{ color: '#52c41a', borderColor: '#52c41a' }}>Complete</Button>
+          </Popconfirm>
+          <Button size="small" danger
+            onClick={() => setCancelModal({ visible: true, type: 'event', id: r.id, ref: r.bookingRef })}>
+            Cancel
+          </Button>
+        </>
+      )}
+      {(() => {
+        const rf = driverRefund(r.menuDescription);
+        if (!rf) return null;
+        const amt = `₹${(rf.amountPaise / 100).toLocaleString('en-IN')}`;
+        if (rf.status === 'PROCESSED') return <Tag color="green">Refunded {amt}</Tag>;
         return (
-          <Space size="small" wrap>
-            {!isBespoke && !vendorByBookingId[r.id] && (   // with a cook on it, the vendor column has Reassign
-              <Button size="small" type="primary"
-                onClick={() => { setAssignModal({ visible: true, type: 'event', id: r.id }); setSelectedChef(r.chefId || null); }}>
-                {r.chefName ? 'Reassign Cook' : 'Assign Cook'}
+          <Tooltip title={rf.error || 'Waiting for the payment service'}>
+            <Popconfirm title={`Retry the ${amt} refund now?`} onConfirm={() => handleRetryRefund(r.id)}>
+              <Button size="small" danger={rf.status === 'FAILED'}>
+                {rf.status === 'FAILED' ? `Refund failed · Retry ${amt}` : `Refund pending ${amt}`}
               </Button>
-            )}
-            {eventCashDue(r).total > 0 && (
-              <Button size="small" onClick={() => { setCashKind('event'); setCashModal(r); setCashPart('ALL'); setCashNote(''); }}>
-                Paid in cash
-              </Button>
-            )}
-            {!['CANCELLED', 'COMPLETED'].includes(r.status) && (
-              <>
-                <Popconfirm title="Mark as completed?" onConfirm={() => handleCompleteEvent(r.id)}>
-                  <Button size="small" style={{ color: '#52c41a', borderColor: '#52c41a' }}>Complete</Button>
-                </Popconfirm>
-                <Button size="small" danger
-                  onClick={() => setCancelModal({ visible: true, type: 'event', id: r.id, ref: r.bookingRef })}>
-                  Cancel
-                </Button>
-              </>
-            )}
-            {(() => {
-              const rf = driverRefund(r.menuDescription);
-              if (!rf) return null;
-              const amt = `₹${(rf.amountPaise / 100).toLocaleString('en-IN')}`;
-              if (rf.status === 'PROCESSED') return <Tag color="green">Refunded {amt}</Tag>;
-              return (
-                <Tooltip title={rf.error || 'Waiting for the payment service'}>
-                  <Popconfirm title={`Retry the ${amt} refund now?`} onConfirm={() => handleRetryRefund(r.id)}>
-                    <Button size="small" danger={rf.status === 'FAILED'}>
-                      {rf.status === 'FAILED' ? `Refund failed · Retry ${amt}` : `Refund pending ${amt}`}
-                    </Button>
-                  </Popconfirm>
-                </Tooltip>
-              );
-            })()}
-            {(() => {
-              if (!r.depositPaise) return null;
-              const inr = (p: number) => `₹${((p || 0) / 100).toLocaleString('en-IN')}`;
-              const st = r.depositStatus;
-              const kept = r.depositKeptPaise || 0;
-              const tag = st === 'HELD' ? <Tag color="blue">Deposit held {inr(r.depositPaise)}</Tag>
-                : st === 'REFUNDED' ? <Tag color="green">Deposit refunded {inr(r.depositRefundPaise)}{kept ? ` · kept ${inr(kept)}` : ''}</Tag>
-                : st === 'CLAIMED' ? <a href="/damage-claims"><Tag color="orange">Damage reported, deposit on hold</Tag></a>
-                : st === 'KEPT' ? <Tag color="orange">Deposit kept {inr(kept)}</Tag>
-                : st === 'REFUND_REQUESTED' ? <Tag color="cyan">Deposit refund pending {inr(r.depositRefundPaise)}</Tag>
-                : st === 'REFUND_FAILED' ? null
-                : <Tag>Deposit {inr(r.depositPaise)} {st === 'VOID' ? '(not charged)' : '(unpaid)'}</Tag>;
-              return (
-                <>
-                  {tag}
-                  {(st === 'REFUND_FAILED' || st === 'REFUND_REQUESTED') && (
-                    <Tooltip title={r.depositRefundError || 'Waiting for the payment service'}>
-                      <Popconfirm title={`Retry the ${inr(r.depositRefundPaise)} deposit refund now?`} onConfirm={() => handleDepositRetry(r.id)}>
-                        <Button size="small" danger={st === 'REFUND_FAILED'}>
-                          {st === 'REFUND_FAILED' ? `Deposit refund failed · Retry` : 'Retry deposit refund'}
-                        </Button>
-                      </Popconfirm>
-                    </Tooltip>
-                  )}
-                  {kept > 0 && (!r.depositAdjustStatus || r.depositAdjustStatus === 'REFUND_FAILED') && (
-                    <Button size="small" onClick={() => handleDepositAdjust(r)}>Refund part of kept deposit</Button>
-                  )}
-                </>
-              );
-            })()}
-            <Tooltip title="Print"><Button size="small" icon={<PrinterOutlined />} onClick={() => printEvent(r, chefMap[r.chefId])} /></Tooltip>
-          </Space>
+            </Popconfirm>
+          </Tooltip>
         );
-      },
-    },
+      })()}
+      {(() => {
+        if (!r.depositPaise) return null;
+        const inr = (p: number) => `₹${((p || 0) / 100).toLocaleString('en-IN')}`;
+        const st = r.depositStatus;
+        const kept = r.depositKeptPaise || 0;
+        const tag = st === 'HELD' ? <Tag color="blue">Deposit held {inr(r.depositPaise)}</Tag>
+          : st === 'REFUNDED' ? <Tag color="green">Deposit refunded {inr(r.depositRefundPaise)}{kept ? ` · kept ${inr(kept)}` : ''}</Tag>
+          : st === 'CLAIMED' ? <a href="/damage-claims"><Tag color="orange">Damage reported, deposit on hold</Tag></a>
+          : st === 'KEPT' ? <Tag color="orange">Deposit kept {inr(kept)}</Tag>
+          : st === 'REFUND_REQUESTED' ? <Tag color="cyan">Deposit refund pending {inr(r.depositRefundPaise)}</Tag>
+          : st === 'REFUND_FAILED' ? null
+          : <Tag>Deposit {inr(r.depositPaise)} {st === 'VOID' ? '(not charged)' : '(unpaid)'}</Tag>;
+        return (
+          <>
+            {tag}
+            {(st === 'REFUND_FAILED' || st === 'REFUND_REQUESTED') && (
+              <Tooltip title={r.depositRefundError || 'Waiting for the payment service'}>
+                <Popconfirm title={`Retry the ${inr(r.depositRefundPaise)} deposit refund now?`} onConfirm={() => handleDepositRetry(r.id)}>
+                  <Button size="small" danger={st === 'REFUND_FAILED'}>
+                    {st === 'REFUND_FAILED' ? `Deposit refund failed · Retry` : 'Retry deposit refund'}
+                  </Button>
+                </Popconfirm>
+              </Tooltip>
+            )}
+            {kept > 0 && (!r.depositAdjustStatus || r.depositAdjustStatus === 'REFUND_FAILED') && (
+              <Button size="small" onClick={() => handleDepositAdjust(r)}>Refund part of kept deposit</Button>
+            )}
+          </>
+        );
+      })()}
+      <Tooltip title="Print"><Button size="small" icon={<PrinterOutlined />} onClick={() => printEvent(r, chefMap[r.chefId])} /></Tooltip>
+    </Space>
+  );
+
+  const today = todayIst();
+  const rows = useMemo(() => [...bookings.map(b => toRow('booking', b)), ...events.map(e => toRow('event', e))], [bookings, events]);
+  const found = rows.filter(r => matches(r, vendorByBookingId[r.id], search));
+  const inView = found.filter(r => view.has(r, vendorByBookingId[r.id], today));
+  const inCategory = category === 'ALL' ? inView : inView.filter(r => r.category === category);
+  const list = inOrder(inCategory, view.key);
+
+  const jobCell = (r: Booking) => {
+    const v = vendorByBookingId[r.id];
+    if (v) return vendorCell(r.raw, v, r.kind);
+    const cook = r.raw.chefName ? <div style={{ fontWeight: 600, fontSize: 12 }}>{r.raw.chefName}</div> : null;
+    if (r.closed) return cook ?? <span style={{ color: '#bbb' }}>—</span>;
+    const cooking = r.category === 'COOK' || r.category === 'COOK_HOME';
+    return (
+      <div style={{ display: 'grid', gap: 4, justifyItems: 'start' }}>
+        {cook}
+        <Button size="small" type={cook ? 'default' : 'primary'}
+          onClick={() => {
+            if (!cooking) { openVendorModal(r.raw); return; }
+            setAssignModal({ visible: true, type: r.kind, id: r.id });
+            setSelectedChef(r.raw.chefId || null);
+          }}>
+          {!cooking ? 'Assign vendor' : cook ? 'Change cook' : 'Assign cook'}
+        </Button>
+      </div>
+    );
+  };
+
+  const serviceTag = (r: Booking) => {
+    if (r.kind === 'booking') return <Tag color="orange">{r.raw.serviceType === 'MONTHLY' ? 'Cook · one month' : `Cook at home${r.raw.mealType ? ` · ${r.raw.mealType.toLowerCase().replace(/_/g, ' ')}` : ''}`}</Tag>;
+    const svc = eventServiceLabel(r.raw.menuDescription);
+    return <Tag color={svc?.color ?? 'orange'} style={{ whiteSpace: 'normal' }}>{svc?.label ?? `Cook for event · ${r.raw.eventType || ''}`}</Tag>;
+  };
+
+  const cols: ColumnsType<Booking> = [
+    { title: 'Booking', width: 175, render: (_, r) => (
+      <div style={{ display: 'grid', gap: 4, justifyItems: 'start' }}>
+        <Text copyable={{ text: r.ref }} style={{ fontSize: 12, fontFamily: 'monospace' }}>{r.ref}</Text>
+        <Tag color={STAGES[r.stage] ?? 'default'}>{r.stage}</Tag>
+        {serviceTag(r)}
+      </div>
+    ) },
+    { title: 'When', width: 120, render: (_, r) => (
+      <div>
+        <div style={{ fontWeight: 600 }}>{r.date ? new Date(`${r.date}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'No date'}</div>
+        <div style={{ fontSize: 11, color: '#6b7280' }}>{[r.time, r.people ? `${r.people} ${r.people === 1 ? 'person' : 'people'}` : ''].filter(Boolean).join(' · ')}</div>
+        {!r.closed && r.date === today && <Tag color="blue">Today</Tag>}
+        {!r.closed && r.date && r.endDate < today && <Tag color="red">Past</Tag>}
+      </div>
+    ) },
+    { title: 'Customer', width: 140, render: (_, r) => (
+      <div>
+        <div style={{ fontWeight: 600, fontSize: 13 }}>{r.raw.customerName || '—'}</div>
+        {r.raw.customerPhone && <div style={{ fontSize: 11 }}><a href={`tel:${r.raw.customerPhone}`}>{r.raw.customerPhone}</a></div>}
+        <div style={{ fontSize: 11, color: '#6b7280' }}>{r.city}</div>
+      </div>
+    ) },
+    { title: 'Vendor & payout', width: 195, render: (_, r) => jobCell(r) },
+    { title: 'Money', width: 150, render: (_, r) => (
+      <div style={{ display: 'grid', gap: 4, justifyItems: 'start' }}>
+        <Text strong>{r.raw.totalAmountPaise ? INR(r.raw.totalAmountPaise) : '—'}</Text>
+        <PaymentChip view={r.kind === 'booking' ? bookingPayment(r.raw) : eventPayment(r.raw)} />
+      </div>
+    ) },
+    { title: 'Actions', width: 185, fixed: 'right' as const, render: (_, r) => (r.kind === 'booking' ? homeActions(r.raw) : eventActions(r.raw)) },
   ];
 
   // ── Expandable row for bookings ──
@@ -1102,134 +933,62 @@ export default function CooksPage() {
 
   if (loading) return <Spin size="large" style={{ display: 'block', margin: '80px auto' }} />;
 
+  const error = loadError && (
+    <Alert type="error" showIcon style={{ marginBottom: 16 }} message={`This list may be out of date: ${loadError}`}
+      action={<Button size="small" onClick={loadData}>Try again</Button>} />
+  );
+  const waiting = chefs.filter(c => c.verificationStatus === 'PENDING').length;
+
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <Title level={4} style={{ margin: 0 }}>BhramanKaro Cooks</Title>
-        <Input prefix={<SearchOutlined />} placeholder="Search chefs by name, city, phone..."
-          value={search} onChange={e => setSearch(e.target.value)} style={{ width: 300 }} allowClear />
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+        <div>
+          <Title level={4} style={{ margin: 0 }}>{section === 'bookings' ? 'Service Bookings' : 'Cooks & Dishes'}</Title>
+          {section === 'bookings' ? <Link to="/cooks">Cooks & dishes</Link> : <Link to="/service-bookings">Bookings are on the Service Bookings page</Link>}
+        </div>
+        <Input prefix={<SearchOutlined />} style={{ width: 340 }} allowClear value={search} onChange={e => setSearch(e.target.value)}
+          placeholder={section === 'bookings' ? 'Booking no., customer, phone, vendor, address' : 'Search cooks by name, city, phone...'} />
       </div>
+      {error}
 
-      <Row gutter={16} style={{ marginBottom: 20 }}>
-        <Col span={5}><Card size="small"><Statistic title="Total Chefs" value={chefs.length} prefix={<FireOutlined />} /></Card></Col>
-        <Col span={5}><Card size="small"><Statistic title="Active Bookings" value={activeBookings} prefix={<CalendarOutlined />} valueStyle={{ color: '#1890ff' }} /></Card></Col>
-        <Col span={4}><Card size="small"><Statistic title="Events" value={events.length} prefix={<TeamOutlined />} /></Card></Col>
-        <Col span={5}><Card size="small"><Statistic title="Total Revenue" value={INR(totalRevenue)} valueStyle={{ color: '#f97316', fontWeight: 700 }} /></Card></Col>
-      </Row>
-
+      {section === 'bookings' ? (
+        <>
+          <div role="group" aria-label="Show" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+            {VIEWS.map(v => {
+              const n = found.filter(r => v.has(r, vendorByBookingId[r.id], today)).length;
+              return (
+                <Tooltip key={v.key} title={v.hint}>
+                  <Button type={v.key === view.key ? 'primary' : 'default'} aria-pressed={v.key === view.key}
+                    onClick={() => { setParams(v.key === 'open' ? {} : { view: v.key }, { replace: true }); setCategory('ALL'); }}>
+                    {v.label} <Badge count={n} showZero overflowCount={9999} color={v.urgent && n > 0 ? '#dc2626' : '#9ca3af'} style={{ marginLeft: 6 }} />
+                  </Button>
+                </Tooltip>
+              );
+            })}
+          </div>
+          <div role="group" aria-label="Service" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
+            {[{ key: 'ALL', label: 'All services', emoji: '📋' }, ...CATEGORIES].map(c => {
+              const n = c.key === 'ALL' ? inView.length : inView.filter(r => r.category === c.key).length;
+              if (n === 0 && c.key !== 'ALL' && c.key !== category) return null;
+              return (
+                <Button key={c.key} size="small" shape="round" aria-pressed={c.key === category} type={c.key === category ? 'primary' : 'default'}
+                  ghost={c.key === category} onClick={() => setCategory(c.key)}>
+                  {c.emoji} {c.label} ({n})
+                </Button>
+              );
+            })}
+          </div>
+          <Table columns={cols} dataSource={list} rowKey="id" scroll={{ x: 960 }}
+            expandable={{ expandedRowRender: (r: Booking) => (r.kind === 'booking' ? bookingExpandable : eventExpandable).expandedRowRender(r.raw) }}
+            pagination={{ defaultPageSize: 20, showTotal: t => `${t} bookings` }}
+            locale={{ emptyText: search ? 'No booking matches your search in this view' : 'Nothing here' }} />
+        </>
+      ) : (
       <Tabs defaultActiveKey="chefs" items={[
         {
-          key: 'chefs', label: <Badge count={chefs.filter(c => c.verificationStatus === 'PENDING').length} offset={[12, 0]}>Chefs ({chefs.length})</Badge>,
+          key: 'chefs', label: <Badge count={waiting} offset={[12, 0]}>Cooks ({chefs.length})</Badge>,
           children: <Table columns={chefCols} dataSource={filteredChefs} rowKey="id" scroll={{ x: 1200 }}
-            pagination={{ pageSize: 20, showTotal: t => `${t} chefs` }} locale={{ emptyText: 'No chefs registered' }} />,
-        },
-        {
-          key: 'bookings', label: <Badge count={bookings.filter(b => b.status === 'PENDING').length} offset={[12, 0]}>Bookings ({bookings.length})</Badge>,
-          children: <Table columns={bookingCols} dataSource={bookings} rowKey="id" scroll={{ x: 1300 }}
-            expandable={bookingExpandable}
-            pagination={{ pageSize: 20, showTotal: t => `${t} bookings` }} locale={{ emptyText: 'No bookings yet' }} />,
-        },
-        {
-          key: 'events', label: <Badge count={events.filter(e => e.status === 'INQUIRY').length} offset={[12, 0]}>Events ({events.length})</Badge>,
-          children: (() => {
-            // Classify each row into one event category for the chip strip.
-            // bespokeServiceType already normalises CAKE_DESIGNER → DESIGNER_CAKE
-            // and only returns one of the bespoke enums; null = traditional cook.
-            const categoryOf = (e: any): EventCategory => {
-              const t = bespokeServiceType(e.menuDescription);
-              if (!t) return 'COOK';
-              if (t === 'CAKE_DESIGNER') return 'DESIGNER_CAKE';
-              return t as EventCategory;
-            };
-            const filteredEvents = eventCategory === 'ALL'
-              ? events
-              : events.filter(e => categoryOf(e) === eventCategory);
-
-            // Per-category running counts so the chip labels stay live as data
-            // refreshes. Inquiry-pending counts surface where work is queued
-            // (matches the Tab badge convention).
-            const counts: Record<EventCategory, number> = {
-              ALL: events.length,
-              COOK: 0, PANDIT_PUJA: 0, DESIGNER_CAKE: 0, EVENT_DECOR: 0,
-              LIVE_MUSIC: 0, STAFF_HIRE: 0, APPLIANCE_RENTAL: 0, DRIVER_HIRE: 0, VENUE: 0, TENT_HOUSE: 0, MEHENDI: 0, MAKEUP_ARTIST: 0, CARPENTER: 0, INTERIOR_DESIGNER: 0,
-            };
-            const pending: Record<EventCategory, number> = {
-              ALL: 0, COOK: 0, PANDIT_PUJA: 0, DESIGNER_CAKE: 0, EVENT_DECOR: 0,
-              LIVE_MUSIC: 0, STAFF_HIRE: 0, APPLIANCE_RENTAL: 0, DRIVER_HIRE: 0, VENUE: 0, TENT_HOUSE: 0, MEHENDI: 0, MAKEUP_ARTIST: 0, CARPENTER: 0, INTERIOR_DESIGNER: 0,
-            };
-            events.forEach(e => {
-              const c = categoryOf(e);
-              counts[c]++;
-              if (e.status === 'INQUIRY') pending[c]++;
-            });
-            pending.ALL = events.filter(e => e.status === 'INQUIRY').length;
-
-            const chips: { key: EventCategory; label: string; emoji: string; color: string }[] = [
-              { key: 'ALL',              label: 'All',         emoji: '📋', color: '#1f2937' },
-              { key: 'COOK',             label: 'Cook',        emoji: '🍳', color: '#ea580c' },
-              { key: 'PANDIT_PUJA',      label: 'Pandit',      emoji: '🪔', color: '#d97706' },
-              { key: 'DESIGNER_CAKE',    label: 'Cake',        emoji: '🎂', color: '#db2777' },
-              { key: 'EVENT_DECOR',      label: 'Decor',       emoji: '🎀', color: '#9333ea' },
-              { key: 'LIVE_MUSIC',       label: 'Singer',      emoji: '🎤', color: '#dc2626' },
-              { key: 'STAFF_HIRE',       label: 'Staff',       emoji: '🤝', color: '#2563eb' },
-              { key: 'APPLIANCE_RENTAL', label: 'Appliance',   emoji: '🍽️', color: '#0891b2' },
-              { key: 'DRIVER_HIRE',      label: 'Driver',      emoji: '🚗', color: '#4f46e5' },
-              { key: 'VENUE',            label: 'Venue',       emoji: '🏛️', color: '#b45309' },
-              { key: 'TENT_HOUSE',       label: 'Tent House',  emoji: '⛺', color: '#c2410c' },
-              { key: 'MEHENDI',          label: 'Mehndi',      emoji: '🌿', color: '#15803d' },
-              { key: 'MAKEUP_ARTIST',    label: 'Makeup',      emoji: '💄', color: '#be185d' },
-              { key: 'CARPENTER',        label: 'Carpenter',   emoji: '🪚', color: '#a16207' },
-              { key: 'INTERIOR_DESIGNER', label: 'Interiors',  emoji: '🛋️', color: '#0e7490' },
-            ];
-
-            return (
-              <div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
-                  {chips.map(c => {
-                    const active = eventCategory === c.key;
-                    const n = counts[c.key];
-                    const p = pending[c.key];
-                    return (
-                      <button
-                        key={c.key}
-                        onClick={() => setEventCategory(c.key)}
-                        disabled={n === 0 && c.key !== 'ALL'}
-                        style={{
-                          display: 'inline-flex', alignItems: 'center', gap: 6,
-                          padding: '8px 14px', borderRadius: 999, cursor: n === 0 && c.key !== 'ALL' ? 'not-allowed' : 'pointer',
-                          border: active ? `1.5px solid ${c.color}` : '1px solid #e5e7eb',
-                          background: active ? `${c.color}14` : '#fff',
-                          color: active ? c.color : (n === 0 && c.key !== 'ALL') ? '#9ca3af' : '#374151',
-                          fontWeight: active ? 600 : 500, fontSize: 13, transition: 'all 0.15s',
-                        }}
-                      >
-                        <span style={{ fontSize: 14 }}>{c.emoji}</span>
-                        <span>{c.label}</span>
-                        <span style={{
-                          minWidth: 22, textAlign: 'center',
-                          background: active ? c.color : '#f3f4f6',
-                          color: active ? '#fff' : '#6b7280',
-                          fontSize: 11, padding: '1px 7px', borderRadius: 999, fontWeight: 600,
-                        }}>{n}</span>
-                        {p > 0 && (
-                          <Tooltip title={`${p} awaiting quote`}>
-                            <span style={{
-                              minWidth: 18, textAlign: 'center', background: '#f59e0b',
-                              color: '#fff', fontSize: 10, padding: '1px 6px', borderRadius: 999, fontWeight: 700,
-                            }}>{p}</span>
-                          </Tooltip>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-                <Table columns={eventCols} dataSource={filteredEvents} rowKey="id" scroll={{ x: 1350 }}
-                  expandable={eventExpandable}
-                  pagination={{ pageSize: 20, showTotal: t => `${t} ${eventCategory === 'ALL' ? 'events' : chips.find(c => c.key === eventCategory)?.label.toLowerCase() + ' events'}` }}
-                  locale={{ emptyText: eventCategory === 'ALL' ? 'No events yet' : `No ${chips.find(c => c.key === eventCategory)?.label.toLowerCase()} bookings` }} />
-              </div>
-            );
-          })(),
+            pagination={{ pageSize: 20, showTotal: t => `${t} cooks` }} locale={{ emptyText: 'No cooks registered' }} />,
         },
         {
           key: 'dishes', label: `Dish Catalog (${dishes.length})`,
@@ -1267,6 +1026,7 @@ export default function CooksPage() {
           ),
         },
       ]} />
+      )}
 
       <Modal
         title={`Assign Cook to ${assignModal?.type === 'booking' ? 'Booking' : 'Cook Event'}`}

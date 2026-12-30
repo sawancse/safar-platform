@@ -15,6 +15,8 @@ public interface EventBookingVendorRepository extends JpaRepository<EventBooking
     Optional<EventBookingVendor> findFirstByEventBookingIdAndStatusNot(UUID eventBookingId,
                                                                       VendorAssignmentStatus excludedStatus);
 
+    List<EventBookingVendor> findByStatusNot(VendorAssignmentStatus excludedStatus);
+
     List<EventBookingVendor> findByVendorIdOrderByCreatedAtDesc(UUID vendorId);
 
     long countByVendorIdAndStatus(UUID vendorId, VendorAssignmentStatus status);

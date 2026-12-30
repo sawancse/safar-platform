@@ -101,6 +101,13 @@ public class EventBookingController {
         return ResponseEntity.ok(eventBookingService.browseEvents(pageable));
     }
 
+    /** The current vendor job of every booking, cook-at-home included. */
+    @GetMapping("/admin/vendor-jobs")
+    public ResponseEntity<List<VendorAssignmentResponse>> adminVendorJobs(Authentication auth) {
+        requireAdmin(auth);
+        return ResponseEntity.ok(eventBookingVendorService.allActive());
+    }
+
     @PostMapping("/admin/{id}/assign")
     public ResponseEntity<EventBooking> adminAssignChef(@PathVariable UUID id,
                                                          @RequestParam UUID chefId,

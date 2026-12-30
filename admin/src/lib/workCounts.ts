@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
+import { isOverdue, toRow } from './serviceBookings';
 
 /** Something waiting for a person. `page` is the menu page where it is handled. */
 export type Work = { id: string; page: string; one: string; many: string; urgent?: boolean; count: number | null };
@@ -16,7 +17,6 @@ const list = async (path: string): Promise<any[]> => {
   if (Array.isArray(data?.content)) return data.content;
   throw new Error('Unexpected answer');
 };
-const todayIst = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
 type Source = Omit<Work, 'count'> & { load: () => Promise<number> };
 
@@ -27,9 +27,11 @@ const SOURCES: Source[] = [
   { id: 'refunds', page: '/refunds', one: 'failed refund', many: 'failed refunds', urgent: true,
     load: async () => (await Promise.all([list('/admin/bookings/cancel-refunds'), list('/chef-events/admin/cancel-refunds')]))
       .flat().filter(r => r.status === 'FAILED').length },
-  { id: 'overdue', page: '/cooks', one: 'paid service booking past its date', many: 'paid service bookings past their date', urgent: true,
-    load: async () => (await list('/chef-events/admin/all?size=200&sort=createdAt,desc'))
-      .filter(e => ['ADVANCE_PAID', 'IN_PROGRESS'].includes(e.status) && e.eventDate && e.eventDate < todayIst()).length },
+  { id: 'overdue', page: '/service-bookings', one: 'paid service booking past its date', many: 'paid service bookings past their date', urgent: true,
+    load: async () => {
+      const [events, home] = await Promise.all(['chef-events', 'chef-bookings'].map(p => list(`/${p}/admin/all?size=200&sort=createdAt,desc`)));
+      return [...events.map(e => toRow('event', e)), ...home.map(b => toRow('booking', b))].filter(r => isOverdue(r)).length;
+    } },
   { id: 'enquiries', page: '/enquiries', one: 'customer to call back', many: 'customers to call back', urgent: true,
     load: async () => (await list('/services/admin/enquiries')).filter(e => e.status === 'NEW').length },
   { id: 'kyc', page: '/kyc', one: 'KYC to check', many: 'KYCs to check',

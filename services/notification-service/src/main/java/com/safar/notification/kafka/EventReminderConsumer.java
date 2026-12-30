@@ -73,7 +73,7 @@ public class EventReminderConsumer {
                     + "\n\nReason: " + n.path("reason").asText()
                     + (when.isEmpty() ? "" : "\nJob: " + when) + (city.isBlank() ? "" : ", " + city)
                     + (phone.isBlank() ? "" : "\nVendor's phone: " + phone)
-                    + "\n\nNobody is assigned now. Choose another vendor in admin, under Cooks & Service Bookings: https://admin.bhramankaro.com"));
+                    + "\n\nNobody is assigned now. Choose another vendor in admin, under Service Bookings: https://admin.bhramankaro.com/service-bookings"));
         } catch (Exception e) {
             log.warn("Declined-job alert failed for booking {}: {}", n.path("bookingId").asText(), e.getMessage());
         }
