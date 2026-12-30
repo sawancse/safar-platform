@@ -119,7 +119,7 @@ export default function HostAnalyticsScreen() {
 
     try {
       const [reportData, listingsData, earningsData] = await Promise.all([
-        api.getOccupancyReport(token, selectedListingId),
+        api.getOccupancyReport(token, selectedListingId ?? undefined),
         api.getMyListings(token),
         api.getHostEarnings(token, getDateRange(dateRange)),
       ]);

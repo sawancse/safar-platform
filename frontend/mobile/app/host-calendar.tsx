@@ -1,3 +1,4 @@
+import type React from 'react';
 import { useEffect, useState, useCallback } from 'react';
 import {
   View,
@@ -422,8 +423,8 @@ export default function HostCalendarScreen() {
   /* ── Calendar rows ─────────────────────────────────────────── */
 
   function renderCalendarRows(daysInMonth: number, firstDay: number) {
-    const rows: JSX.Element[] = [];
-    let cells: JSX.Element[] = [];
+    const rows: React.JSX.Element[] = [];
+    let cells: React.JSX.Element[] = [];
 
     // Empty cells before the first day
     for (let i = 0; i < firstDay; i++) {

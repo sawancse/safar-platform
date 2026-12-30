@@ -118,7 +118,7 @@ export default function PGAgreementScreen() {
       ]);
 
       setAgreement(agRes.data);
-      setAgreementText(typeof textRes.data === 'string' ? textRes.data : textRes.data?.text || '');
+      setAgreementText(typeof textRes === 'string' ? textRes : '');
     } catch (e: any) {
       setError(e?.response?.data?.detail || e.message || 'Failed to load agreement');
     } finally {
@@ -354,7 +354,7 @@ export default function PGAgreementScreen() {
         )}
 
         {/* View & Download buttons — show for any non-DRAFT status */}
-        {agreement.status !== 'DRAFT' && agreement.status !== 'NOT_CREATED' && (
+        {agreement.status !== 'DRAFT' && (
           <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
             <TouchableOpacity
               style={[styles.downloadBtn, { flex: 1, backgroundColor: '#f3f4f6' }]}

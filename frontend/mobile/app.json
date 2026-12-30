@@ -2,7 +2,7 @@
   "expo": {
     "name": "BhramanKaro",
     "slug": "safar",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -26,11 +26,6 @@
           "remote-notification"
         ]
       },
-      "config": {
-        "googleSignIn": {
-          "reservedClientId": "com.googleusercontent.apps.YOUR_IOS_CLIENT_ID"
-        }
-      },
       "associatedDomains": [
         "applinks:bhramankaro.com",
         "applinks:www.bhramankaro.com"
@@ -46,10 +41,9 @@
       "permissions": [
         "CAMERA",
         "RECORD_AUDIO",
-        "READ_EXTERNAL_STORAGE",
+        "MODIFY_AUDIO_SETTINGS",
         "RECEIVE_BOOT_COMPLETED",
         "VIBRATE",
-        "READ_MEDIA_IMAGES",
         "ACCESS_FINE_LOCATION",
         "ACCESS_COARSE_LOCATION"
       ],
@@ -74,6 +68,12 @@
             "DEFAULT"
           ]
         }
+      ],
+      "blockedPermissions": [
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
       ]
     },
     "web": {

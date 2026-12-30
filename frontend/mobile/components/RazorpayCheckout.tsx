@@ -16,7 +16,7 @@ export default function RazorpayCheckout({
 }: RazorpayCheckoutProps) {
   const [loading, setLoading] = useState(true);
   const [verifying, setVerifying] = useState(false);
-  const webViewRef = useRef<WebView>(null);
+  const webViewRef = useRef<WebView<{}>>(null);
 
   const html = generateCheckoutHtml(order, prefill);
 
@@ -77,7 +77,7 @@ export default function RazorpayCheckout({
           <Text style={styles.loadingText}>Loading payment...</Text>
         </View>
       )}
-      <WebView
+      <WebView<{}>
         ref={webViewRef}
         source={{ html }}
         onLoadEnd={() => setLoading(false)}

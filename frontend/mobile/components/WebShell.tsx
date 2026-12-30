@@ -14,6 +14,7 @@ import { WebView, WebViewMessageEvent, WebViewNavigation } from 'react-native-we
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Notifications from 'expo-notifications';
 import { registerForPushNotifications } from '@/lib/notifications';
+import { onIncomingPath, takeIncomingPath } from '@/lib/incoming-link';
 
 // Runs in the page after every load: hands the web session's JWT to the shell so it can
 // register this phone for push. Re-sent every 15 s to catch a login without a full reload.
@@ -66,7 +67,7 @@ function isInternal(url: string): boolean {
 }
 
 export default function WebShell() {
-  const ref = useRef<WebView>(null);
+  const ref = useRef<WebView<{}>>(null);
   const [canGoBack, setCanGoBack] = useState(false);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -76,9 +77,20 @@ export default function WebShell() {
   // Opened by tapping a push while the app was closed → start on that page.
   useEffect(() => {
     Notifications.getLastNotificationResponseAsync()
-      .then((r) => setStartUrl(WEB_URL + (pushPath(r) ?? '')))
-      .catch(() => setStartUrl(WEB_URL));
+      .then((r) => setStartUrl(WEB_URL + (takeIncomingPath() ?? pushPath(r) ?? '')))
+      .catch(() => setStartUrl(WEB_URL + (takeIncomingPath() ?? '')));
   }, []);
+
+  // A bhramankaro.com link tapped while the app is already open → show that page.
+  useEffect(
+    () =>
+      onIncomingPath((path) => {
+        setFailed(false);
+        if (ref.current) ref.current.injectJavaScript(`window.location.href = ${JSON.stringify(WEB_URL + path)}; true;`);
+        else setStartUrl(WEB_URL + path);
+      }),
+    [],
+  );
 
   // Tapped a push while the app was open or in the background → navigate the web view.
   useEffect(() => {
@@ -121,8 +133,8 @@ export default function WebShell() {
   }, []);
 
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
-      <StatusBar barStyle="light-content" backgroundColor={NAVY} />
+    <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
+      <StatusBar barStyle="light-content" />
       {failed ? (
         <View style={styles.center}>
           <Text style={styles.emoji}>📡</Text>
@@ -140,7 +152,7 @@ export default function WebShell() {
           </TouchableOpacity>
         </View>
       ) : startUrl === null ? null : (
-        <WebView
+        <WebView<{}>
           ref={ref}
           source={{ uri: startUrl }}
           injectedJavaScript={AUTH_BRIDGE}
@@ -180,7 +192,7 @@ export default function WebShell() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: NAVY },
   web: { flex: 1, backgroundColor: '#fff' },
-  loader: { ...StyleSheet.absoluteFillObject, top: 80, alignItems: 'center', justifyContent: 'flex-start' },
+  loader: { ...StyleSheet.absoluteFill, top: 80, alignItems: 'center', justifyContent: 'flex-start' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff', padding: 24 },
   emoji: { fontSize: 48, marginBottom: 12 },
   title: { fontSize: 18, fontWeight: '700', color: '#111827' },

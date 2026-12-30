@@ -131,7 +131,7 @@ export const api = {
   },
 
   getMyBookings(token: string) {
-    return apiFetch<any[]>('/api/v1/bookings/me', {
+    return apiFetch<any>('/api/v1/bookings/me', {
       headers: { Authorization: `Bearer ${token}` },
     });
   },
@@ -195,13 +195,13 @@ export const api = {
   },
 
   getMyReviews(token: string) {
-    return apiFetch<any[]>('/api/v1/reviews/me', {
+    return apiFetch<any>('/api/v1/reviews/me', {
       headers: { Authorization: `Bearer ${token}` },
     });
   },
 
   getMyListings(token: string) {
-    return apiFetch<any[]>('/api/v1/listings/mine', {
+    return apiFetch<any>('/api/v1/listings/mine', {
       headers: { Authorization: `Bearer ${token}` },
     });
   },
@@ -1147,70 +1147,6 @@ export const api = {
   },
 
   /* ── Buy/Sell Marketplace ──────────────────────────────────── */
-  searchSaleProperties(params: Record<string, string>, token?: string) {
-    const qs = new URLSearchParams(params).toString();
-    return apiFetch<{ properties: any[]; totalHits: number; page: number; size: number }>(
-      `/api/v1/sale-properties/search?${qs}`,
-      token ? { headers: { Authorization: `Bearer ${token}` } } : {}
-    );
-  },
-
-  getSaleProperty(id: string, token?: string) {
-    return apiFetch<any>(
-      `/api/v1/sale-properties/${id}`,
-      token ? { headers: { Authorization: `Bearer ${token}` } } : {}
-    );
-  },
-
-  createSaleProperty(data: object, token: string) {
-    return apiFetch<any>('/api/v1/sale-properties', {
-      method: 'POST',
-      body: JSON.stringify(data),
-      headers: { Authorization: `Bearer ${token}` },
-    });
-  },
-
-  getSellerSaleProperties(token: string) {
-    return apiFetch<any[]>('/api/v1/sale-properties/mine', {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-  },
-
-  updateSalePropertyStatus(id: string, status: string, token: string) {
-    return apiFetch<any>(`/api/v1/sale-properties/${id}/status?status=${status}`, {
-      method: 'PATCH',
-      headers: { Authorization: `Bearer ${token}` },
-    });
-  },
-
-  createInquiry(data: { salePropertyId: string; message: string; phone?: string }, token: string) {
-    return apiFetch<any>('/api/v1/sale-properties/inquiries', {
-      method: 'POST',
-      body: JSON.stringify(data),
-      headers: { Authorization: `Bearer ${token}` },
-    });
-  },
-
-  getSellerInquiries(token: string) {
-    return apiFetch<any[]>('/api/v1/sale-properties/inquiries/mine', {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-  },
-
-  scheduleSiteVisit(data: { salePropertyId: string; preferredDate: string; preferredTime: string; note?: string }, token: string) {
-    return apiFetch<any>('/api/v1/sale-properties/site-visits', {
-      method: 'POST',
-      body: JSON.stringify(data),
-      headers: { Authorization: `Bearer ${token}` },
-    });
-  },
-
-  getSellerSiteVisits(token: string) {
-    return apiFetch<any[]>('/api/v1/sale-properties/site-visits/mine', {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-  },
-
   updateSiteVisitStatus(visitId: string, status: string, token: string) {
     return apiFetch<any>(`/api/v1/sale-properties/site-visits/${visitId}/status?status=${status}`, {
       method: 'PATCH',

@@ -429,7 +429,7 @@ function Row({ label, value, bold }: { label: string; value: string; bold?: bool
 }
 
 function ChatPanel({ title, messages, userId, draft, setDraft, onSend, onClose }: any) {
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   return (
     <View style={styles.chatContainer}>
       <View style={styles.chatHeader}>

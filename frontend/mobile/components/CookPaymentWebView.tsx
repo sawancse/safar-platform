@@ -23,7 +23,7 @@ export default function CookPaymentWebView({
   order, prefill, onSuccess, onFailure, onDismiss,
 }: CookPaymentWebViewProps) {
   const [loading, setLoading] = useState(true);
-  const webViewRef = useRef<WebView>(null);
+  const webViewRef = useRef<WebView<{}>>(null);
   const html = generateCheckoutHtml(order, prefill);
 
   const handleMessage = (event: WebViewMessageEvent) => {
@@ -53,7 +53,7 @@ export default function CookPaymentWebView({
           <Text style={styles.loadingText}>Loading payment…</Text>
         </View>
       )}
-      <WebView
+      <WebView<{}>
         ref={webViewRef}
         source={{ html }}
         onLoadEnd={() => setLoading(false)}

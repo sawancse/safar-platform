@@ -192,7 +192,7 @@ export default function ExploreScreen() {
       if (fMinPrice) params.priceMin = fMinPrice;
       if (fMaxPrice) params.priceMax = fMaxPrice;
       const result = await api.search(params);
-      setListings(result.listings ?? result.content ?? []);
+      setListings(result.listings ?? []);
       setTotalHits(result.totalHits ?? result.listings?.length ?? 0);
       setSearchedCity(query.trim() || (fType ? (TYPE_LABELS[fType] ?? fType) : 'India'));
     } catch (e: any) {
@@ -468,7 +468,7 @@ export default function ExploreScreen() {
               <Text style={styles.trendingTitle}>Trending properties</Text>
               {trendingLoading && <ActivityIndicator color="#003B95" style={{ marginVertical: 20 }} />}
             </View>
-          ) : null}
+          ) : undefined}
           ListEmptyComponent={
             searched ? (
               <View style={styles.empty}>

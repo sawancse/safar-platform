@@ -215,7 +215,7 @@ export default function NotificationsScreen() {
             <View style={styles.footerLoader}>
               <ActivityIndicator size="small" color="#f97316" />
             </View>
-          ) : null
+          ) : undefined
         }
         ListEmptyComponent={
           <View style={styles.emptyCenter}>

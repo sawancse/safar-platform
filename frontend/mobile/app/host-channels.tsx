@@ -110,7 +110,7 @@ export default function HostChannelsScreen() {
     setExporting(true);
     try {
       const data = await api.exportICal(selectedListingId, token);
-      const url = typeof data === 'string' ? data : data?.url || data?.icalUrl || '';
+      const url = typeof data === 'string' ? data : data?.url || '';
       setExportUrl(url);
     } catch (e: any) {
       Alert.alert('Error', e.message || 'Failed to generate export link');

@@ -126,7 +126,7 @@ export default function PgDashboardScreen() {
     if (!token || !dashboard) return;
     setActionLoading(true);
     try {
-      await api.tenantSignAgreement(token);
+      await api.tenantSignAgreement(dashboard.tenancy.id, token);
       Alert.alert('Success', 'Agreement signed successfully');
       loadDashboard();
     } catch (e: any) {

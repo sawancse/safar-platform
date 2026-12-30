@@ -97,7 +97,7 @@ export default function HostReviewsScreen() {
       const [statsRes, listingsRes, reviewsRes] = await Promise.all([
         api.getHostReviewStats(token),
         api.getMyListings(token),
-        api.getHostReviews(token, { listingId: selectedListingId, page: 0 }),
+        api.getHostReviews(token, { listingId: selectedListingId ?? undefined, page: 0 }),
       ]);
       setStats(statsRes);
       setListings(listingsRes?.content || listingsRes || []);
@@ -121,7 +121,7 @@ export default function HostReviewsScreen() {
     setLoadingMore(true);
     try {
       const nextPage = page + 1;
-      const res = await api.getHostReviews(token, { listingId: selectedListingId, page: nextPage });
+      const res = await api.getHostReviews(token, { listingId: selectedListingId ?? undefined, page: nextPage });
       const newReviews = res?.content || res || [];
       setReviews((prev) => [...prev, ...newReviews]);
       setPage(nextPage);

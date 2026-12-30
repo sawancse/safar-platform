@@ -142,9 +142,9 @@ export default function BookScreen() {
       try {
         await queueBooking({
           listingId: listingId!,
-          checkIn: checkIn + 'T14:00:00',
-          checkOut: checkOut + 'T11:00:00',
-          guestsCount: guests,
+          checkInDate: checkIn,
+          checkOutDate: checkOut,
+          guests,
         });
         const queue = await getQueuedBookings();
         setPendingQueueCount(queue.length);

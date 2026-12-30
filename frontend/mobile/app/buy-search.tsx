@@ -239,7 +239,7 @@ export default function BuySearchScreen() {
           onEndReached={onEndReached}
           onEndReachedThreshold={0.3}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={ORANGE} />}
-          ListFooterComponent={loadingMore ? <ActivityIndicator size="small" color={ORANGE} style={{ marginVertical: 16 }} /> : null}
+          ListFooterComponent={loadingMore ? <ActivityIndicator size="small" color={ORANGE} style={{ marginVertical: 16 }} /> : undefined}
         />
       )}
 
