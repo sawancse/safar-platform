@@ -35,7 +35,7 @@ public class StaffMemberController {
     }
 
     @PostMapping
-    public ResponseEntity<StaffMember> create(Authentication auth, @RequestBody StaffMemberRequest req) {
+    public ResponseEntity<StaffMember> create(Authentication auth, @jakarta.validation.Valid @RequestBody StaffMemberRequest req) {
         UUID userId = UUID.fromString(auth.getName());
         return ResponseEntity.status(HttpStatus.CREATED).body(staffService.create(userId, req));
     }
@@ -43,7 +43,7 @@ public class StaffMemberController {
     @PutMapping("/{staffId}")
     public ResponseEntity<StaffMember> update(Authentication auth,
                                                @PathVariable UUID staffId,
-                                               @RequestBody StaffMemberRequest req) {
+                                               @jakarta.validation.Valid @RequestBody StaffMemberRequest req) {
         UUID userId = UUID.fromString(auth.getName());
         return ResponseEntity.ok(staffService.update(userId, staffId, req));
     }

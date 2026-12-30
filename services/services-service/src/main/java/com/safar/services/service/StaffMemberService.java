@@ -66,16 +66,19 @@ public class StaffMemberService {
     @Transactional
     public StaffMember create(UUID userId, StaffMemberRequest req) {
         UUID chefId = resolveChefId(userId);
+        if (req.name() == null || req.name().isBlank() || req.role() == null || req.role().isBlank()) {
+            throw new IllegalArgumentException("Enter the name and the role");
+        }
         StaffMember member = StaffMember.builder()
                 .chefId(chefId)
                 .name(req.name())
                 .role(req.role())
-                .phone(req.phone())
-                .photoUrl(req.photoUrl())
-                .hourlyRatePaise(req.hourlyRatePaise())
-                .languages(req.languages())
+                .phone(blankToNull(req.phone()))
+                .photoUrl(blankToNull(req.photoUrl()))
+                .hourlyRatePaise(zeroToNull(req.hourlyRatePaise()))
+                .languages(blankToNull(req.languages()))
                 .yearsExperience(req.yearsExperience())
-                .notes(req.notes())
+                .notes(blankToNull(req.notes()))
                 .active(req.active() == null ? Boolean.TRUE : req.active())
                 .build();
         return staffRepo.save(member);
@@ -91,15 +94,20 @@ public class StaffMemberService {
         }
         if (req.name() != null)             member.setName(req.name());
         if (req.role() != null)             member.setRole(req.role());
-        if (req.phone() != null)            member.setPhone(req.phone());
-        if (req.photoUrl() != null)         member.setPhotoUrl(req.photoUrl());
-        if (req.hourlyRatePaise() != null)  member.setHourlyRatePaise(req.hourlyRatePaise());
-        if (req.languages() != null)        member.setLanguages(req.languages());
+        if (req.phone() != null)            member.setPhone(blankToNull(req.phone()));
+        if (req.photoUrl() != null)         member.setPhotoUrl(blankToNull(req.photoUrl()));
+        if (req.hourlyRatePaise() != null)  member.setHourlyRatePaise(zeroToNull(req.hourlyRatePaise()));
+        if (req.languages() != null)        member.setLanguages(blankToNull(req.languages()));
         if (req.yearsExperience() != null)  member.setYearsExperience(req.yearsExperience());
-        if (req.notes() != null)            member.setNotes(req.notes());
+        if (req.notes() != null)            member.setNotes(blankToNull(req.notes()));
         if (req.active() != null)           member.setActive(req.active());
         return staffRepo.save(member);
     }
+
+    /** Null in an edit means "leave it"; an empty value clears the field. */
+    private static String blankToNull(String s) { return s == null || s.isBlank() ? null : s.trim(); }
+
+    private static Long zeroToNull(Long v) { return v == null || v <= 0 ? null : v; }
 
     @Transactional
     public void softDelete(UUID userId, UUID staffId) {

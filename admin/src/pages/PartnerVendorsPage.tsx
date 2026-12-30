@@ -58,6 +58,7 @@ const SERVICE_TYPES: { key: string; label: string; icon: string }[] = [
   { key: 'TENT_HOUSE',       label: 'Tent Houses',    icon: '⛺' },
   { key: 'MEHENDI',          label: 'Mehndi Artists', icon: '🌿' },
   { key: 'MAKEUP_ARTIST',    label: 'Makeup Artists', icon: '💄' },
+  { key: 'COOK',             label: 'Cooks',          icon: '👨‍🍳' },
   { key: 'CARPENTER',        label: 'Carpenters',     icon: '🪚' },
   { key: 'INTERIOR_DESIGNER', label: 'Interior Designers', icon: '🛋️' },
 ];

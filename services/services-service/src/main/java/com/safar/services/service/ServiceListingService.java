@@ -49,6 +49,7 @@ public class ServiceListingService {
     private final UserClient userClient;
     private final EventBookingRepository eventBookingRepo;
     private final KycDocumentService kycDocumentService;
+    private final CookVendorService cookVendors;
 
     // ── Public storefront reviews ───────────────────────────
     @Transactional(readOnly = true)
@@ -79,6 +80,8 @@ public class ServiceListingService {
             throw new IllegalArgumentException("Unknown serviceType: " + req.serviceType());
         }
 
+        if (type == ServiceListingType.COOK) cookVendors.requireNoOtherListing(vendorUserId);
+
         Map<String, Object> combined = sharedFields(req);
         combined.put("vendorSlug", finalSlug);          // override any raw/garbage slug from the request
         combined.put("vendorUserId", vendorUserId);
@@ -88,6 +91,7 @@ public class ServiceListingService {
         combined.put("completedBookingsCount", 0);
         if (req.typeAttributes() != null) combined.putAll(req.typeAttributes());
         combined.remove("rateCard");   // set via updateDriverRates only
+        combined.remove("chefProfileId");   // set on approval only
         com.safar.services.privacy.PublicText.checkListing(combined, null);
 
         ServiceListing entity = objectMapper.convertValue(combined, entityClassFor(type));
@@ -143,6 +147,7 @@ public class ServiceListingService {
         // The driver rate card has its own validated endpoint (updateDriverRates); a generic
         // Jackson merge would append to the cars list instead of replacing it.
         patch.remove("rateCard");
+        patch.remove("chefProfileId");
         com.safar.services.privacy.PublicText.checkListing(patch, existing);
 
         // VERIFIED + PAUSED listings: split patch into material (re-review)
@@ -242,6 +247,7 @@ public class ServiceListingService {
         }
 
         ServiceListing saved = repo.save(existing);
+        if (!nonMaterial.isEmpty() && saved instanceof CookAttributes cook) cookVendors.listingChanged(cook);
         log.info("Updated {} listing {} by vendor {} ({} non-material applied, {} material pending)",
                 existing.getStatus(), saved.getId(), vendorUserId, nonMaterial.size(), material.size());
         return saved;
@@ -318,6 +324,7 @@ public class ServiceListingService {
                 partnerVendorRepo.save(v);
             });
         }
+        if (saved instanceof CookAttributes cook) cookVendors.listingChanged(cook);
         log.info("Approved pending changes ({} fields) on listing {} by admin {}",
                 changes.size(), listingId, adminUserId);
         return saved;
@@ -358,6 +365,7 @@ public class ServiceListingService {
             case MAKEUP_ARTIST -> MakeupArtistAttributes.class;
             case INTERIOR_DESIGNER -> InteriorDesignerAttributes.class;
             case CARPENTER -> CarpenterAttributes.class;
+            case COOK -> CookAttributes.class;
             // V2 types fall back to parent until child tables are added
             default -> throw new IllegalArgumentException(
                     "service_type " + type + " not yet supported in MVP");
@@ -529,6 +537,9 @@ public class ServiceListingService {
             throw new IllegalStateException(
                     "Only DRAFT listings can be submitted; current=" + listing.getStatus());
         }
+        if (listing instanceof CookAttributes cook && (cook.getDailyRateRupees() == null || cook.getDailyRateRupees() <= 0)) {
+            throw new IllegalArgumentException("Enter your rate per day. Customers can't book you without it.");
+        }
         publishValidator.validateOrThrow(listing);
         vendorBankService.requireSubmittable(listing.getVendorUserId());
         return transitionTo(listing, ServiceListingStatus.PENDING_REVIEW, vendorUserId, null);
@@ -545,6 +556,7 @@ public class ServiceListingService {
         ServiceListing approved = transitionTo(listing, ServiceListingStatus.VERIFIED, adminUserId, null);
         kycDocumentService.verifyPendingOnApproval(approved, adminUserId);
         ensurePartnerVendorStub(approved);
+        if (approved instanceof CookAttributes cook) cookVendors.approved(cook);
         return approved;
     }
 
@@ -559,6 +571,16 @@ public class ServiceListingService {
         if (svcType == null) return;
 
         PartnerVendor stub = partnerVendorRepo.findByServiceListingId(listing.getId()).orElse(null);
+        if (stub == null && svcType == VendorServiceType.COOK) {
+            // A cook from before V66 may already have a row without a listing: keep its jobs and ratings
+            stub = partnerVendorRepo.findAllByUserId(listing.getVendorUserId()).stream()
+                    .filter(v -> v.getServiceType() == VendorServiceType.COOK && v.getServiceListingId() == null)
+                    .findFirst().orElse(null);
+            if (stub != null) {
+                stub.setServiceListingId(listing.getId());
+                stub.setKycStatus("VERIFIED");
+            }
+        }
         boolean isNew = stub == null;
         if (isNew) {
             stub = PartnerVendor.builder()
@@ -622,6 +644,7 @@ public class ServiceListingService {
             case "MAKEUP_ARTIST" -> VendorServiceType.MAKEUP_ARTIST;
             case "INTERIOR_DESIGNER" -> VendorServiceType.INTERIOR_DESIGNER;
             case "CARPENTER"     -> VendorServiceType.CARPENTER;
+            case "COOK"          -> VendorServiceType.COOK;
             default             -> null;
         };
     }
@@ -705,6 +728,7 @@ public class ServiceListingService {
         ServiceListing saved = repo.save(listing);
         log.info("Service listing {} transitioned {} -> {} by {}",
                 listing.getId(), prev, next, changedBy);
+        if (saved instanceof CookAttributes cook) cookVendors.statusChanged(cook);
         publishLifecycleEvent(saved, prev, next);
         return saved;
     }

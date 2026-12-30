@@ -66,6 +66,10 @@ public class EventBookingVendorService {
         if (Boolean.FALSE.equals(vendor.getActive())) {
             throw new IllegalStateException("Vendor is inactive");
         }
+        if (vendor.getServiceType() == com.safar.services.entity.enums.VendorServiceType.COOK) {
+            // That way also sets the price per plate and the name the customer sees
+            throw new IllegalStateException("Use Assign Cook to give this event to a cook");
+        }
 
         // Block double-assignment unless prior was cancelled.
         assignmentRepo.findFirstByEventBookingIdAndStatusNot(bookingId, VendorAssignmentStatus.CANCELLED)
@@ -131,7 +135,9 @@ public class EventBookingVendorService {
         a.setCancelledAt(OffsetDateTime.now());
         a.setCancelReason(reason);
         a = assignmentRepo.save(a);
-        return VendorAssignmentResponse.from(a, vendorRepo.findById(a.getVendorId()).orElse(null));
+        PartnerVendor vendor = vendorRepo.findById(a.getVendorId()).orElse(null);
+        bookingRepo.findById(bookingId).filter(b -> CookVendorService.removeCook(b, vendor)).ifPresent(bookingRepo::save);
+        return VendorAssignmentResponse.from(a, vendor);
     }
 
     @Transactional

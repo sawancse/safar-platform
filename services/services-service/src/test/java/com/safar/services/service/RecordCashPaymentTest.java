@@ -32,6 +32,7 @@ class RecordCashPaymentTest {
     @Mock EventBookingVendorRepository eventBookingVendorRepo;
     @Mock PaymentClient paymentClient;
     @Mock KafkaTemplate<String, String> kafka;
+    @Mock CookVendorService cookVendors;
     @InjectMocks EventBookingService service;
 
     private final UUID admin = UUID.randomUUID();

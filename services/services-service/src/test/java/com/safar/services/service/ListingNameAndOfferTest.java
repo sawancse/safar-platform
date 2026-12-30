@@ -32,7 +32,7 @@ class ListingNameAndOfferTest {
     final PartnerVendorRepository vendors = mock(PartnerVendorRepository.class);
     final ServiceListingService service = new ServiceListingService(repo, mock(ServiceListingPublishValidator.class),
             mock(VendorBankService.class), json, mock(ResilientKafkaService.class), vendors, mock(UserClient.class),
-            mock(EventBookingRepository.class), mock(KycDocumentService.class));
+            mock(EventBookingRepository.class), mock(KycDocumentService.class), mock(CookVendorService.class));
     final UUID owner = UUID.randomUUID();
     final DriverAttributes l = new DriverAttributes();
 

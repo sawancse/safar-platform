@@ -89,6 +89,9 @@ public class StorefrontBookingService {
         if (listing instanceof com.safar.services.entity.VenueAttributes) {
             throw new IllegalArgumentException("Book this venue from its page — pick a date, session and menu");
         }
+        if (listing instanceof com.safar.services.entity.CookAttributes) {
+            throw new IllegalArgumentException("Book this cook from the cook's page");
+        }
         boolean noItemsSent = req.items() == null || req.items().isEmpty();
         if (isBlank(req.venueAddress())) throw new IllegalArgumentException("Delivery / venue address is required");
         if (isBlank(req.customerName()) || isBlank(req.customerPhone())) {

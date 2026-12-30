@@ -30,6 +30,7 @@ public class ChefProfileService {
     private final ChefProfileRepository chefProfileRepo;
     private final KafkaTemplate<String, String> kafka;
     private final RestTemplate restTemplate;
+    private final CookVendorService cookVendors;
 
     @Value("${services.auth-service.url}")
     private String authServiceUrl;
@@ -69,8 +70,9 @@ public class ChefProfileService {
                 .languages(req.languages())
                 .eventMinPax(req.eventMinPax())
                 .eventMaxPax(req.eventMaxPax())
-                .verificationStatus(VerificationStatus.VERIFIED)
-                .verified(true)
+                // Not live until our team has checked the cook. New cooks come through the vendor sign-up.
+                .verificationStatus(VerificationStatus.PENDING)
+                .verified(false)
                 .available(true)
                 .rating(0.0)
                 .reviewCount(0)
@@ -211,7 +213,9 @@ public class ChefProfileService {
         if (req.introVideoUrl() != null) profile.setIntroVideoUrl(req.introVideoUrl());
 
         log.info("Chef profile updated: {} for userId={}", profile.getId(), userId);
-        return chefProfileRepo.save(profile);
+        ChefProfile saved = chefProfileRepo.save(profile);
+        cookVendors.pageChanged(saved);
+        return saved;
     }
 
     @Transactional(readOnly = true)
@@ -244,10 +248,9 @@ public class ChefProfileService {
                                           Long maxPricePaise, int page, int size) {
         Specification<ChefProfile> spec = Specification.where(null);
 
-        // Only show available chefs, exclude suspended/rejected
+        // Only cooks our team has checked: anyone else can't be booked anyway
         spec = spec.and((root, query, cb) -> cb.equal(root.get("available"), true));
-        spec = spec.and((root, query, cb) -> cb.notEqual(root.get("verificationStatus"), VerificationStatus.SUSPENDED));
-        spec = spec.and((root, query, cb) -> cb.notEqual(root.get("verificationStatus"), VerificationStatus.REJECTED));
+        spec = spec.and((root, query, cb) -> cb.equal(root.get("verificationStatus"), VerificationStatus.VERIFIED));
 
         if (city != null && !city.isBlank()) {
             spec = spec.and((root, query, cb) ->

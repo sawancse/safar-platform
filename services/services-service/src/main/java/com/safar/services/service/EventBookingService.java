@@ -50,6 +50,7 @@ public class EventBookingService {
     private final VenueCalendar venueCalendar;
     private final ReviewMediaPolicy reviewMediaPolicy;
     private final FixedPriceService fixedPrices;
+    private final CookVendorService cookVendors;
     /** Lazy: DepositService publishes through this service. */
     private final org.springframework.beans.factory.ObjectProvider<DepositService> depositServiceProvider;
     /** Lazy: CancellationRefundService publishes through this service. */
@@ -452,6 +453,7 @@ public class EventBookingService {
             v.setRespondBy(respondBy);
             eventBookingVendorRepo.save(v);
         }
+        cookVendors.advancePaid(saved);
 
         try {
             kafka.send("event.booking.advance.paid", saved.getId().toString(), buildEventJson(saved));
@@ -937,8 +939,9 @@ public class EventBookingService {
         event.setChefId(chef.getId());
         event.setChefName(chef.getName());
 
-        // Recalculate with chef's plate price if available
-        if (chef.getEventMinPlatePaise() != null) {
+        // Recalculate with chef's plate price if available. Never after a payment: the customer agreed to that price.
+        boolean paid = event.getAdvanceRazorpayPaymentId() != null || event.getAdvanceCashAt() != null;
+        if (chef.getEventMinPlatePaise() != null && !paid) {
             event.setPricePerPlatePaise(chef.getEventMinPlatePaise());
             long totalFoodPaise = chef.getEventMinPlatePaise() * event.getGuestCount();
             event.setTotalFoodPaise(totalFoodPaise);
@@ -955,6 +958,7 @@ public class EventBookingService {
         log.info("Admin assigned chef {} to event {}", chefId, eventId);
         EventBooking saved = eventRepo.save(event);
         VendorPayout.priceChanged(eventBookingVendorRepo, saved, payoutBefore, false);
+        cookVendors.assignedByTeam(saved, chef);
         return saved;
     }
 
@@ -1048,6 +1052,9 @@ public class EventBookingService {
 
         event.setStatus(EventBookingStatus.COMPLETED);
         event.setCompletedAt(OffsetDateTime.now());
+        if (event.getChefId() != null) {   // same count as completeEvent
+            chefProfileRepo.findById(event.getChefId()).ifPresent(c -> c.setTotalBookings((c.getTotalBookings() == null ? 0 : c.getTotalBookings()) + 1));
+        }
         EventBooking saved = eventRepo.save(event);
         log.info("Event booking {} completed by vendor user={}", bookingId, vendorUserId);
         return saved;

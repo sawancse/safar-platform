@@ -13,5 +13,6 @@ public enum VendorServiceType {
     MEHENDI,
     MAKEUP_ARTIST,
     INTERIOR_DESIGNER,
-    CARPENTER
+    CARPENTER,
+    COOK
 }

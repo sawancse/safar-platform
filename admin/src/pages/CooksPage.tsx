@@ -207,11 +207,16 @@ export default function CooksPage() {
       if (assignModal.type === 'booking') {
         await adminApi.assignChefToBooking(assignModal.id, selectedChef, token);
       } else {
-        await adminApi.assignChefToEvent(assignModal.id, selectedChef, token);
+        const id = assignModal.id;
+        await adminApi.assignChefToEvent(id, selectedChef, token);
+        // The cook is now a normal vendor on this event: offer to send the job link, like for the others
+        const v = await adminApi.getActiveBookingVendor(id, token).catch(() => null);
+        setVendorByBookingId(prev => ({ ...prev, [id]: v }));
+        if (v?.status === 'ASSIGNED') setSendJob({ bookingId: id, bookingRef: events.find(e => e.id === id)?.bookingRef, assignmentId: v.id, vendorName: v.vendorBusinessName, vendorPhone: v.vendorPhone });
       }
-      message.success('Chef assigned successfully');
+      message.success('Cook assigned');
       setAssignModal(null); setSelectedChef(null); loadData();
-    } catch { message.error('Failed to assign chef'); }
+    } catch (e: any) { message.error(e?.response?.data?.detail || e?.response?.data?.message || 'Could not assign the cook'); }
   };
 
   // ── Bespoke vendor assignment helpers ──
@@ -393,7 +398,8 @@ export default function CooksPage() {
       message.success('Previous vendor released — pick the replacement');
       setVendorByBookingId(prev => ({ ...prev, [row.id]: null }));
       // Open the existing vendor picker modal for the new selection.
-      await openVendorModal(row);
+      if (bespokeServiceType(row.menuDescription)) await openVendorModal(row);
+      else { setAssignModal({ visible: true, type: 'event', id: row.id }); setSelectedChef(null); loadData(); }
     } catch (e: any) {
       message.error(e?.response?.data?.message || 'Could not release the previous vendor');
     }
@@ -439,8 +445,7 @@ export default function CooksPage() {
   // Lazy-load vendor info for visible bespoke events on first paint.
   useEffect(() => {
     events.forEach(e => {
-      const t = bespokeServiceType(e.menuDescription);
-      if (t && vendorByBookingId[e.id] === undefined) {
+      if ((bespokeServiceType(e.menuDescription) || e.chefId) && vendorByBookingId[e.id] === undefined) {
         fetchVendorForBooking(e.id);
       }
     });
@@ -828,9 +833,10 @@ export default function CooksPage() {
     },
     { title: 'Vendor', width: 200,
       render: (_: any, r: any) => {
-        const serviceType = bespokeServiceType(r.menuDescription);
-        if (!serviceType) return <span style={{ color: '#bbb', fontSize: 11 }}>—</span>;
+        const isCookEvent = !bespokeServiceType(r.menuDescription);
         const v = vendorByBookingId[r.id];
+        // Cooks are given with Assign Cook; from then on they are a vendor like the others
+        if (isCookEvent && !v) return <span style={{ color: '#bbb', fontSize: 11 }}>—</span>;
         if (v === undefined) return <span style={{ color: '#bbb', fontSize: 11 }}>…</span>;
         if (!v) {
           return (
@@ -900,7 +906,7 @@ export default function CooksPage() {
         const isBespoke = bespokeServiceType(r.menuDescription) !== null;
         return (
           <Space size="small" wrap>
-            {!isBespoke && (
+            {!isBespoke && !vendorByBookingId[r.id] && (   // with a cook on it, the vendor column has Reassign
               <Button size="small" type="primary"
                 onClick={() => { setAssignModal({ visible: true, type: 'event', id: r.id }); setSelectedChef(r.chefId || null); }}>
                 {r.chefName ? 'Reassign Cook' : 'Assign Cook'}

@@ -47,6 +47,7 @@ public record ServiceListingResponse(
         java.util.Map<String, Object> makeupArtist,  // MAKEUP_ARTIST only: styles, services, brands, team
         java.util.Map<String, Object> interiorDesigner, // INTERIOR_DESIGNER only: styles, scope, budget, 3D, execution
         java.util.Map<String, Object> carpenter,     // CARPENTER only: work types, materials, workshop, warranty
+        java.util.Map<String, Object> cook,          // COOK only: cuisines, rates, and the page customers book on
         BigDecimal avgRating,
         Integer ratingCount,
         Integer completedBookingsCount,
@@ -96,6 +97,7 @@ public record ServiceListingResponse(
                 l instanceof com.safar.services.entity.MakeupArtistAttributes mu ? makeupOf(mu) : null,
                 l instanceof com.safar.services.entity.InteriorDesignerAttributes id ? interiorOf(id) : null,
                 l instanceof com.safar.services.entity.CarpenterAttributes cp ? carpenterOf(cp) : null,
+                l instanceof com.safar.services.entity.CookAttributes ck ? cookOf(ck) : null,
                 l.getAvgRating(),
                 l.getRatingCount(),
                 l.getCompletedBookingsCount(),
@@ -172,6 +174,19 @@ public record ServiceListingResponse(
         m.put("hasWorkshop", x.getHasWorkshop());
         m.put("doesSmallRepairs", x.getDoesSmallRepairs());
         m.put("warrantyMonths", x.getWarrantyMonths());
+        return m;
+    }
+
+    static java.util.Map<String, Object> cookOf(com.safar.services.entity.CookAttributes x) {
+        java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("chefProfileId", x.getChefProfileId());
+        m.put("chefType", x.getChefType());
+        m.put("cuisines", x.getCuisines());
+        m.put("specialties", x.getSpecialties());
+        m.put("experienceYears", x.getExperienceYears());
+        m.put("dailyRateRupees", x.getDailyRateRupees());
+        m.put("monthlyRateRupees", x.getMonthlyRateRupees());
+        m.put("eventPlateRupees", x.getEventPlateRupees());
         return m;
     }
 

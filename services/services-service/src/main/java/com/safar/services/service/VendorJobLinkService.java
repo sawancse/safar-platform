@@ -151,7 +151,9 @@ public class VendorJobLinkService {
             throw new JobLinkException(HttpStatus.NOT_FOUND, "This job link is closed");
         }
         log.info("Vendor declined booking {} through the job link", job.booking().getBookingRef());
-        notifier.publishDeclined(vendorRepo.findById(job.assignment().getVendorId()).orElse(null), job.booking(), why, hadAccepted);
+        PartnerVendor vendor = vendorRepo.findById(job.assignment().getVendorId()).orElse(null);
+        if (CookVendorService.removeCook(job.booking(), vendor)) bookingRepo.save(job.booking());
+        notifier.publishDeclined(vendor, job.booking(), why, hadAccepted);
     }
 
     private Job answerable(String token) {
