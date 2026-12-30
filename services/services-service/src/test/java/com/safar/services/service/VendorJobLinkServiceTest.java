@@ -35,8 +35,9 @@ class VendorJobLinkServiceTest {
     private final EventBookingRepository bookings = mock(EventBookingRepository.class);
     private final PartnerVendorRepository vendors = mock(PartnerVendorRepository.class);
     private final VendorAssignmentNotifier told = mock(VendorAssignmentNotifier.class);
+    private final CookHomeJobs homeJobs = mock(CookHomeJobs.class);
     private final VendorJobLinkService service = new VendorJobLinkService(assignments, bookings, vendors,
-            new ContactAccess(bookings, mock(ChefBookingRepository.class), mock(ChefProfileRepository.class), vendors, assignments, true), told);
+            new ContactAccess(bookings, mock(ChefBookingRepository.class), mock(ChefProfileRepository.class), vendors, assignments, true), told, homeJobs);
 
     private final UUID bookingId = UUID.randomUUID();
     private EventBooking b;
@@ -191,7 +192,7 @@ class VendorJobLinkServiceTest {
     void assigningTellsTheVendorWithTheLink_butNotForAPastBooking() {
         var notifier = mock(VendorAssignmentNotifier.class);
         var assign = new EventBookingVendorService(assignments, vendors, bookings, mock(PartnerVendorService.class),
-                notifier, mock(ServiceListingRepository.class), mock(VendorRewardService.class), service);
+                notifier, mock(ServiceListingRepository.class), mock(VendorRewardService.class), service, homeJobs);
         when(assignments.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));
         var req = new com.safar.services.dto.AssignVendorRequest(a.getVendorId(), 100_000L, null);
         assign.assign(bookingId, req);
@@ -239,7 +240,7 @@ class VendorJobLinkServiceTest {
     @Test
     void ourTeamCanConfirmOnlyAJobThatWaitsForAnAnswer() {
         var assign = new EventBookingVendorService(assignments, vendors, bookings, mock(PartnerVendorService.class),
-                told, mock(ServiceListingRepository.class), mock(VendorRewardService.class), service);
+                told, mock(ServiceListingRepository.class), mock(VendorRewardService.class), service, homeJobs);
         when(assignments.save(any())).thenAnswer(i -> i.getArgument(0));
         assign.confirm(bookingId, a.getId());
         assertThat(a.getStatus()).isEqualTo(VendorAssignmentStatus.CONFIRMED);

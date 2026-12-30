@@ -24,6 +24,7 @@ public class ChefBookingController {
 
     private final ChefBookingService chefBookingService;
     private final com.safar.services.privacy.ContactAccess contact;
+    private final com.safar.services.service.EventBookingVendorService vendorJobs;
 
     private void requireAdmin(Authentication auth) {
         boolean isAdmin = auth.getAuthorities().stream()
@@ -39,6 +40,14 @@ public class ChefBookingController {
     public ResponseEntity<Page<ChefBooking>> adminListAll(Pageable pageable, Authentication auth) {
         requireAdmin(auth);
         return ResponseEntity.ok(chefBookingService.adminListAll(pageable));
+    }
+
+    /** The cook's job on this booking. Its other actions are the shared ones under /chef-events/{id}/vendor/. */
+    @GetMapping("/admin/{id}/vendor")
+    public ResponseEntity<com.safar.services.dto.VendorAssignmentResponse> adminVendor(@PathVariable UUID id, Authentication auth) {
+        requireAdmin(auth);
+        var a = vendorJobs.activeForBooking(id);
+        return a == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(a);
     }
 
     @PostMapping("/admin/{id}/assign")

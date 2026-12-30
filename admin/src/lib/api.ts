@@ -917,6 +917,11 @@ export const adminApi = {
     return axios.get(`${BASE}/chef-events/${bookingId}/vendor`, { headers: authHeaders(token) })
       .then(r => r.data).catch(() => null);
   },
+  /** Cook-at-home booking: the cook's job. */
+  getCookBookingVendor(bookingId: string, token: string) {
+    return axios.get(`${BASE}/chef-bookings/admin/${bookingId}/vendor`, { headers: authHeaders(token) })
+      .then(r => r.data || null).catch(() => null);
+  },
   listBookingVendorHistory(bookingId: string, token: string) {
     return axios.get(`${BASE}/chef-events/${bookingId}/vendors`, { headers: authHeaders(token) }).then(r => r.data);
   },

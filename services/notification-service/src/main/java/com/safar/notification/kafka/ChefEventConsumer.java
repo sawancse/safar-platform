@@ -44,7 +44,8 @@ public class ChefEventConsumer {
             JsonNode node = objectMapper.readTree(message);
             String bookingId = txt(node, "bookingId", message.trim());
             String bookingRef = txt(node, "bookingRef", bookingId);
-            String chefId = txt(node, "chefId", null);
+            // The cook's account. "chefId" is the cook's page: messages sent to that id reach nobody.
+            String chefId = txt(node, "chefUserId", null);
             String customerId = txt(node, "customerId", null);
             String chefName = txt(node, "chefName", "Chef");
             String customerName = txt(node, "customerName", "Customer");
@@ -54,6 +55,7 @@ public class ChefEventConsumer {
             String city = txt(node, "city", "");
             long totalPaise = node.has("totalAmountPaise") ? node.get("totalAmountPaise").asLong() : 0;
             String amount = formatINR(totalPaise);
+            String earnings = node.has("chefEarningsPaise") ? formatINR(node.get("chefEarningsPaise").asLong()) : null;
 
             // Parse advance/balance amounts
             long advancePaise = node.has("advanceAmountPaise") ? node.get("advanceAmountPaise").asLong() : 0;
@@ -85,9 +87,9 @@ public class ChefEventConsumer {
 
             switch (topic) {
                 case "chef.booking.created" -> handleCreated(bookingId, customerId, chefId, chefName, customerName, bookingRef, serviceDate, mealType, amount, ctx);
-                case "chef.booking.confirmed" -> handleConfirmed(bookingId, customerId, chefId, chefName, customerName, bookingRef, serviceDate, mealType, amount, ctx);
+                case "chef.booking.confirmed" -> handleConfirmed(bookingId, customerId, chefId, chefName, customerName, bookingRef, serviceDate, mealType, earnings, ctx);
                 case "chef.booking.cancelled" -> handleCancelled(bookingId, customerId, chefId, chefName, customerName, bookingRef, serviceDate, mealType, ctx);
-                case "chef.booking.completed" -> handleCompleted(bookingId, customerId, chefId, chefName, customerName, bookingRef, serviceDate, mealType, amount, ctx);
+                case "chef.booking.completed" -> handleCompleted(bookingId, customerId, chefId, chefName, customerName, bookingRef, serviceDate, mealType, earnings, ctx);
                 case "chef.booking.payment.confirmed" -> handlePaymentConfirmed(bookingId, customerId, chefId, chefName, customerName, bookingRef, serviceDate, mealType, amount, ctx);
                 case "chef.booking.modified" -> handleModified(bookingId, customerId, chefId, chefName, customerName, bookingRef, serviceDate, mealType, amount, ctx);
                 case "chef.booking.reminder" -> handleReminder(bookingId, customerId, chefId, chefName, customerName, bookingRef, serviceDate, serviceTime, mealType, ctx);
@@ -121,7 +123,7 @@ public class ChefEventConsumer {
                     UUID.fromString(chefId),
                     "New Booking Request",
                     "New booking " + bookingRef + " from " + customerName + " for " + serviceDate + " (" + mealType + "). Please confirm.",
-                    "CHEF_BOOKING_CREATED", bookingId, "CHEF_BOOKING");
+                    "CHEF_BOOKING_CREATED", bookingId, "VENDOR_BOOKING");
 
             sendHtmlEmail(chefId, "New Booking Request — " + bookingRef,
                     "chef-booking-created-chef", ctx);
@@ -134,7 +136,7 @@ public class ChefEventConsumer {
 
     private void handleConfirmed(String bookingId, String customerId, String chefId,
                                   String chefName, String customerName, String bookingRef,
-                                  String serviceDate, String mealType, String amount, EmailContext ctx) {
+                                  String serviceDate, String mealType, String earnings, EmailContext ctx) {
         if (customerId != null) {
             inAppNotificationService.create(
                     UUID.fromString(customerId),
@@ -150,8 +152,8 @@ public class ChefEventConsumer {
             inAppNotificationService.create(
                     UUID.fromString(chefId),
                     "Booking Confirmed",
-                    "You confirmed booking " + bookingRef + " with " + customerName + " for " + serviceDate + ". Earnings: " + amount,
-                    "CHEF_BOOKING_CONFIRMED", bookingId, "CHEF_BOOKING");
+                    "You confirmed booking " + bookingRef + " with " + customerName + " for " + serviceDate + (earnings == null ? "." : ". You earn " + earnings + "."),
+                    "CHEF_BOOKING_CONFIRMED", bookingId, "VENDOR_BOOKING");
         }
 
         log.info("Chef booking confirmed notifications sent: {}", bookingRef);
@@ -178,7 +180,7 @@ public class ChefEventConsumer {
                     UUID.fromString(chefId),
                     "Booking Cancelled",
                     "Booking " + bookingRef + " with " + customerName + " for " + serviceDate + " has been cancelled.",
-                    "CHEF_BOOKING_CANCELLED", bookingId, "CHEF_BOOKING");
+                    "CHEF_BOOKING_CANCELLED", bookingId, "VENDOR_BOOKING");
 
             sendHtmlEmail(chefId, "Booking Cancelled — " + bookingRef,
                     "chef-booking-cancelled", ctx);
@@ -191,8 +193,8 @@ public class ChefEventConsumer {
 
     private void handleCompleted(String bookingId, String customerId, String chefId,
                                   String chefName, String customerName, String bookingRef,
-                                  String serviceDate, String mealType, String amount, EmailContext ctx) {
-        ctx.setChefEarnings(amount);
+                                  String serviceDate, String mealType, String earnings, EmailContext ctx) {
+        if (earnings != null) ctx.setChefEarnings(earnings);
 
         if (customerId != null) {
             inAppNotificationService.create(
@@ -209,8 +211,8 @@ public class ChefEventConsumer {
             inAppNotificationService.create(
                     UUID.fromString(chefId),
                     "Booking Completed",
-                    "Booking " + bookingRef + " complete. Earnings: " + amount + " added to your balance.",
-                    "CHEF_BOOKING_COMPLETED", bookingId, "CHEF_BOOKING");
+                    "Booking " + bookingRef + " is complete." + (earnings == null ? "" : " You earn " + earnings + "."),
+                    "CHEF_BOOKING_COMPLETED", bookingId, "VENDOR_BOOKING");
         }
 
         log.info("Chef booking completed notifications sent: {}", bookingRef);
@@ -225,20 +227,14 @@ public class ChefEventConsumer {
             inAppNotificationService.create(
                     UUID.fromString(customerId),
                     "Payment Received",
-                    "Payment for booking " + bookingRef + " has been confirmed. Advance: " + ctx.getAdvanceAmount() + ". Your cook will arrive at the scheduled time.",
+                    "Payment for booking " + bookingRef + " has been confirmed. Advance: " + ctx.getAdvanceAmount() + ". We are asking your cook to confirm.",
                     "CHEF_BOOKING_PAYMENT_CONFIRMED", bookingId, "CHEF_BOOKING");
 
             sendHtmlEmail(customerId, "Payment Received — " + bookingRef,
                     "chef-booking-payment-confirmed", ctx);
         }
 
-        if (chefId != null) {
-            inAppNotificationService.create(
-                    UUID.fromString(chefId),
-                    "Payment Received",
-                    "Payment confirmed for booking " + bookingRef + " from " + customerName + ". Advance: " + ctx.getAdvanceAmount(),
-                    "CHEF_BOOKING_PAYMENT_CONFIRMED", bookingId, "CHEF_BOOKING");
-        }
+        // The cook gets the job itself, with its link: VendorAssignedConsumer
 
         log.info("Chef booking payment confirmed notifications sent: {}", bookingRef);
     }
@@ -264,7 +260,7 @@ public class ChefEventConsumer {
                     UUID.fromString(chefId),
                     "Booking Updated",
                     "Booking " + bookingRef + " from " + customerName + " has been modified. New total: " + amount,
-                    "CHEF_BOOKING_MODIFIED", bookingId, "CHEF_BOOKING");
+                    "CHEF_BOOKING_MODIFIED", bookingId, "VENDOR_BOOKING");
 
             sendHtmlEmail(chefId, "Booking Updated — " + bookingRef,
                     "chef-booking-modified", ctx);
@@ -294,7 +290,7 @@ public class ChefEventConsumer {
                     UUID.fromString(chefId),
                     "Reminder: Booking Tomorrow",
                     "You have a booking " + bookingRef + " with " + customerName + " tomorrow (" + serviceDate + ") at " + serviceTime + ".",
-                    "CHEF_BOOKING_REMINDER", bookingId, "CHEF_BOOKING");
+                    "CHEF_BOOKING_REMINDER", bookingId, "VENDOR_BOOKING");
 
             sendHtmlEmail(chefId, "Reminder: Booking Tomorrow — " + bookingRef,
                     "chef-booking-reminder", ctx);

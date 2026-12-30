@@ -27,7 +27,7 @@ public class ChefBooking {
     @Column(name = "booking_ref", unique = true, length = 20)
     private String bookingRef;
 
-    @Column(name = "chef_id", nullable = false)
+    @Column(name = "chef_id")   // empty while our team finds another cook
     private UUID chefId;
 
     @Column(name = "customer_id", nullable = false)

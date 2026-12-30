@@ -36,6 +36,8 @@ public class ChefBookingService {
     private final PaymentClient paymentClient;
     private final FixedPriceService fixedPrices;
     private final CancellationRefundService cancellationRefunds;
+    private final CookVendorService cookVendors;
+    private final CookHomeJobs homeJobs;
 
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String ALPHANUMERIC = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -73,14 +75,7 @@ public class ChefBookingService {
             totalAmountPaise = menu.getPricePerPlatePaise() * guests * meals;
             menuName = menu.getName();
         } else {
-            if (chef.getDailyRatePaise() == null) {
-                throw new IllegalArgumentException("Chef has no daily rate configured");
-            }
-            // DAILY = flat household day-rate (cook visits and cooks; headcount is informational).
-            // Other service types (e.g. EVENT) bill per guest using the daily rate as a per-plate fallback.
-            totalAmountPaise = svcType == ServiceType.DAILY
-                    ? chef.getDailyRatePaise() * meals
-                    : chef.getDailyRatePaise() * guests * meals;
+            totalAmountPaise = rateTotal(chef, svcType, guests, meals);
         }
 
         long platformFeePaise = fixedPrices.commission("COOK_BOOKING", totalAmountPaise);
@@ -123,14 +118,21 @@ public class ChefBookingService {
         ChefBooking saved = bookingRepo.save(booking);
         log.info("Chef booking created: {} ref={} chef={} customer={}", saved.getId(), saved.getBookingRef(), chef.getId(), customerId);
 
-        try {
-            kafka.send("chef.booking.created", saved.getId().toString(),
-                    buildEventJson(saved, chef));
-        } catch (Exception e) {
-            log.warn("Failed to send chef.booking.created Kafka event: {}", e.getMessage());
-        }
+        homeJobs.send("chef.booking.created", saved);
 
         return saved;
+    }
+
+    /** Without a menu: the cook's own rate. */
+    private static long rateTotal(ChefProfile chef, ServiceType type, int guests, int meals) {
+        if (type == ServiceType.MONTHLY) {   // the price per month shown on the cook's page, not one day's
+            if (chef.getMonthlyRatePaise() == null) throw new IllegalArgumentException("Chef has no monthly rate configured");
+            return chef.getMonthlyRatePaise();
+        }
+        if (chef.getDailyRatePaise() == null) throw new IllegalArgumentException("Chef has no daily rate configured");
+        // DAILY = flat household day-rate (cook visits and cooks; headcount is informational).
+        // EVENT bills per guest using the daily rate as a per-plate fallback.
+        return type == ServiceType.DAILY ? chef.getDailyRatePaise() * meals : chef.getDailyRatePaise() * guests * meals;
     }
 
     @Transactional
@@ -179,13 +181,16 @@ public class ChefBookingService {
 
         ChefBooking saved = bookingRepo.save(booking);
 
-        try {
-            kafka.send("chef.booking.payment.confirmed", saved.getId().toString(), buildEventJson(saved, null));
-        } catch (Exception e) {
-            log.warn("Kafka chef.booking.payment.confirmed failed: {}", e.getMessage());
-        }
+        homeJobs.send("chef.booking.payment.confirmed", saved);
+        giveToCook(saved);
 
         return saved;
+    }
+
+    /** Only now, with the advance paid, is it a job: the cook gets the job link and answers. */
+    private void giveToCook(ChefBooking b) {
+        if (b.getChefId() == null) return;
+        chefProfileRepo.findById(b.getChefId()).ifPresent(cook -> cookVendors.assignedByTeam(CookHomeJobs.asEvent(b), cook));
     }
 
     @Transactional
@@ -197,22 +202,16 @@ public class ChefBookingService {
                 .orElseThrow(() -> new IllegalArgumentException("Chef profile not found"));
         chef.ensureNotSuspended();
 
-        if (!booking.getChefId().equals(chef.getId())) {
+        if (!chef.getId().equals(booking.getChefId())) {
             throw new IllegalArgumentException("Not authorized to confirm this booking");
         }
         if (booking.getStatus() != ChefBookingStatus.PENDING) {
             throw new IllegalArgumentException("Booking is not in PENDING status");
         }
 
-        booking.setStatus(ChefBookingStatus.CONFIRMED);
-        if (booking.getStartJobOtp() == null) {
-            booking.setStartJobOtp(String.format("%04d", RANDOM.nextInt(10000)));
-        }
-        ChefBooking saved = bookingRepo.save(booking);
-        log.info("Chef booking confirmed: {}", bookingId);
-        try { kafka.send("chef.booking.confirmed", saved.getId().toString(), buildEventJson(saved, chef)); }
-        catch (Exception e) { log.warn("Kafka chef.booking.confirmed failed: {}", e.getMessage()); }
-        return saved;
+        homeJobs.accepted(bookingId);   // same transaction, same record
+        cookVendors.homeConfirmed(booking, chef);
+        return booking;
     }
 
     @Transactional
@@ -222,7 +221,7 @@ public class ChefBookingService {
 
         // Either the customer or the chef (by userId) can cancel
         ChefProfile chefProfile = chefProfileRepo.findByUserId(userId).orElse(null);
-        boolean isChef = chefProfile != null && booking.getChefId().equals(chefProfile.getId());
+        boolean isChef = chefProfile != null && chefProfile.getId().equals(booking.getChefId());
         boolean isCustomer = booking.getCustomerId().equals(userId);
 
         if (!isChef && !isCustomer) {
@@ -252,13 +251,8 @@ public class ChefBookingService {
         log.info("Chef booking cancelled: {} by userId={} refundPaise={}", bookingId, userId, refundPaise);
         alertCashCancelled(saved, userId.equals(saved.getCustomerId()));
 
-        // Send cancellation notification (with refund info)
-        try {
-            String eventJson = buildCancelEventJson(saved, reason, refundPaise);
-            kafka.send("chef.booking.cancelled", saved.getId().toString(), eventJson);
-        } catch (Exception e) {
-            log.warn("Kafka chef.booking.cancelled failed: {}", e.getMessage());
-        }
+        cookVendors.homeCancelled(saved, isCustomer ? "Cancelled by the customer" : "Cancelled by the cook");
+        homeJobs.send("chef.booking.cancelled", saved, reason, refundPaise);
 
         return saved;
     }
@@ -274,25 +268,6 @@ public class ChefBookingService {
         return paid;
     }
 
-    private String buildCancelEventJson(ChefBooking b, String reason, long refundPaise) {
-        return String.format(
-                "{\"bookingId\":\"%s\",\"bookingRef\":\"%s\",\"chefId\":\"%s\",\"customerId\":\"%s\","
-                + "\"chefName\":\"%s\",\"customerName\":\"%s\",\"serviceDate\":\"%s\",\"mealType\":\"%s\","
-                + "\"status\":\"%s\",\"totalAmountPaise\":%d,\"advanceAmountPaise\":%d,"
-                + "\"balanceAmountPaise\":%d,\"paymentStatus\":\"%s\",\"city\":\"%s\","
-                + "\"cancellationReason\":\"%s\",\"refundAmountPaise\":%d}",
-                b.getId(), b.getBookingRef(), b.getChefId(), b.getCustomerId(),
-                b.getChefName() != null ? b.getChefName() : "",
-                b.getCustomerName() != null ? b.getCustomerName() : "",
-                b.getServiceDate(), b.getMealType() != null ? b.getMealType() : "",
-                b.getStatus(), b.getTotalAmountPaise() != null ? b.getTotalAmountPaise() : 0,
-                b.getAdvanceAmountPaise() != null ? b.getAdvanceAmountPaise() : 0,
-                b.getBalanceAmountPaise() != null ? b.getBalanceAmountPaise() : 0,
-                b.getPaymentStatus() != null ? b.getPaymentStatus() : "UNPAID",
-                b.getCity() != null ? b.getCity() : "",
-                reason != null ? reason : "", refundPaise);
-    }
-
     @Transactional
     public ChefBooking startJob(UUID chefId, UUID bookingId, String otp) {
         ChefBooking booking = bookingRepo.findById(bookingId)
@@ -302,7 +277,7 @@ public class ChefBookingService {
                 .orElseThrow(() -> new IllegalArgumentException("Chef profile not found"));
         chef.ensureNotSuspended();
 
-        if (!booking.getChefId().equals(chef.getId())) {
+        if (!chef.getId().equals(booking.getChefId())) {
             throw new IllegalArgumentException("Not authorized to start this job");
         }
         // Allow CONFIRMED → IN_PROGRESS, and also let an IN_PROGRESS booking
@@ -427,7 +402,7 @@ public class ChefBookingService {
                 .orElseThrow(() -> new IllegalArgumentException("Chef profile not found"));
         chef.ensureNotSuspended();
 
-        if (!booking.getChefId().equals(chef.getId())) {
+        if (!chef.getId().equals(booking.getChefId())) {
             throw new IllegalArgumentException("Not authorized to complete this booking");
         }
         if (booking.getStatus() != ChefBookingStatus.CONFIRMED && booking.getStatus() != ChefBookingStatus.IN_PROGRESS) {
@@ -443,8 +418,8 @@ public class ChefBookingService {
 
         ChefBooking saved = bookingRepo.save(booking);
         log.info("Chef booking completed: {}", bookingId);
-        try { kafka.send("chef.booking.completed", saved.getId().toString(), buildEventJson(saved, chef)); }
-        catch (Exception e) { log.warn("Kafka chef.booking.completed failed: {}", e.getMessage()); }
+        cookVendors.homeDone(saved);
+        homeJobs.send("chef.booking.completed", saved);
         return saved;
     }
 
@@ -518,6 +493,7 @@ public class ChefBookingService {
             int guests = booking.getGuestsCount() != null ? booking.getGuestsCount() : 1;
             int meals = booking.getNumberOfMeals() != null ? booking.getNumberOfMeals() : 1;
 
+            long payoutBefore = VendorPayout.defaultFor(CookHomeJobs.asEvent(booking));
             // Save previous total for audit
             booking.setPreviousTotalPaise(booking.getTotalAmountPaise());
 
@@ -528,11 +504,12 @@ public class ChefBookingService {
                 totalAmountPaise = menu.getPricePerPlatePaise() * guests * meals;
                 booking.setMenuName(menu.getName());
             } else {
+                if (booking.getChefId() == null) {
+                    throw new IllegalStateException("We are finding another cook for you. Please contact us to change this booking");
+                }
                 ChefProfile chef = chefProfileRepo.findById(booking.getChefId())
                         .orElseThrow(() -> new IllegalArgumentException("Chef not found"));
-                totalAmountPaise = booking.getServiceType() == ServiceType.DAILY
-                        ? chef.getDailyRatePaise() * meals
-                        : chef.getDailyRatePaise() * guests * meals;
+                totalAmountPaise = rateTotal(chef, booking.getServiceType(), guests, meals);
             }
 
             if (booking.getBalancePaidAt() != null && !Long.valueOf(totalAmountPaise).equals(booking.getTotalAmountPaise())) {
@@ -580,6 +557,7 @@ public class ChefBookingService {
                 // Not yet paid — standard calculation
                 booking.setBalanceAmountPaise(totalAmountPaise - newAdvanceRequired);
             }
+            cookVendors.homePriceChanged(booking, payoutBefore);
         }
 
         booking.setModifiedAt(OffsetDateTime.now());
@@ -588,11 +566,7 @@ public class ChefBookingService {
         ChefBooking saved = bookingRepo.save(booking);
         log.info("Chef booking modified: {} by customer={}", bookingId, customerId);
 
-        try {
-            kafka.send("chef.booking.modified", saved.getId().toString(), buildEventJson(saved, null));
-        } catch (Exception e) {
-            log.warn("Kafka chef.booking.modified failed: {}", e.getMessage());
-        }
+        homeJobs.send("chef.booking.modified", saved);
 
         return saved;
     }
@@ -624,12 +598,8 @@ public class ChefBookingService {
         log.info("Admin cancelled chef booking: {} refundPaise={}", bookingId, refundPaise);
         alertCashCancelled(saved, false);
 
-        try {
-            kafka.send("chef.booking.cancelled", saved.getId().toString(),
-                    buildCancelEventJson(saved, saved.getCancellationReason(), refundPaise));
-        } catch (Exception e) {
-            log.warn("Kafka chef.booking.cancelled failed: {}", e.getMessage());
-        }
+        cookVendors.homeCancelled(saved, saved.getCancellationReason());
+        homeJobs.send("chef.booking.cancelled", saved, saved.getCancellationReason(), refundPaise);
 
         return saved;
     }
@@ -645,8 +615,8 @@ public class ChefBookingService {
         booking.setCompletedAt(OffsetDateTime.now());
         ChefBooking saved = bookingRepo.save(booking);
         log.info("Admin completed chef booking: {}", bookingId);
-        try { kafka.send("chef.booking.completed", saved.getId().toString(), buildEventJson(saved, null)); }
-        catch (Exception e) { log.warn("Kafka chef.booking.completed failed: {}", e.getMessage()); }
+        cookVendors.homeDone(saved);
+        homeJobs.send("chef.booking.completed", saved);
         return saved;
     }
 
@@ -657,10 +627,20 @@ public class ChefBookingService {
         ChefProfile chef = chefProfileRepo.findById(chefId)
                 .orElseThrow(() -> new IllegalArgumentException("Chef not found"));
 
+        if (booking.getStatus() == ChefBookingStatus.COMPLETED || booking.getStatus() == ChefBookingStatus.CANCELLED) {
+            throw new IllegalStateException("This booking is closed, so the cook can't be changed");
+        }
+        boolean another = !chef.getId().equals(booking.getChefId());
+        if (another && booking.getJobStartedAt() != null) {
+            throw new IllegalStateException("The cook has already started this job");
+        }
+        if (another) CookHomeJobs.clearCook(booking);   // the new cook has to say yes too
         booking.setChefId(chef.getId());
         booking.setChefName(chef.getName());
         log.info("Admin assigned chef {} to booking {}", chefId, bookingId);
-        return bookingRepo.save(booking);
+        ChefBooking saved = bookingRepo.save(booking);
+        if (saved.getStatus() != ChefBookingStatus.PENDING_PAYMENT) giveToCook(saved);
+        return saved;
     }
 
     @Transactional(readOnly = true)
@@ -684,6 +664,7 @@ public class ChefBookingService {
             throw new IllegalArgumentException("Not authorized to rebook");
         }
 
+        if (original.getChefId() == null) throw new IllegalArgumentException("This booking had no cook. Please choose one to book");
         // Create a new booking from the original, same chef/menu/guests/address
         CreateChefBookingRequest req = new CreateChefBookingRequest(
                 original.getChefId(),
@@ -713,37 +694,5 @@ public class ChefBookingService {
     public ChefBooking getBooking(UUID bookingId) {
         return bookingRepo.findById(bookingId)
                 .orElseThrow(() -> new IllegalArgumentException("Booking not found"));
-    }
-
-    private String buildEventJson(ChefBooking b, ChefProfile chef) {
-        return String.format(
-                "{\"bookingId\":\"%s\",\"bookingRef\":\"%s\",\"chefId\":\"%s\",\"customerId\":\"%s\","
-                + "\"chefName\":\"%s\",\"customerName\":\"%s\",\"serviceDate\":\"%s\",\"serviceTime\":\"%s\","
-                + "\"mealType\":\"%s\",\"guestsCount\":%d,\"numberOfMeals\":%d,"
-                + "\"status\":\"%s\",\"totalAmountPaise\":%d,\"advanceAmountPaise\":%d,"
-                + "\"balanceAmountPaise\":%d,\"paymentStatus\":\"%s\","
-                + "\"address\":\"%s\",\"locality\":\"%s\",\"city\":\"%s\",\"pincode\":\"%s\"}",
-                b.getId(), b.getBookingRef(), b.getChefId(), b.getCustomerId(),
-                jsonEscape(b.getChefName() != null ? b.getChefName() : (chef != null ? chef.getName() : "")),
-                jsonEscape(b.getCustomerName() != null ? b.getCustomerName() : ""),
-                b.getServiceDate(),
-                b.getServiceTime() != null ? b.getServiceTime() : "",
-                b.getMealType() != null ? b.getMealType() : "",
-                b.getGuestsCount() != null ? b.getGuestsCount() : 0,
-                b.getNumberOfMeals() != null ? b.getNumberOfMeals() : 1,
-                b.getStatus(),
-                b.getTotalAmountPaise() != null ? b.getTotalAmountPaise() : 0,
-                b.getAdvanceAmountPaise() != null ? b.getAdvanceAmountPaise() : 0,
-                b.getBalanceAmountPaise() != null ? b.getBalanceAmountPaise() : 0,
-                b.getPaymentStatus() != null ? b.getPaymentStatus() : "UNPAID",
-                jsonEscape(b.getAddress() != null ? b.getAddress() : ""),
-                jsonEscape(b.getLocality() != null ? b.getLocality() : ""),
-                jsonEscape(b.getCity() != null ? b.getCity() : ""),
-                jsonEscape(b.getPincode() != null ? b.getPincode() : ""));
-    }
-
-    private static String jsonEscape(String s) {
-        if (s == null) return "";
-        return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ").replace("\r", " ");
     }
 }

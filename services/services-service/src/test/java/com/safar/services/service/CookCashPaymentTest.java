@@ -38,6 +38,8 @@ class CookCashPaymentTest {
     @Mock PaymentClient paymentClient;
     @Mock KafkaTemplate<String, String> kafka;
     @Mock CancellationRefundService cancellationRefunds;
+    @Mock CookVendorService cookVendors;
+    @Mock CookHomeJobs homeJobs;
     @InjectMocks ChefBookingService service;
 
     private final UUID admin = UUID.randomUUID();
@@ -61,7 +63,7 @@ class CookCashPaymentTest {
         assertThat(b.getAdvancePaidPaise()).isEqualTo(10_000L);
         assertThat(b.getBalancePaidAt()).isNull();
         assertThat(ContactAccess.isOpen(b)).isTrue();
-        verify(kafka).send(eq("chef.booking.payment.confirmed"), anyString(), anyString());
+        verify(homeJobs).send("chef.booking.payment.confirmed", b);
 
         service.recordCashPayment(admin, b.getId(), true, "receipt 7");
         assertThat(b.getPaymentStatus()).isEqualTo("PAID");
@@ -94,7 +96,7 @@ class CookCashPaymentTest {
         service.recordCashPayment(admin, b.getId(), true, null);
         service.cancelBooking(customer, b.getId(), "test");
         assertThat(b.getPaymentStatus()).isEqualTo("PAID");
-        verify(kafka).send(eq("chef.booking.cancelled"), anyString(), contains("\"refundAmountPaise\":0"));
+        verify(homeJobs).send(eq("chef.booking.cancelled"), any(), any(), eq(0L));
         verify(kafka).send(eq("event.booking.reminder"), anyString(), contains("\"cashPaise\":100000"));
         assertThatThrownBy(() -> service.recordCashPayment(admin, b.getId(), true, null)).hasMessageContaining("closed");
     }
@@ -107,7 +109,7 @@ class CookCashPaymentTest {
         service.adminCancelBooking(b.getId(), "test");
         assertThat(b.getPaymentStatus()).isEqualTo("REFUND_INITIATED");
         verify(cancellationRefunds).onCookCancelled(b, false);
-        verify(kafka).send(eq("chef.booking.cancelled"), anyString(), contains("\"refundAmountPaise\":10000"));
+        verify(homeJobs).send(eq("chef.booking.cancelled"), any(), any(), eq(10000L));
         verify(kafka, never()).send(eq("event.booking.reminder"), anyString(), anyString());
     }
 
@@ -119,14 +121,14 @@ class CookCashPaymentTest {
         b.setPaymentStatus("ADDITIONAL_PAYMENT_REQUIRED");
         service.cancelBooking(customer, b.getId(), "test");
         assertThat(b.getPaymentStatus()).isEqualTo("REFUND_INITIATED");
-        verify(kafka).send(eq("chef.booking.cancelled"), anyString(), contains("\"refundAmountPaise\":8000"));
+        verify(homeJobs).send(eq("chef.booking.cancelled"), any(), any(), eq(8000L));
 
         b.setStatus(ChefBookingStatus.CONFIRMED);
         b.setBalanceAmountPaise(92_000L);
         b.setBalanceRazorpayPaymentId("pay_2");
         b.setPaymentStatus("PAID");
         service.adminCancelBooking(b.getId(), "test");
-        verify(kafka).send(eq("chef.booking.cancelled"), anyString(), contains("\"refundAmountPaise\":100000"));
+        verify(homeJobs).send(eq("chef.booking.cancelled"), any(), any(), eq(100000L));
         verify(cancellationRefunds, times(2)).onCookCancelled(b, false);
     }
 
@@ -138,7 +140,7 @@ class CookCashPaymentTest {
         b.setBalanceRazorpayPaymentId("pay_2");
         service.cancelBooking(customer, b.getId(), "test");
         verify(cancellationRefunds).onCookCancelled(b, true);
-        verify(kafka).send(eq("chef.booking.cancelled"), anyString(), contains("\"refundAmountPaise\":10000}"));
+        verify(homeJobs).send(eq("chef.booking.cancelled"), any(), any(), eq(10000L));
     }
 
     @Test

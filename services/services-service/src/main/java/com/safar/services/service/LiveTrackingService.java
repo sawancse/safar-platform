@@ -37,7 +37,7 @@ public class LiveTrackingService {
         ChefBooking booking = bookingRepo.findById(bookingId)
                 .orElseThrow(() -> new IllegalArgumentException("Booking not found"));
 
-        if (!booking.getChefId().equals(chef.getId())) {
+        if (!chef.getId().equals(booking.getChefId())) {
             throw new IllegalArgumentException("Not authorized");
         }
         if (booking.getStatus() != ChefBookingStatus.CONFIRMED && booking.getStatus() != ChefBookingStatus.IN_PROGRESS) {

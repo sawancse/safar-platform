@@ -53,6 +53,7 @@ public class VendorJobLinkService {
     private final PartnerVendorRepository vendorRepo;
     private final ContactAccess contact;
     private final VendorAssignmentNotifier notifier;
+    private final CookHomeJobs homeJobs;
 
     @Value("${safar.web-url:https://bhramankaro.com}")
     private String webUrl;
@@ -73,7 +74,8 @@ public class VendorJobLinkService {
         public HttpStatus status() { return status; }
     }
 
-    private record Job(EventBookingVendor assignment, EventBooking booking) {}
+    /** {@code home}: a cook-at-home booking. Then {@code booking} is a copy, and changes go through {@link CookHomeJobs}. */
+    private record Job(EventBookingVendor assignment, EventBooking booking, boolean home) {}
 
     // ── Admin ─────────────────────────────────────────────────
 
@@ -83,7 +85,7 @@ public class VendorJobLinkService {
         EventBookingVendor a = assignmentRepo.findById(assignmentId)
                 .filter(x -> bookingId.equals(x.getEventBookingId()))
                 .orElseThrow(() -> new JobLinkException(HttpStatus.NOT_FOUND, "Assignment not found"));
-        EventBooking b = bookingRepo.findById(bookingId)
+        EventBooking b = bookingRepo.findById(bookingId).or(() -> homeJobs.asEvent(bookingId))
                 .orElseThrow(() -> new JobLinkException(HttpStatus.NOT_FOUND, "Booking not found"));
         PartnerVendor v = vendorRepo.findById(a.getVendorId())
                 .orElseThrow(() -> new JobLinkException(HttpStatus.NOT_FOUND, "Vendor not found"));
@@ -134,6 +136,7 @@ public class VendorJobLinkService {
     public JobView accept(String token) {
         Job job = answerable(token);
         if (assignmentRepo.accept(job.assignment().getId(), OffsetDateTime.now()) == 1) {
+            if (job.home()) homeJobs.accepted(job.booking().getId());
             log.info("Vendor accepted booking {} through the job link", job.booking().getBookingRef());
         }
         return view(open(token));   // read again: our team may just have given the job to someone else
@@ -152,7 +155,8 @@ public class VendorJobLinkService {
         }
         log.info("Vendor declined booking {} through the job link", job.booking().getBookingRef());
         PartnerVendor vendor = vendorRepo.findById(job.assignment().getVendorId()).orElse(null);
-        if (CookVendorService.removeCook(job.booking(), vendor)) bookingRepo.save(job.booking());
+        if (job.home()) homeJobs.release(job.booking().getId());
+        else if (CookVendorService.removeCook(job.booking(), vendor)) bookingRepo.save(job.booking());
         notifier.publishDeclined(vendor, job.booking(), why, hadAccepted);
     }
 
@@ -179,7 +183,8 @@ public class VendorJobLinkService {
         b.setChefLng(lng);
         b.setEtaMinutes(null);
         b.setLocationUpdatedAt(OffsetDateTime.now());
-        bookingRepo.save(b);
+        if (job.home()) homeJobs.location(b.getId(), lat, lng);
+        else bookingRepo.save(b);
         return view(job);
     }
 
@@ -201,8 +206,9 @@ public class VendorJobLinkService {
         }
         b.setStatus(EventBookingStatus.IN_PROGRESS);
         b.setJobStartedAt(OffsetDateTime.now());
-        bookingRepo.save(b);
-        log.info("Event booking {} started through the job link of assignment {}", b.getBookingRef(), job.assignment().getId());
+        if (job.home()) homeJobs.started(b.getId());
+        else bookingRepo.save(b);
+        log.info("Booking {} started through the job link of assignment {}", b.getBookingRef(), job.assignment().getId());
         return view(job);
     }
 
@@ -218,12 +224,13 @@ public class VendorJobLinkService {
 
     private Job open(String token) {
         EventBookingVendor a = token == null || token.length() < 20 ? null : assignmentRepo.findByJobToken(token).orElse(null);
-        EventBooking b = a == null ? null : bookingRepo.findById(a.getEventBookingId()).orElse(null);
+        EventBooking event = a == null ? null : bookingRepo.findById(a.getEventBookingId()).orElse(null);
+        EventBooking b = a == null || event != null ? event : homeJobs.asEvent(a.getEventBookingId()).orElse(null);
         // One answer for unknown and closed links: nothing to learn by trying.
         if (b == null || !isOpen(a, b, ZonedDateTime.now(INDIA))) {
             throw new JobLinkException(HttpStatus.NOT_FOUND, "This job link is closed");
         }
-        return new Job(a, b);
+        return new Job(a, b, event == null);
     }
 
     static boolean isOpen(EventBookingVendor a, EventBooking b, ZonedDateTime now) {
@@ -265,6 +272,9 @@ public class VendorJobLinkService {
 
     private JobView view(Job job) {
         PartnerVendor v = vendorRepo.findById(job.assignment().getVendorId()).orElse(null);
+        if (job.home() && ContactAccess.isOpen(job.booking())) {
+            job.booking().setCustomerPhone(homeJobs.customerPhone(job.booking().getCustomerId()));
+        }
         // The usual contact rule: phone and address only once a payment is recorded.
         EventBooking b = contact.partnerView(job.booking());
         return new JobView(b.getBookingRef(), v == null ? null : v.getBusinessName(),

@@ -471,6 +471,8 @@ public class StorefrontBookingService {
             m.put("source", v.getSource());
             m.put("respondBy", v.getRespondBy());
             m.put("payoutPaise", v.getPayoutPaise());
+            m.put("payoutStatus", v.getPayoutStatus());
+            m.put("jobToken", v.getJobToken());   // the vendor's own job page
             out.add(m);
         }
         return out;

@@ -34,6 +34,7 @@ public class EventBookingVendorService {
     private final ServiceListingRepository serviceListingRepo;
     private final VendorRewardService rewards;
     private final VendorJobLinkService jobLinks;
+    private final CookHomeJobs homeJobs;
 
     @Transactional(readOnly = true)
     public List<VendorAssignmentResponse> listForBooking(UUID bookingId) {
@@ -106,6 +107,7 @@ public class EventBookingVendorService {
         a.setStatus(VendorAssignmentStatus.CONFIRMED);
         a.setConfirmedAt(OffsetDateTime.now());
         a = assignmentRepo.save(a);
+        homeJobs.accepted(bookingId);   // cook-at-home: the customer gets the start code now
         return VendorAssignmentResponse.from(a, vendorRepo.findById(a.getVendorId()).orElse(null));
     }
 
@@ -136,7 +138,9 @@ public class EventBookingVendorService {
         a.setCancelReason(reason);
         a = assignmentRepo.save(a);
         PartnerVendor vendor = vendorRepo.findById(a.getVendorId()).orElse(null);
-        bookingRepo.findById(bookingId).filter(b -> CookVendorService.removeCook(b, vendor)).ifPresent(bookingRepo::save);
+        bookingRepo.findById(bookingId).ifPresentOrElse(b -> {
+            if (CookVendorService.removeCook(b, vendor)) bookingRepo.save(b);
+        }, () -> homeJobs.release(bookingId));
         return VendorAssignmentResponse.from(a, vendor);
     }
 

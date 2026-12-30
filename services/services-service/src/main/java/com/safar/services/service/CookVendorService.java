@@ -1,5 +1,6 @@
 package com.safar.services.service;
 
+import com.safar.services.entity.ChefBooking;
 import com.safar.services.entity.ChefProfile;
 import com.safar.services.entity.CookAttributes;
 import com.safar.services.entity.EventBooking;
@@ -197,6 +198,53 @@ public class CookVendorService {
         cooks.findById(b.getChefId()).ifPresent(cook -> create(b, vendorOf(cook), VendorAssignmentStatus.CONFIRMED));
     }
 
+    // ── Cook-at-home booking → the same vendor assignment ─────
+
+    /** The cook said yes in the dashboard or app. */
+    @Transactional
+    public void homeConfirmed(ChefBooking b, ChefProfile cook) {
+        EventBookingVendor a = active(b.getId());
+        if (a == null) {
+            create(CookHomeJobs.asEvent(b), vendorOf(cook), VendorAssignmentStatus.CONFIRMED);
+        } else if (a.getStatus() == VendorAssignmentStatus.ASSIGNED) {
+            a.setStatus(VendorAssignmentStatus.CONFIRMED);
+            a.setConfirmedAt(OffsetDateTime.now());
+            assignments.save(a);
+        }
+    }
+
+    /** The meal is cooked: the payout can now be recorded. */
+    @Transactional
+    public void homeDone(ChefBooking b) {
+        if (b.getChefId() == null || b.getPaymentStatus() == null || "UNPAID".equals(b.getPaymentStatus())) return;
+        PartnerVendor vendor = cooks.findById(b.getChefId()).map(this::vendorOf).orElse(null);
+        if (vendor == null) return;
+        EventBookingVendor a = active(b.getId());
+        if (a == null) a = create(CookHomeJobs.asEvent(b), vendor, VendorAssignmentStatus.CONFIRMED);
+        if (a.getStatus() == VendorAssignmentStatus.DELIVERED) return;
+        a.setStatus(VendorAssignmentStatus.DELIVERED);
+        a.setDeliveredAt(OffsetDateTime.now());
+        assignments.save(a);
+        vendor.setJobsCompleted((vendor.getJobsCompleted() == null ? 0 : vendor.getJobsCompleted()) + 1);
+        vendors.save(vendor);
+    }
+
+    @Transactional
+    public void homeCancelled(ChefBooking b, String reason) {
+        EventBookingVendor a = active(b.getId());
+        if (a == null || a.getStatus() == VendorAssignmentStatus.DELIVERED) return;
+        a.setStatus(VendorAssignmentStatus.CANCELLED);
+        a.setCancelledAt(OffsetDateTime.now());
+        a.setCancelReason(reason == null ? "Booking cancelled" : reason);
+        assignments.save(a);
+    }
+
+    /** The customer changed the booking before the cook answered. */
+    @Transactional
+    public void homePriceChanged(ChefBooking b, long payoutBefore) {
+        VendorPayout.priceChanged(assignments, CookHomeJobs.asEvent(b), payoutBefore, false);
+    }
+
     private EventBookingVendor create(EventBooking b, PartnerVendor vendor, VendorAssignmentStatus status) {
         OffsetDateTime now = OffsetDateTime.now();
         return assignments.saveAndFlush(EventBookingVendor.builder()
@@ -206,7 +254,11 @@ public class CookVendorService {
     }
 
     private EventBookingVendor active(EventBooking b) {
-        return assignments.findFirstByEventBookingIdAndStatusNot(b.getId(), VendorAssignmentStatus.CANCELLED).orElse(null);
+        return active(b.getId());
+    }
+
+    private EventBookingVendor active(UUID bookingId) {
+        return assignments.findFirstByEventBookingIdAndStatusNot(bookingId, VendorAssignmentStatus.CANCELLED).orElse(null);
     }
 
     /** The cook is off the job: the customer must not keep seeing that name. True when the booking changed. */

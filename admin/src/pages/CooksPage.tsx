@@ -38,7 +38,7 @@ function bookingPayment(r: any): PaymentView {
   if (s === 'FULLY_PAID' || s === 'PAID') return { label: 'Fully paid', color: 'green', sub: total ? `${INR(total)} received` : undefined };
   if (s === 'REFUND_INITIATED') return { label: 'Refund started', color: 'magenta' };
   if (s === 'REFUNDED')   return { label: 'Refunded',   color: 'magenta' };
-  if (s === 'ADVANCE_PAID') return {
+  if (s === 'ADVANCE_PAID' || s === 'ADDITIONAL_PAYMENT_REQUIRED') return {   // second: meals added after paying
     label: 'Advance paid', color: 'blue',
     sub: advance ? `${INR(advance)} of ${INR(total)}` : undefined,
   };
@@ -207,12 +207,14 @@ export default function CooksPage() {
       if (assignModal.type === 'booking') {
         await adminApi.assignChefToBooking(assignModal.id, selectedChef, token);
       } else {
+        await adminApi.assignChefToEvent(assignModal.id, selectedChef, token);
+      }
+      {
+        // The cook now has a normal vendor job: offer to send the job link, like for the others
         const id = assignModal.id;
-        await adminApi.assignChefToEvent(id, selectedChef, token);
-        // The cook is now a normal vendor on this event: offer to send the job link, like for the others
-        const v = await adminApi.getActiveBookingVendor(id, token).catch(() => null);
+        const v = await (assignModal.type === 'booking' ? adminApi.getCookBookingVendor(id, token) : adminApi.getActiveBookingVendor(id, token));
         setVendorByBookingId(prev => ({ ...prev, [id]: v }));
-        if (v?.status === 'ASSIGNED') setSendJob({ bookingId: id, bookingRef: events.find(e => e.id === id)?.bookingRef, assignmentId: v.id, vendorName: v.vendorBusinessName, vendorPhone: v.vendorPhone });
+        if (v?.status === 'ASSIGNED') setSendJob({ bookingId: id, bookingRef: [...events, ...bookings].find(e => e.id === id)?.bookingRef, assignmentId: v.id, vendorName: v.vendorBusinessName, vendorPhone: v.vendorPhone });
       }
       message.success('Cook assigned');
       setAssignModal(null); setSelectedChef(null); loadData();
@@ -364,6 +366,7 @@ export default function CooksPage() {
       const result = await adminApi.confirmBookingVendor(bookingId, assignmentId, token);
       message.success('Marked confirmed');
       setVendorByBookingId(prev => ({ ...prev, [bookingId]: result }));
+      if (bookings.some(b => b.id === bookingId)) loadData();   // cook-at-home: the booking is confirmed with it
     } catch (e: any) {
       message.error(e?.response?.data?.detail || e?.response?.data?.message || 'Update failed');
     }
@@ -387,7 +390,7 @@ export default function CooksPage() {
    * Only safe when the current assignment is ASSIGNED or CONFIRMED — once it's
    * DELIVERED or PAID the row is closed-out and reassignment isn't meaningful.
    */
-  const handleReassignVendor = async (row: any, currentAssignmentId: string) => {
+  const handleReassignVendor = async (row: any, currentAssignmentId: string, kind: 'booking' | 'event' = 'event') => {
     const reason = window.prompt(
       'Reason for reassigning (recorded against the cancelled assignment):',
       'Reassigned by admin'
@@ -398,10 +401,10 @@ export default function CooksPage() {
       message.success('Previous vendor released — pick the replacement');
       setVendorByBookingId(prev => ({ ...prev, [row.id]: null }));
       // Open the existing vendor picker modal for the new selection.
-      if (bespokeServiceType(row.menuDescription)) await openVendorModal(row);
-      else { setAssignModal({ visible: true, type: 'event', id: row.id }); setSelectedChef(null); loadData(); }
+      if (kind === 'event' && bespokeServiceType(row.menuDescription)) await openVendorModal(row);
+      else { setAssignModal({ visible: true, type: kind, id: row.id }); setSelectedChef(null); loadData(); }
     } catch (e: any) {
-      message.error(e?.response?.data?.message || 'Could not release the previous vendor');
+      message.error(e?.response?.data?.detail || e?.response?.data?.message || 'Could not release the previous vendor');
     }
   };
 
@@ -442,6 +445,16 @@ export default function CooksPage() {
     }
   };
 
+  // Cook-at-home: paid bookings carry the cook's job
+  useEffect(() => {
+    bookings.forEach(b => {
+      if (b.status !== 'PENDING_PAYMENT' && vendorByBookingId[b.id] === undefined) {
+        adminApi.getCookBookingVendor(b.id, token).then((v: any) => setVendorByBookingId(prev => ({ ...prev, [b.id]: v })));
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bookings]);
+
   // Lazy-load vendor info for visible bespoke events on first paint.
   useEffect(() => {
     events.forEach(e => {
@@ -463,6 +476,7 @@ export default function CooksPage() {
     if (!cancelModal || !cancelReason.trim()) { message.warning('Please enter a reason'); return; }
     try {
       await adminApi.adminCancelChefBooking(cancelModal.id, cancelReason, token);
+      forgetJob(cancelModal.id);
       message.success('Booking cancelled + refund initiated');
       setCancelModal(null); setCancelReason(''); loadData();
     } catch { message.error('Failed to cancel'); }
@@ -477,8 +491,11 @@ export default function CooksPage() {
     } catch { message.error('Failed to cancel'); }
   };
 
+  /** The job follows the booking (delivered, cancelled): load it again. */
+  const forgetJob = (id: string) => setVendorByBookingId(({ [id]: _old, ...rest }) => rest);
+
   const handleCompleteBooking = async (id: string) => {
-    try { await adminApi.adminCompleteChefBooking(id, token); message.success('Booking marked complete'); loadData(); }
+    try { await adminApi.adminCompleteChefBooking(id, token); forgetJob(id); message.success('Booking marked complete'); loadData(); }
     catch { message.error('Failed to complete'); }
   };
 
@@ -653,6 +670,60 @@ export default function CooksPage() {
     },
   ];
 
+  /** One vendor's job on a booking: the same for events and cook-at-home. */
+  const vendorCell = (r: any, v: any, kind: 'booking' | 'event') => {
+    return (
+      <div style={{ fontSize: 11 }}>
+        <div style={{ fontWeight: 600 }}>{v.vendorBusinessName}</div>
+        <div style={{ color: '#6b7280' }}>{v.vendorPhone}</div>
+        <Space size={4} style={{ marginTop: 2 }} wrap>
+          <Tag color={v.status === 'DELIVERED' ? 'green' : v.status === 'CONFIRMED' ? 'blue' : v.status === 'CANCELLED' ? 'red' : 'orange'}>
+            {v.status}
+          </Tag>
+          {v.payoutStatus === 'PAID' && <Tag color="green">PAID</Tag>}
+          {(v.status === 'ASSIGNED' || v.status === 'CONFIRMED') && !['COMPLETED', 'CANCELLED'].includes(r.status) && (
+            <Button size="small" type="link" style={{ padding: 0, fontSize: 11, color: '#16a34a' }}
+              onClick={() => setSendJob({ bookingId: r.id, bookingRef: r.bookingRef, assignmentId: v.id, vendorName: v.vendorBusinessName, vendorPhone: v.vendorPhone })}>
+              Send job
+            </Button>
+          )}
+          {v.status === 'ASSIGNED' && !['COMPLETED', 'CANCELLED'].includes(r.status) && (
+            <Tooltip title="The vendor said yes on the phone">
+              <Button size="small" type="link" style={{ padding: 0, fontSize: 11 }}
+                onClick={() => handleVendorConfirmed(r.id, v.id)}>
+                Mark confirmed
+              </Button>
+            </Tooltip>
+          )}
+          {v.status !== 'DELIVERED' && v.status !== 'CANCELLED' && (
+            <Button size="small" type="link" style={{ padding: 0, fontSize: 11 }}
+              onClick={() => handleVendorDelivered(r.id, v.id)}>
+              Mark delivered
+            </Button>
+          )}
+          {v.status === 'DELIVERED' && v.payoutStatus !== 'PAID' && (
+            <Button size="small" type="link" style={{ padding: 0, fontSize: 11 }}
+              onClick={() => openPayout(r.id, v)}>
+              Mark paid
+            </Button>
+          )}
+          {(v.status === 'ASSIGNED' || v.status === 'CONFIRMED') && (
+            <Popconfirm
+              title="Reassign vendor?"
+              description="Cancels the current assignment and lets you pick a replacement."
+              okText="Continue"
+              cancelText="Back"
+              onConfirm={() => handleReassignVendor(r, v.id, kind)}>
+              <Button size="small" type="link" danger style={{ padding: 0, fontSize: 11 }}>
+                Reassign
+              </Button>
+            </Popconfirm>
+          )}
+        </Space>
+      </div>
+    );
+  };
+
   // ── Booking columns ──
   const bookingCols: ColumnsType<any> = [
     { title: 'Ref', dataIndex: 'bookingRef', width: 120, render: (v: string) => <Text copyable={{ text: v }} style={{ fontSize: 12, fontFamily: 'monospace' }}>{v}</Text> },
@@ -668,6 +739,8 @@ export default function CooksPage() {
         ) : <Tag color="red">Unassigned</Tag>;
       },
     },
+    { title: 'Job & payout', width: 200,
+      render: (_: any, r: any) => vendorByBookingId[r.id] ? vendorCell(r, vendorByBookingId[r.id], 'booking') : <span style={{ color: '#bbb', fontSize: 11 }}>—</span> },
     {
       title: 'Customer', width: 160,
       render: (_, r) => (
@@ -707,10 +780,12 @@ export default function CooksPage() {
     { title: 'Actions', width: 220, fixed: 'right' as const,
       render: (_: any, r: any) => (
         <Space size="small" wrap>
-          <Button size="small" type="primary"
-            onClick={() => { setAssignModal({ visible: true, type: 'booking', id: r.id }); setSelectedChef(r.chefId || null); }}>
-            {r.chefName ? 'Reassign' : 'Assign'}
-          </Button>
+          {!vendorByBookingId[r.id] && !['CANCELLED', 'COMPLETED'].includes(r.status) && (   // with a job, its column has Reassign
+            <Button size="small" type="primary"
+              onClick={() => { setAssignModal({ visible: true, type: 'booking', id: r.id }); setSelectedChef(r.chefId || null); }}>
+              {r.chefName ? 'Change cook' : 'Assign Cook'}
+            </Button>
+          )}
           {cookCashDue(r).total > 0 && (
             <Button size="small" onClick={() => { setCashKind('booking'); setCashModal(r); setCashPart('ALL'); setCashNote(''); }}>
               Paid in cash
@@ -845,56 +920,7 @@ export default function CooksPage() {
             </Button>
           );
         }
-        return (
-          <div style={{ fontSize: 11 }}>
-            <div style={{ fontWeight: 600 }}>{v.vendorBusinessName}</div>
-            <div style={{ color: '#6b7280' }}>{v.vendorPhone}</div>
-            <Space size={4} style={{ marginTop: 2 }} wrap>
-              <Tag color={v.status === 'DELIVERED' ? 'green' : v.status === 'CONFIRMED' ? 'blue' : v.status === 'CANCELLED' ? 'red' : 'orange'}>
-                {v.status}
-              </Tag>
-              {v.payoutStatus === 'PAID' && <Tag color="green">PAID</Tag>}
-              {(v.status === 'ASSIGNED' || v.status === 'CONFIRMED') && !['COMPLETED', 'CANCELLED'].includes(r.status) && (
-                <Button size="small" type="link" style={{ padding: 0, fontSize: 11, color: '#16a34a' }}
-                  onClick={() => setSendJob({ bookingId: r.id, bookingRef: r.bookingRef, assignmentId: v.id, vendorName: v.vendorBusinessName, vendorPhone: v.vendorPhone })}>
-                  Send job
-                </Button>
-              )}
-              {v.status === 'ASSIGNED' && !['COMPLETED', 'CANCELLED'].includes(r.status) && (
-                <Tooltip title="The vendor said yes on the phone">
-                  <Button size="small" type="link" style={{ padding: 0, fontSize: 11 }}
-                    onClick={() => handleVendorConfirmed(r.id, v.id)}>
-                    Mark confirmed
-                  </Button>
-                </Tooltip>
-              )}
-              {v.status !== 'DELIVERED' && v.status !== 'CANCELLED' && (
-                <Button size="small" type="link" style={{ padding: 0, fontSize: 11 }}
-                  onClick={() => handleVendorDelivered(r.id, v.id)}>
-                  Mark delivered
-                </Button>
-              )}
-              {v.status === 'DELIVERED' && v.payoutStatus !== 'PAID' && (
-                <Button size="small" type="link" style={{ padding: 0, fontSize: 11 }}
-                  onClick={() => openPayout(r.id, v)}>
-                  Mark paid
-                </Button>
-              )}
-              {(v.status === 'ASSIGNED' || v.status === 'CONFIRMED') && (
-                <Popconfirm
-                  title="Reassign vendor?"
-                  description="Cancels the current assignment and lets you pick a replacement."
-                  okText="Continue"
-                  cancelText="Back"
-                  onConfirm={() => handleReassignVendor(r, v.id)}>
-                  <Button size="small" type="link" danger style={{ padding: 0, fontSize: 11 }}>
-                    Reassign
-                  </Button>
-                </Popconfirm>
-              )}
-            </Space>
-          </div>
-        );
+        return vendorCell(r, v, 'event');
       },
     },
     { title: 'Actions', width: 220, fixed: 'right' as const,
