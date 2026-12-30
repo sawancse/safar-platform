@@ -796,6 +796,16 @@ export const adminApi = {
   resetFixedPrice(kind: string, key: string, token: string): Promise<FixedPriceRow> {
     return axios.delete(`${BASE}/services/admin/fixed-prices/${kind}/${key}`, { headers: authHeaders(token) }).then(r => r.data);
   },
+  // ── Commission for one vendor, or a flat rate between two dates ──
+  listCommissionRules(token: string) {
+    return axios.get(`${BASE}/services/admin/commission-rules`, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  addCommissionRule(body: { vendorId?: string; serviceType?: string; pct: number; startsOn: string; endsOn?: string; note?: string }, token: string) {
+    return axios.post(`${BASE}/services/admin/commission-rules`, body, { headers: authHeaders(token) }).then(r => r.data);
+  },
+  endCommissionRule(id: string, token: string) {
+    return axios.post(`${BASE}/services/admin/commission-rules/${id}/end`, {}, { headers: authHeaders(token) }).then(r => r.data);
+  },
   // ── Commission rates (platform-flexible monetization) ──
   listCommissionRates(token: string, serviceType?: string) {
     const qs = serviceType ? `?serviceType=${encodeURIComponent(serviceType)}` : '';

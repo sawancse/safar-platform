@@ -92,6 +92,10 @@ public class ChefBooking {
     @Column(name = "platform_fee_paise")
     private Long platformFeePaise;
 
+    /** Set while a vendor with an own commission rate has the job: the rate to go back to. */
+    @Column(name = "standard_commission_pct", precision = 9, scale = 6)
+    private java.math.BigDecimal standardCommissionPct;
+
     @Column(name = "chef_earnings_paise")
     private Long chefEarningsPaise;
 

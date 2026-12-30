@@ -22,9 +22,10 @@ import java.util.Map;
  * admin endpoint pick up on the next refresh tick.
  *
  * Lookup precedence for a given (listing, tier):
- *   1. listing.commissionPctOverride (per-vendor negotiated rate)
- *   2. config table[serviceType, tier]
- *   3. defensive hardcoded fallback (in case the config table is empty)
+ *   1. the vendor's own rate: {@link CommissionRules}, else listing.commissionPctOverride
+ *   2. today's flat rate ({@link CommissionRules})
+ *   3. config table[serviceType, tier]
+ *   4. defensive hardcoded fallback (in case the config table is empty)
  */
 @Service
 @RequiredArgsConstructor
@@ -32,6 +33,7 @@ import java.util.Map;
 public class CommissionRateService {
 
     private final CommissionRateConfigRepository repo;
+    private final CommissionRules rules;
 
     // (serviceType, tier) -> entity. Refreshed from DB every 5 minutes.
     private volatile Map<String, CommissionRateConfigEntity> cache = new HashMap<>();
@@ -43,12 +45,32 @@ public class CommissionRateService {
         refreshCache();
     }
 
-    /** Effective commission rate for this listing's current tier — applies override if set. */
+    /** The commission rate for a booking made with this vendor today. */
     public BigDecimal effectiveRate(ServiceListing listing) {
-        if (listing.getCommissionPctOverride() != null) {
-            return listing.getCommissionPctOverride();
-        }
-        return rateFor(listing.getServiceType(), listing.getCommissionTier());
+        BigDecimal own = ownRate(listing);
+        return own != null ? own : rateForAnyone(listing);
+    }
+
+    /** The rate agreed with this vendor, or null. */
+    public BigDecimal ownRate(ServiceListing listing) {
+        return rules.listingRate(listing.getId()).orElse(listing.getCommissionPctOverride());
+    }
+
+    /** What the booking goes back to if this vendor, who has an own rate, is taken off it. Null = no own rate. */
+    public BigDecimal standardIfOwnRate(ServiceListing listing) {
+        return ownRate(listing) == null ? null : rateForAnyone(listing);
+    }
+
+    /** The rate a booking was made with, or null when it had no price yet. */
+    public static BigDecimal agreedRate(com.safar.services.entity.EventBooking b) {
+        if (b.getTotalAmountPaise() == null || b.getTotalAmountPaise() <= 0 || b.getPlatformFeePaise() == null) return null;
+        return BigDecimal.valueOf(b.getPlatformFeePaise()).movePointRight(2)
+                .divide(BigDecimal.valueOf(b.getTotalAmountPaise()), 2, java.math.RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal rateForAnyone(ServiceListing listing) {
+        return rules.flatRate(listing.getServiceType())
+                .orElseGet(() -> rateFor(listing.getServiceType(), listing.getCommissionTier()));
     }
 
     /** Looked-up rate for a (service_type, tier) — ignores per-vendor override. */

@@ -35,6 +35,7 @@ public class EventBookingVendorService {
     private final VendorRewardService rewards;
     private final VendorJobLinkService jobLinks;
     private final CookHomeJobs homeJobs;
+    private final VendorCommission commission;
 
     @Transactional(readOnly = true)
     public List<VendorAssignmentResponse> listForBooking(UUID bookingId) {
@@ -88,6 +89,7 @@ public class EventBookingVendorService {
                     throw new IllegalStateException("Booking already has an active vendor assignment: " + existing.getId());
                 });
 
+        commission.given(booking, vendor);
         long payout = req.payoutPaise() != null
                 ? req.payoutPaise()
                 : VendorPayout.defaultFor(booking);
@@ -151,6 +153,7 @@ public class EventBookingVendorService {
         bookingRepo.findById(bookingId).ifPresentOrElse(b -> {
             if (CookVendorService.removeCook(b, vendor)) bookingRepo.save(b);
         }, () -> homeJobs.release(bookingId));
+        commission.takenBack(bookingId);
         return VendorAssignmentResponse.from(a, vendor);
     }
 

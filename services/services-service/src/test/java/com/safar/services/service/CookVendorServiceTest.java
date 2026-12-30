@@ -26,7 +26,7 @@ class CookVendorServiceTest {
     final VendorJobLinkService jobLinks = mock(VendorJobLinkService.class);
     final UserClient users = mock(UserClient.class);
     final EventBookingStaffRepository team = mock(EventBookingStaffRepository.class);
-    final CookVendorService service = new CookVendorService(cooks, vendors, listings, assignments, notifier, jobLinks, users, team);
+    final CookVendorService service = new CookVendorService(cooks, vendors, listings, assignments, notifier, jobLinks, users, team, mock(VendorCommission.class));
 
     final UUID user = UUID.randomUUID();
     final CookAttributes l = new CookAttributes();

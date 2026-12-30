@@ -68,6 +68,7 @@ public class CookHomeJobs {
         e.setTotalAmountPaise(b.getTotalAmountPaise());
         e.setPlatformFeePaise(b.getPlatformFeePaise());
         e.setChefEarningsPaise(b.getChefEarningsPaise());
+        e.setStandardCommissionPct(b.getStandardCommissionPct());
         e.setAdvanceRazorpayPaymentId(b.getRazorpayPaymentId());
         e.setBalanceRazorpayPaymentId(b.getBalanceRazorpayPaymentId());
         e.setAdvanceCashAt(b.getAdvanceCashAt());

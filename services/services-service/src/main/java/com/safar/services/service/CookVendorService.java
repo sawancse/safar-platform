@@ -45,6 +45,7 @@ public class CookVendorService {
     private final VendorJobLinkService jobLinks;
     private final UserClient users;
     private final EventBookingStaffRepository eventTeam;
+    private final VendorCommission commission;
 
     // ── Listing → cook page ───────────────────────────────────
 
@@ -246,6 +247,7 @@ public class CookVendorService {
     }
 
     private EventBookingVendor create(EventBooking b, PartnerVendor vendor, VendorAssignmentStatus status) {
+        commission.given(b, vendor);
         OffsetDateTime now = OffsetDateTime.now();
         return assignments.saveAndFlush(EventBookingVendor.builder()
                 .eventBookingId(b.getId()).vendorId(vendor.getId()).status(status)

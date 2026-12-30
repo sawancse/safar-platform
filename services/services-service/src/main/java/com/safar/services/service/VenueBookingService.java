@@ -153,6 +153,7 @@ public class VenueBookingService {
                 .balanceAmountPaise(s.balancePaise())
                 .platformFeePaise(s.platformFeePaise())
                 .chefEarningsPaise(s.vendorPayoutPaise())
+                .standardCommissionPct(commissionRateService.standardIfOwnRate(listing))
                 .specialRequests(trimOrNull(req.notes()))
                 .status(EventBookingStatus.INQUIRY)   // the venue confirms the date + quote first
                 .build();

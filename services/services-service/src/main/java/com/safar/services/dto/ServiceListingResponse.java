@@ -60,9 +60,14 @@ public record ServiceListingResponse(
         String pendingChanges,
         OffsetDateTime pendingChangesSubmittedAt,
         OffsetDateTime createdAt,
-        OffsetDateTime updatedAt
+        OffsetDateTime updatedAt,
+        BigDecimal commissionPct      // the vendor's own dashboard only: today's rate on a booking from their page
 ) {
     public static ServiceListingResponse from(ServiceListing l) {
+        return from(l, null);
+    }
+
+    public static ServiceListingResponse from(ServiceListing l, BigDecimal commissionPct) {
         return new ServiceListingResponse(
                 l.getId(),
                 l.getVendorUserId(),
@@ -110,7 +115,8 @@ public record ServiceListingResponse(
                 l.getPendingChanges(),
                 l.getPendingChangesSubmittedAt(),
                 l.getCreatedAt(),
-                l.getUpdatedAt()
+                l.getUpdatedAt(),
+                commissionPct
         );
     }
 

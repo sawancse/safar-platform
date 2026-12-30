@@ -6,6 +6,7 @@ import {
 import { EditOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { adminApi } from '../lib/api';
+import CommissionRules from '../components/CommissionRules';
 
 const { Title, Paragraph, Text } = Typography;
 
@@ -20,7 +21,7 @@ type RateRow = {
   updatedBy?: string;
 };
 
-const SERVICE_TYPES = [
+export const SERVICE_TYPES = [
   { key: 'CAKE_DESIGNER',    label: 'Cake Designer',  emoji: '🎂' },
   { key: 'SINGER',           label: 'Singer',         emoji: '🎤' },
   { key: 'PANDIT',           label: 'Pandit',         emoji: '🪔' },
@@ -136,12 +137,13 @@ export default function CommissionRatesPage() {
   return (
     <div>
       <Title level={3}>Commission Rates</Title>
+      <CommissionRules services={SERVICE_TYPES} />
+
+      <Title level={5}>Normal rates</Title>
       <Paragraph type="secondary">
-        Per-(service type × tier) commission percentages and the booking-count thresholds that
-        promote vendors to the next tier. Vendors auto-promote nightly via{' '}
-        <Text code>TrustTierScheduler</Text>; never auto-demote.{' '}
-        <strong>Vendors join at STARTER and never pay a monthly fee — only commission.</strong>{' '}
-        Per-vendor overrides are set on individual listings via the Service Listings page.
+        For bookings from a vendor&apos;s own page. A vendor starts at STARTER and moves up by itself after enough
+        completed bookings; it never moves back down. Rates for the puja, cake, decoration, music, staff, appliance and cook
+        pages are under Fixed Prices → Our commission.
       </Paragraph>
 
       <Tabs

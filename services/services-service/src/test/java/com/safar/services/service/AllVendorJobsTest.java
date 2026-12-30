@@ -21,7 +21,7 @@ class AllVendorJobsTest {
         var vendors = mock(PartnerVendorRepository.class);
         var service = new EventBookingVendorService(jobs, vendors, mock(EventBookingRepository.class), mock(PartnerVendorService.class),
                 mock(VendorAssignmentNotifier.class), mock(ServiceListingRepository.class), mock(VendorRewardService.class),
-                mock(VendorJobLinkService.class), mock(CookHomeJobs.class));
+                mock(VendorJobLinkService.class), mock(CookHomeJobs.class), mock(VendorCommission.class));
         PartnerVendor asha = PartnerVendor.builder().id(UUID.randomUUID()).businessName("Asha").phone("9811111111").build();
         UUID one = UUID.randomUUID(), two = UUID.randomUUID(), gone = UUID.randomUUID();
         when(jobs.findByStatusNot(VendorAssignmentStatus.CANCELLED)).thenReturn(List.of(job(one, asha.getId()), job(two, asha.getId()), job(gone, UUID.randomUUID())));

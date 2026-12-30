@@ -34,6 +34,7 @@ public class FixedPriceService {
     private static final ZoneId INDIA = ZoneId.of("Asia/Kolkata");
 
     private final JdbcTemplate jdbc;
+    private final CommissionRules rules;
 
     public record Row(String kind, String key, String label, long standard, long current, boolean changed) {}
 
@@ -68,8 +69,10 @@ public class FixedPriceService {
         return rows;
     }
 
-    /** BhramanKaro's commission on a new booking. */
+    /** BhramanKaro's commission on a new booking: today's flat rate if there is one, else the rate for this page. */
     public long commission(String type, long totalPaise) {
+        java.math.BigDecimal flat = rules.flatRate(type).orElse(null);
+        if (flat != null) return share(totalPaise, flat.movePointRight(2).longValueExact());
         return share(totalPaise, overrides().of(ServicePriceList.COMMISSION, type, ServicePriceList.STANDARD_COMMISSION));
     }
 

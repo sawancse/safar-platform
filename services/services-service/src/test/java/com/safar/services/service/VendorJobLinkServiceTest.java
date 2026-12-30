@@ -192,7 +192,7 @@ class VendorJobLinkServiceTest {
     void assigningTellsTheVendorWithTheLink_butNotForAPastBooking() {
         var notifier = mock(VendorAssignmentNotifier.class);
         var assign = new EventBookingVendorService(assignments, vendors, bookings, mock(PartnerVendorService.class),
-                notifier, mock(ServiceListingRepository.class), mock(VendorRewardService.class), service, homeJobs);
+                notifier, mock(ServiceListingRepository.class), mock(VendorRewardService.class), service, homeJobs, mock(VendorCommission.class));
         when(assignments.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));
         var req = new com.safar.services.dto.AssignVendorRequest(a.getVendorId(), 100_000L, null);
         assign.assign(bookingId, req);
@@ -240,7 +240,7 @@ class VendorJobLinkServiceTest {
     @Test
     void ourTeamCanConfirmOnlyAJobThatWaitsForAnAnswer() {
         var assign = new EventBookingVendorService(assignments, vendors, bookings, mock(PartnerVendorService.class),
-                told, mock(ServiceListingRepository.class), mock(VendorRewardService.class), service, homeJobs);
+                told, mock(ServiceListingRepository.class), mock(VendorRewardService.class), service, homeJobs, mock(VendorCommission.class));
         when(assignments.save(any())).thenAnswer(i -> i.getArgument(0));
         assign.confirm(bookingId, a.getId());
         assertThat(a.getStatus()).isEqualTo(VendorAssignmentStatus.CONFIRMED);

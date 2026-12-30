@@ -224,6 +224,7 @@ public class StorefrontBookingService {
                 .depositStatus(deposit.totalPaise() > 0 ? DepositService.UNPAID : null)
                 .platformFeePaise(amounts.platformFeePaise())
                 .chefEarningsPaise(amounts.vendorPayoutPaise())
+                .standardCommissionPct(commissionRateService.standardIfOwnRate(listing))
                 .specialRequests(trimOrNull(req.notes()))
                 // PAY_ADVANCE: fixed vendor price → no quote step; customer pays the advance next.
                 // REQUEST_FIRST: INQUIRY until the vendor accepts (CONFIRMED = payment link live).
@@ -320,7 +321,9 @@ public class StorefrontBookingService {
             booking.setEventDate(workStartDate);
             booking.setMenuDescription(withMdField(booking.getMenuDescription(), "workStartDate", workStartDate.toString()));
         }
-        java.math.BigDecimal rate = listing != null ? commissionRateService.effectiveRate(listing) : null;
+        // The rate the booking was made with; one without a price yet gets today's
+        java.math.BigDecimal rate = CommissionRateService.agreedRate(booking);
+        if (rate == null && listing != null) rate = commissionRateService.effectiveRate(listing);
         if (rate == null && listed > 0 && booking.getPlatformFeePaise() != null) {
             // Fall back to the rate the original quote used
             rate = java.math.BigDecimal.valueOf(booking.getPlatformFeePaise() * 100.0 / listed);

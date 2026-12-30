@@ -52,6 +52,7 @@ public class EventBookingService {
     private final FixedPriceService fixedPrices;
     private final CookVendorService cookVendors;
     /** Lazy: DepositService publishes through this service. */
+    private final VendorCommission vendorCommission;
     private final org.springframework.beans.factory.ObjectProvider<DepositService> depositServiceProvider;
     /** Lazy: CancellationRefundService publishes through this service. */
     private final org.springframework.beans.factory.ObjectProvider<CancellationRefundService> cancellationRefundProvider;
@@ -1155,6 +1156,7 @@ public class EventBookingService {
         if (closed != null) throw new IllegalStateException(closed);
 
         PartnerVendor stub = stubForBooking(stubs, booking);
+        vendorCommission.given(booking, stub);
         EventBookingVendor row = EventBookingVendor.builder()
                 .eventBookingId(bookingId)
                 .vendorId(stub.getId())

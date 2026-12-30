@@ -16,7 +16,8 @@ import static org.mockito.Mockito.*;
 class FixedPriceServiceTest {
 
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    private final FixedPriceService service = new FixedPriceService(jdbc);
+    private final CommissionRules rules = mock(CommissionRules.class);
+    private final FixedPriceService service = new FixedPriceService(jdbc, rules);
     private final UUID admin = UUID.randomUUID();
 
     private void stored(String kind, String key, long amount) {
@@ -36,6 +37,14 @@ class FixedPriceServiceTest {
         stored("COMMISSION", "PANDIT_PUJA", 1_250);
         assertThat(service.commission("PANDIT_PUJA", 400_000)).isEqualTo(50_000);
         assertThat(service.commission("LIVE_MUSIC", 400_000)).isEqualTo(60_000);
+    }
+
+    @Test
+    void aFlatRateComesBeforeTheRateForThePage() {
+        stored("COMMISSION", "PANDIT_PUJA", 1_250);
+        when(rules.flatRate("PANDIT_PUJA")).thenReturn(java.util.Optional.of(new java.math.BigDecimal("5.50")));
+        assertThat(service.commission("PANDIT_PUJA", 400_000)).isEqualTo(22_000);
+        assertThat(service.commissionAtAgreedRate("PANDIT_PUJA", 400_000L, 60_000L, 200_000)).isEqualTo(30_000);
     }
 
     @Test

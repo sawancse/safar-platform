@@ -39,7 +39,7 @@ class CookHomeJobsTest {
     final VendorJobLinkService links = new VendorJobLinkService(rows, events, vendors,
             new ContactAccess(events, bookings, cooks, vendors, rows, true), notifier, jobs);
     final CookVendorService cookVendors = new CookVendorService(cooks, vendors, mock(ServiceListingRepository.class), rows,
-            notifier, links, users, mock(EventBookingStaffRepository.class));
+            notifier, links, users, mock(EventBookingStaffRepository.class), mock(VendorCommission.class));
     final ChefBookingService service = new ChefBookingService(bookings, null, cooks, menus, kafka,
             mock(PaymentClient.class), prices, mock(CancellationRefundService.class), cookVendors, jobs);
 

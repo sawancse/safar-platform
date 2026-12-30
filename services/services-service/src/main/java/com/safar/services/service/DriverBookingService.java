@@ -161,6 +161,7 @@ public class DriverBookingService {
                 .balanceAmountPaise(s.balancePaise())
                 .platformFeePaise(s.platformFeePaise())
                 .chefEarningsPaise(s.vendorPayoutPaise())
+                .standardCommissionPct(commissionRateService.standardIfOwnRate(listing))
                 .specialRequests(trimOrNull(req.notes()))
                 .status(EventBookingStatus.INQUIRY)   // partner reviews the estimate first
                 .build();
@@ -252,7 +253,8 @@ public class DriverBookingService {
         long refundDue = Math.max(0, -due);
 
         ServiceListing listing = b.getServiceListingId() == null ? null : listingRepo.findById(b.getServiceListingId()).orElse(null);
-        BigDecimal rate = listing != null ? commissionRateService.effectiveRate(listing) : null;
+        BigDecimal rate = CommissionRateService.agreedRate(b);   // not today's: the trip was booked at this rate
+        if (rate == null && listing != null) rate = commissionRateService.effectiveRate(listing);
         long fee = service > 0 ? StorefrontPricing.split(service, rate).platformFeePaise() : 0;
 
         long payoutBefore = VendorPayout.defaultFor(b);

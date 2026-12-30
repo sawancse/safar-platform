@@ -29,6 +29,7 @@ import java.util.UUID;
 public class ServiceListingController {
 
     private final ServiceListingService listingService;
+    private final com.safar.services.service.CommissionRateService commissionRates;
     private final com.safar.services.service.VendorInviteService inviteService;
     private final KycDocumentService kycService;
     private final com.safar.services.service.ServiceAvailabilityService availabilityService;
@@ -152,7 +153,7 @@ public class ServiceListingController {
     @GetMapping("/me")
     public ResponseEntity<List<ServiceListingResponse>> listMine(Authentication auth) {
         return ResponseEntity.ok(listingService.listByVendor(userId(auth)).stream()
-                .map(ServiceListingResponse::from).toList());
+                .map(l -> ServiceListingResponse.from(l, commissionRates.effectiveRate(l))).toList());
     }
 
     /** The vendor's face video KYC — one per vendor, shared by all their listings. 204 if none. */
