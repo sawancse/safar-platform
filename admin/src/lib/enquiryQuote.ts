@@ -4,7 +4,10 @@ import type { FixedPriceRow } from './api';
  * Price estimate and ready WhatsApp messages for a customer request.
  * The sums follow the order pages: ServicePriceList.price in services-service. All amounts are in paise.
  */
-export type EnquiryInfo = { name: string; serviceType: string; city: string; eventDate?: string; message?: string; note?: string };
+export type EnquiryInfo = { name: string; serviceType: string; city: string; area?: string; eventDate?: string; message?: string; note?: string };
+
+/** 'Mahadevapura 560048, Bangalore'. Older requests have it all in the city. */
+export const placeOf = (e: { city: string; area?: string }) => [e.area, e.city].filter(Boolean).join(', ');
 export type Line = { kind: string; key: string; label: string; unit: number; qty: number; times: number };
 export type Lang = 'en' | 'hi';
 export type MessageKind = 'hello' | 'price' | 'reminder' | 'sorry' | 'supplier';
@@ -97,7 +100,7 @@ const cityWords = (s: string) => ` ${s.toLowerCase().replace(/[^a-z\u0900-\u097f
  * One per phone; numbers that asked us to stop are left out.
  */
 export function suppliersFor(e: EnquiryInfo, leads: { lead: SupplierLead; stage: string }[], consents: WhatsAppConsent[]): SupplierLead[] {
-  const place = cityWords(e.city), seen = new Set(consents.filter(c => c.action === 'OPT_OUT').map(c => c.phone));
+  const place = cityWords(placeOf(e)), seen = new Set(consents.filter(c => c.action === 'OPT_OUT').map(c => c.phone));
   const optedIn = consents.filter(c => c.action === 'OPT_IN').map((c): SupplierLead => ({
     id: `optin-${c.phone}`, phone: c.phone, businessName: c.name, serviceType: OPT_IN_TYPE[c.category ?? ''] ?? '', city: c.city,
     locality: [c.city, c.pincode].filter(Boolean).join(' '), optedIn: true,
@@ -158,7 +161,7 @@ export function writeMessage(kind: MessageKind, lang: Lang, e: EnquiryInfo, line
   const days = Math.max(1, ...lines.filter(l => l.kind === 'APPLIANCE').map(l => l.times));
   const date = when(e.eventDate, days, lang);
   const greet = hi ? `नमस्ते ${e.name}, मैं BhramanKaro से हूँ।` : `Hello ${e.name}, this is BhramanKaro.`;
-  const about = hi ? `${what}, ${e.city}${date ? `, ${date}` : ''}` : `${what} in ${e.city}${date ? `, ${date}` : ''}`;
+  const about = hi ? `${what}, ${placeOf(e)}${date ? `, ${date}` : ''}` : `${what} in ${placeOf(e)}${date ? `, ${date}` : ''}`;
   if (kind === 'hello') {
     const ask = questions(e, lines, lang).map(q => `• ${q}`).join('\n');
     return hi ? `${greet} आपने हमसे पूछा था: ${about}।\n\nकृपया बताइए:\n${ask}\n\nइसके बाद हम आपको कीमत बताएँगे।`
@@ -176,8 +179,8 @@ export function writeMessage(kind: MessageKind, lang: Lang, e: EnquiryInfo, line
     // Goes to other businesses, so nothing about who the customer is.
     const need = lines.length ? listed(lines) : hi ? hin : en;
     const rent = e.serviceType === 'APPLIANCE_RENTAL';
-    return hi ? `नमस्ते, BhramanKaro से। हमें ${rent ? 'किराए पर ' : ''}चाहिए: ${need}।\nजगह: ${e.city}${date ? `\nतारीख: ${date}` : ''}\n\nकृपया भेजिए:\n• कुल कीमत${rent ? ', डिलीवरी और वापस ले जाने का खर्च' : ''}\n• ${rent ? 'डिपॉज़िट, साइज़ और मशीन की फोटो' : 'क्या उस तारीख को खाली हैं, और काम की फोटो'}`
-      : `Hello, this is BhramanKaro. We need${rent ? ' on rent' : ''}: ${need}.\nPlace: ${e.city}${date ? `\nDate: ${date}` : ''}\n\nPlease send:\n• Your total price${rent ? ', with delivery and pickup' : ''}\n• ${rent ? 'Deposit, size and a photo of the machine' : 'If you are free on that date, and photos of your work'}`;
+    return hi ? `नमस्ते, BhramanKaro से। हमें ${rent ? 'किराए पर ' : ''}चाहिए: ${need}।\nजगह: ${placeOf(e)}${date ? `\nतारीख: ${date}` : ''}\n\nकृपया भेजिए:\n• कुल कीमत${rent ? ', डिलीवरी और वापस ले जाने का खर्च' : ''}\n• ${rent ? 'डिपॉज़िट, साइज़ और मशीन की फोटो' : 'क्या उस तारीख को खाली हैं, और काम की फोटो'}`
+      : `Hello, this is BhramanKaro. We need${rent ? ' on rent' : ''}: ${need}.\nPlace: ${placeOf(e)}${date ? `\nDate: ${date}` : ''}\n\nPlease send:\n• Your total price${rent ? ', with delivery and pickup' : ''}\n• ${rent ? 'Deposit, size and a photo of the machine' : 'If you are free on that date, and photos of your work'}`;
   }
   // price
   const rows: string[] = [];

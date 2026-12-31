@@ -5,7 +5,7 @@ import dayjs from 'dayjs';
 import { adminApi, type FixedPriceRow } from '../lib/api';
 import { isValidPhone, phoneError, sanitizePhone } from './PhoneInput';
 import {
-  advancePct, choices, deliveryFee, estimate, guessLines, hasPriceList, lineFor, rupees, suppliersFor, timesUnit, writeMessage,
+  advancePct, choices, deliveryFee, estimate, guessLines, hasPriceList, lineFor, placeOf, rupees, suppliersFor, timesUnit, writeMessage,
   type EnquiryInfo, type Lang, type Line, type MessageKind, type SupplierLead,
 } from '../lib/enquiryQuote';
 
@@ -159,7 +159,7 @@ export default function EnquiryMessageModal({ row, token, onSave, onClose }: {
             <Text strong>Send to{suppliers?.length ? ` (${suppliers.length} in your vendor leads and opt-ins)` : ''}</Text>
             {supplierError && <Alert type="error" showIcon message={supplierError} style={{ marginTop: 8 }} />}
             {!suppliers && !supplierError && <div><Text type="secondary">Looking in your vendor leads…</Text></div>}
-            {suppliers?.length === 0 && <div><Text type="secondary">No vendor leads for this service in {row.city} yet. Type a number below, or add suppliers on the Vendor Leads page.</Text></div>}
+            {suppliers?.length === 0 && <div><Text type="secondary">No vendor leads for this service in {placeOf(row)} yet. Type a number below, or add suppliers on the Vendor Leads page.</Text></div>}
             <div style={{ maxHeight: 260, overflowY: 'auto' }}>
               {suppliers?.map(l => (
                 <div key={l.id} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f5f5f5' }}>

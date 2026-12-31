@@ -3,11 +3,12 @@ import { Alert, Button, Input, message, Select, Space, Table, Tag, Typography } 
 import { PhoneOutlined, ReloadOutlined, WhatsAppOutlined } from '@ant-design/icons';
 import { adminApi } from '../lib/api';
 import EnquiryMessageModal from '../components/EnquiryMessageModal';
+import { placeOf } from '../lib/enquiryQuote';
 
 const { Title, Text } = Typography;
 
 type Enquiry = {
-  id: number; name: string; phone: string; email?: string; serviceType: string; city: string; eventDate?: string; message?: string; vendor?: string;
+  id: number; name: string; phone: string; email?: string; serviceType: string; city: string; area?: string; eventDate?: string; message?: string; vendor?: string;
   page?: string; utmSource?: string; utmCampaign?: string; status: string; note?: string; createdAt: string;
 };
 
@@ -74,7 +75,7 @@ export default function EnquiriesPage() {
           ) },
           { title: 'Needs', width: 260, render: (_, r) => (
             <>
-              <Text strong>{need(r.serviceType)}</Text> in {r.city}
+              <Text strong>{need(r.serviceType)}</Text> in {placeOf(r)}
               {r.eventDate && <div>For {new Date(r.eventDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</div>}
               {r.vendor && <div><Text type="secondary">Vendor page: {r.vendor}</Text></div>}
               {r.message && <div>“{r.message}”</div>}

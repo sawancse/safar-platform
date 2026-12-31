@@ -36,6 +36,7 @@ public class CustomerEnquiryConsumer {
             line(body, "Email", n, "email");
             body.append("Needs: ").append(need).append('\n');
             line(body, "City", n, "city");
+            line(body, "Area", n, "area");
             line(body, "Date", n, "eventDate");
             line(body, "Vendor page", n, "vendor");
             line(body, "Message", n, "message");
