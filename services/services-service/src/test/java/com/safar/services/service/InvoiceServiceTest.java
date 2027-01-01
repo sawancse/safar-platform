@@ -49,6 +49,21 @@ class InvoiceServiceTest {
     }
 
     @Test
+    void gstNumberIsPrintedOnlyWhenItIsSet() {
+        EventBooking e = new EventBooking();
+        e.setId(UUID.randomUUID());
+        e.setStatus(EventBookingStatus.CONFIRMED);
+        e.setInvoiceNumber("SINV-4");
+        e.setBalanceAmountPaise(0L);
+        EventBookingRepository events = mock(EventBookingRepository.class);
+        when(events.findById(e.getId())).thenReturn(Optional.of(e));
+        InvoiceService service = new InvoiceService(mock(ChefBookingRepository.class), events);
+        assertThat(service.generateEventInvoice(e.getId())).doesNotContainKey("gstin");
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "companyGstin", "29ABCDE1234F1Z5");
+        assertThat(service.generateEventInvoice(e.getId())).containsEntry("gstin", "29ABCDE1234F1Z5");
+    }
+
+    @Test
     void noDepositIsZero() {
         EventBooking e = new EventBooking();
         e.setId(UUID.randomUUID());

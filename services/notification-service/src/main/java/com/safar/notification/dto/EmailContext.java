@@ -466,7 +466,7 @@ public class EmailContext {
     public String getSubject() { return "Booking " + (bookingRef != null ? bookingRef : ""); }
     public String getSupportUrl() { return "https://bhramankaro.com/support"; }
     public String getSupportPhone() { return "+91-1800-SAFAR"; }
-    public String getCompanyAddress() { return "BhramanKaro Technologies, India"; }
+    public String getCompanyAddress() { return getCompanyLegalName() + ", " + getCompanyCity(); }
     public String getExploreUrl() { return dashboardUrl != null ? dashboardUrl : "https://bhramankaro.com"; }
     public String getRebookUrl() { return dashboardUrl != null ? dashboardUrl : "https://bhramankaro.com"; }
     public String getEmailPreferencesUrl() { return preferencesUrl != null ? preferencesUrl : "https://bhramankaro.com/dashboard/account"; }
@@ -842,7 +842,8 @@ public class EmailContext {
     public void setCompanyGstin(String companyGstin) { this.companyGstin = companyGstin; }
     public boolean getInvoicePaid() { return invoicePaid; }
     public void setInvoicePaid(boolean invoicePaid) { this.invoicePaid = invoicePaid; }
-    public String getCompanyLegalName() { return "BhramanKaro Technologies Pvt. Ltd."; }
+    public String getCompanyLegalName() { return "BhramanTech"; }
+    public String getCompanyCity() { return "Bangalore 560087, India"; }
     /** True when any online amount was actually collected (drives "Paid" vs "Payable" wording). */
     public boolean getIsPrepaid() {
         return "PREPAID".equals(paymentMode) || "PARTIAL_PREPAID".equals(paymentMode);

@@ -8,6 +8,7 @@ import com.safar.services.repository.ChefBookingRepository;
 import com.safar.services.repository.EventBookingRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +26,10 @@ public class InvoiceService {
     private final ChefBookingRepository bookingRepo;
     private final EventBookingRepository eventRepo;
     private static final SecureRandom RANDOM = new SecureRandom();
+
+    /** Our GST number, the same setting as on stay invoices. Blank: the bill has no GSTIN line. */
+    @Value("${NOTIFICATION_COMPANY_GSTIN:}")
+    private String companyGstin;
 
     private String generateInvoiceNumber() {
         return "SINV-" + System.currentTimeMillis() / 1000 + "-" + String.format("%04d", RANDOM.nextInt(9999));
@@ -71,7 +76,9 @@ public class InvoiceService {
 
         invoice.put("status", b.getStatus().name());
         invoice.put("createdAt", b.getCreatedAt() != null ? b.getCreatedAt().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME) : "");
-        invoice.put("company", "BhramanKaro India Pvt. Ltd.");
+        invoice.put("company", "BhramanTech");
+        invoice.put("companyAddress", "Bangalore 560087, India");
+        if (companyGstin != null && !companyGstin.isBlank()) invoice.put("gstin", companyGstin.trim());
 
         return invoice;
     }
@@ -125,7 +132,9 @@ public class InvoiceService {
 
         invoice.put("status", e.getStatus().name());
         invoice.put("createdAt", e.getCreatedAt() != null ? e.getCreatedAt().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME) : "");
-        invoice.put("company", "BhramanKaro India Pvt. Ltd.");
+        invoice.put("company", "BhramanTech");
+        invoice.put("companyAddress", "Bangalore 560087, India");
+        if (companyGstin != null && !companyGstin.isBlank()) invoice.put("gstin", companyGstin.trim());
 
         return invoice;
     }
