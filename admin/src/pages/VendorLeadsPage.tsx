@@ -5,6 +5,7 @@ import {
 } from 'antd';
 import { WhatsAppOutlined, SearchOutlined, UploadOutlined, StopOutlined, ReloadOutlined, DownloadOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
+import { cityMatches } from '../lib/cities';
 import { adminApi } from '../lib/api';
 import VendorCallList from './VendorCallList';
 
@@ -98,7 +99,7 @@ export default function VendorLeadsPage() {
   const filtered = useMemo(() => leads.filter(v =>
     (!stageFilter || v.stage === stageFilter)
     && (!typeFilter || v.lead.serviceType === typeFilter)
-    && (!cityFilter || (v.lead.city ?? '').toLowerCase().includes(cityFilter.toLowerCase()))
+    && cityMatches(v.lead.city, cityFilter)
   ), [leads, stageFilter, typeFilter, cityFilter]);
 
   const counts = useMemo(() => {

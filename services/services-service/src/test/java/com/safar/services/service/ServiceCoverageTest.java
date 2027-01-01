@@ -81,7 +81,10 @@ class ServiceCoverageTest {
     void tribeniganjAndTriveniganjAreTheSameTown() {
         assertThat(ServiceCoverage.cityNames(" Tribeniganj ")).containsExactlyInAnyOrder("tribeniganj", "triveniganj");
         assertThat(ServiceCoverage.cityNames("TRIVENIGANJ")).containsExactlyInAnyOrder("tribeniganj", "triveniganj");
-        assertThat(ServiceCoverage.cityNames("Bengaluru")).containsExactlyInAnyOrder("bangalore", "bengaluru");
+        assertThat(ServiceCoverage.cityNames("Bengaluru")).contains("bangalore", "bengaluru");
+        assertThat(ServiceCoverage.normalizeCity(" Devghar ")).isEqualTo(ServiceCoverage.normalizeCity("Deoghar"));
+        assertThat(ServiceCoverage.normalizeCity("Mysuru")).isEqualTo("mysore");
+        assertThat(ServiceCoverage.normalizeCity("Devgarh")).isEqualTo("devgarh");
         assertThat(ServiceCoverage.cityNames("Supaul")).containsExactly("supaul");
         assertThat(ServiceCoverage.cityNames(" ")).isEmpty();
     }

@@ -1,4 +1,5 @@
 import type { FixedPriceRow } from './api';
+import { cityWords } from './cities';
 
 /**
  * Price estimate and ready WhatsApp messages for a customer request.
@@ -91,9 +92,6 @@ const OPT_IN_TYPE: Record<string, string> = {
   pg: 'STAY', stay: 'STAY', venue: 'VENUE', tent: 'TENT_HOUSE', decorate: 'DECORATOR', mehndi: 'MEHENDI', makeup: 'MAKEUP_ARTIST',
   cook: 'COOK', photo: 'PHOTOGRAPHER', driver: 'DRIVER_HIRE', rental: 'APPLIANCE_RENTAL',
 };
-
-const cityWords = (s: string) => ` ${s.toLowerCase().replace(/[^a-z\u0900-\u097f]+/g, ' ').trim()} `
-  .replace(' bengaluru ', ' bangalore ').replace(' new delhi ', ' delhi ').replace(' bombay ', ' mumbai ');
 
 /**
  * WhatsApp opt-ins, then vendor leads, for the same service in the customer's city ('Powai, Mumbai 400076' is in 'Mumbai').

@@ -32,15 +32,30 @@ public final class ServiceCoverage {
 
     private static final Pattern PINCODE = Pattern.compile("^[1-9][0-9]{5}$");
 
-    /** Other name or spelling → the one we compare with. */
-    private static final Map<String, String> OTHER_NAMES = Map.of(
-            "bengaluru", "bangalore",
-            "gurugram", "gurgaon",
-            "bombay", "mumbai",
-            "madras", "chennai",
-            "calcutta", "kolkata",
-            "new delhi", "delhi",
-            "tribeniganj", "triveniganj");   // Google Maps writes it with a b, most vendors with a v
+    /** Other name or spelling → the one we compare with. Same list as CITY_NAMES in admin/src/lib/cities.ts. */
+    private static final Map<String, String> OTHER_NAMES = Map.ofEntries(
+            Map.entry("bengaluru", "bangalore"),
+            Map.entry("bangaluru", "bangalore"),
+            Map.entry("banglore", "bangalore"),
+            Map.entry("gurugram", "gurgaon"),
+            Map.entry("bombay", "mumbai"),
+            Map.entry("madras", "chennai"),
+            Map.entry("calcutta", "kolkata"),
+            Map.entry("new delhi", "delhi"),
+            Map.entry("devghar", "deoghar"),
+            Map.entry("mysuru", "mysore"),
+            Map.entry("mangaluru", "mangalore"),
+            Map.entry("poona", "pune"),
+            Map.entry("baroda", "vadodara"),
+            Map.entry("banaras", "varanasi"),
+            Map.entry("benares", "varanasi"),
+            Map.entry("allahabad", "prayagraj"),
+            Map.entry("cochin", "kochi"),
+            Map.entry("trivandrum", "thiruvananthapuram"),
+            Map.entry("vizag", "visakhapatnam"),
+            Map.entry("pondicherry", "puducherry"),
+            Map.entry("hyderbad", "hyderabad"),
+            Map.entry("tribeniganj", "triveniganj"));   // Google Maps writes Triveniganj with a b
 
     private ServiceCoverage() {}
 
