@@ -1,5 +1,6 @@
 package com.safar.services.service;
 
+import com.safar.services.entity.CancellationRefund;
 import com.safar.services.entity.ChefBooking;
 import com.safar.services.entity.EventBooking;
 import com.safar.services.entity.enums.ChefBookingStatus;
@@ -17,8 +18,10 @@ import java.util.Objects;
 public final class PaymentTimeline {
 
     /**
-     * @param kind         ADVANCE, BALANCE, DEPOSIT_KEPT, DEPOSIT_REFUND or DEPOSIT_EXTRA_REFUND
-     * @param state        PAID, DUE, LATER (not yet), ON_HOLD (damage claim), DONE, STARTED or DELAYED
+     * @param kind         ADVANCE, BALANCE, CANCELLED (amount 0), ADVANCE_REFUND, BALANCE_REFUND, DEPOSIT_KEPT,
+     *                     DEPOSIT_REFUND or DEPOSIT_EXTRA_REFUND
+     * @param state        PAID, DUE, LATER (not yet), ON_HOLD (damage claim), DONE, STARTED, DELAYED
+     *                     or NONE (cancelled, but no refund of this payment is recorded)
      * @param at           null when it hasn't happened or the time isn't known
      * @param method       ONLINE, CASH or null when not known
      * @param depositPaise refundable deposit included in the amount
@@ -27,7 +30,7 @@ public final class PaymentTimeline {
 
     private PaymentTimeline() {}
 
-    public static List<Step> of(EventBooking b, List<PaymentClient.Captured> captured) {
+    public static List<Step> of(EventBooking b, List<PaymentClient.Captured> captured, List<CancellationRefund> refunds) {
         List<Step> out = new ArrayList<>();
         EventBookingStatus st = b.getStatus();
         if (st == null || st == EventBookingStatus.INQUIRY || st == EventBookingStatus.QUOTED) return out;
@@ -37,6 +40,7 @@ public final class PaymentTimeline {
                 || (!cancelled && st != EventBookingStatus.CONFIRMED);
         money(out, zero(b.getAdvanceAmountPaise()), DepositService.depositOf(b), paid, b.getAdvanceRazorpayPaymentId(), b.getAdvanceCashAt(),
                 zero(b.getBalanceAmountPaise()), b.getBalancePaidAt(), b.getBalanceRazorpayPaymentId(), b.getBalanceCashAt(), cancelled, captured);
+        if (cancelled) cancelled(out, b.getCancelledAt(), refunds);
 
         long kept = zero(b.getDepositKeptPaise()), refund = zero(b.getDepositRefundPaise());
         if (kept > 0) out.add(new Step("DEPOSIT_KEPT", "DONE", kept, b.getDepositReturnedAt(), null, 0));
@@ -56,7 +60,7 @@ public final class PaymentTimeline {
         return out;
     }
 
-    public static List<Step> of(ChefBooking b, List<PaymentClient.Captured> captured) {
+    public static List<Step> of(ChefBooking b, List<PaymentClient.Captured> captured, List<CancellationRefund> refunds) {
         List<Step> out = new ArrayList<>();
         ChefBookingStatus st = b.getStatus();
         boolean closed = st == null || st == ChefBookingStatus.CANCELLED || st == ChefBookingStatus.NO_SHOW;
@@ -65,6 +69,7 @@ public final class PaymentTimeline {
         long advance = paid && zero(b.getAdvancePaidPaise()) > 0 ? b.getAdvancePaidPaise() : zero(b.getAdvanceAmountPaise());
         money(out, advance, 0, paid, b.getRazorpayPaymentId(), b.getAdvanceCashAt(), zero(b.getBalanceAmountPaise()),
                 b.getBalancePaidAt(), b.getBalanceRazorpayPaymentId(), b.getBalanceCashAt(), closed, captured);
+        if (st == ChefBookingStatus.CANCELLED) cancelled(out, b.getCancelledAt(), refunds);
         return out;
     }
 
@@ -77,8 +82,36 @@ public final class PaymentTimeline {
                             method(advanceCash, advanceId), deposit));
         }
         if (balance <= 0) return;
-        if (balancePaid != null) out.add(new Step("BALANCE", "PAID", balance, balancePaid, method(balanceCash, balanceId), 0));
+        // A payment that arrived after the cancellation has an id but never marked the balance paid
+        if (balancePaid != null || (closed && balanceId != null)) {
+            out.add(new Step("BALANCE", "PAID", balance, balancePaid != null ? balancePaid : capturedAt(captured, balanceId),
+                    method(balanceCash, balanceId), 0));
+        }
         else if (!closed) out.add(new Step("BALANCE", advancePaid || advance == 0 ? "DUE" : "LATER", balance, null, null, 0));
+    }
+
+    /** What came back of each payment. The deposit inside the advance has its own line, see DepositService. */
+    private static void cancelled(List<Step> out, OffsetDateTime at, List<CancellationRefund> refunds) {
+        List<Step> paid = List.copyOf(out);
+        if (paid.isEmpty()) return;   // nothing was paid, so there is nothing to tell
+        out.add(new Step("CANCELLED", "DONE", 0, at, null, 0));
+        for (Step p : paid) {
+            boolean advance = "ADVANCE".equals(p.kind());
+            String kind = advance ? "ADVANCE_REFUND" : "BALANCE_REFUND";
+            long amount = p.amountPaise() - p.depositPaise();
+            CancellationRefund r = refunds.stream()
+                    .filter(x -> (advance ? CancellationRefundService.ADVANCE : CancellationRefundService.BALANCE).equals(x.getKind()))
+                    .findFirst().orElse(null);
+            if (r == null) {
+                if (amount > 0) out.add(new Step(kind, "NONE", amount, null, p.method(), 0));
+            } else if (CancellationRefundService.PROCESSED.equals(r.getStatus())) {
+                long back = r.getRefundedPaise() == null ? amount : r.getRefundedPaise();
+                if (back > 0) out.add(new Step(kind, "DONE", back, r.getProcessedAt(), null, 0));
+            } else if (amount > 0) {
+                out.add(new Step(kind, CancellationRefundService.FAILED.equals(r.getStatus()) ? "DELAYED" : "STARTED",
+                        amount, r.getRequestedAt(), null, 0));
+            }
+        }
     }
 
     private static String refundState(String status) {
