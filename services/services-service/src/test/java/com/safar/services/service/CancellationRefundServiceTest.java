@@ -126,6 +126,9 @@ class CancellationRefundServiceTest {
         when(eventRepo.findById(b.getId())).thenReturn(Optional.of(b));
         service.onCancelled(b, ADVANCE_PAID, By.CUSTOMER);
         String ok = "{\"bookingId\":\"" + b.getId() + "\",\"type\":\"CANCEL_ADVANCE\",\"status\":\"PROCESSED\",\"amountPaise\":27000}";
+        service.onRefundResult(ok.replace("PROCESSED", "FAILED"));
+        verify(kafka).send(eq("refund.failed"), anyString(), contains("Advance refund of a cancelled booking\",\"amountPaise\":27000,\"tries\":1"));
+        db.get("CANCEL_ADVANCE").setStatus("REQUESTED");
         service.onRefundResult(ok.replace("CANCEL_ADVANCE", "DEPOSIT_REFUND"));   // somebody else's answer
         assertEquals("REQUESTED", db.get("CANCEL_ADVANCE").getStatus());
         service.onRefundResult(ok);
@@ -133,6 +136,7 @@ class CancellationRefundServiceTest {
         service.onRefundResult(ok.replace("PROCESSED", "FAILED"));   // a late failure must not undo it
         assertEquals("PROCESSED", db.get("CANCEL_ADVANCE").getStatus());
         verify(eventBookingService, times(1)).publishRefunded(b, 27000L);
+        verify(kafka, times(1)).send(eq("refund.failed"), anyString(), anyString());
     }
 
     @Test

@@ -77,6 +77,11 @@ public class KafkaTopicConfig {
         return new NewTopic("event.booking.refund.requested", 1, (short) 1);
     }
 
+    @Bean
+    public NewTopic refundFailedTopic() {
+        return new NewTopic("refund.failed", 1, (short) 1);
+    }
+
     // Event booking topics
     @Bean
     public NewTopic eventBookingCreatedTopic() {

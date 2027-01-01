@@ -345,7 +345,15 @@ public class DepositService {
         }
         EventBooking saved = eventRepo.save(b);
         log.info("Deposit {} for {}: {}{}", type, b.getBookingRef(), ok ? "refunded" : "FAILED", ok ? "" : " (" + err + ")");
-        if (ok) afterCommit(() -> eventBookingService.publish("event.booking.refunded", saved));
+        if (ok) {
+            afterCommit(() -> eventBookingService.publish("event.booking.refunded", saved));
+            return;
+        }
+        boolean extra = TYPE_ADJUST.equals(type);   // never retried by itself
+        Long amount = extra ? b.getDepositAdjustPaise() : b.getDepositRefundPaise();
+        int tries = extra || b.getDepositRefundAttempts() == null ? 1 : b.getDepositRefundAttempts();
+        RefundAlert.send(kafka, b.getId(), b.getBookingRef(), extra ? "Extra deposit refund" : "Deposit refund",
+                amount == null ? 0 : amount, tries, extra ? 1 : MAX_AUTO_ATTEMPTS, err, "service-bookings");
     }
 
     /** Deposit fields for booking events (notifications read refundAmountPaise on event.booking.refunded). */

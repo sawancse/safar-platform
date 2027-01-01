@@ -208,6 +208,7 @@ class DriverSettlementTest {
         when(eventRepo.findById(bookingId)).thenReturn(Optional.of(booking));
         var settled = service.settle(vendorUser, bookingId, new DriverBookingService.Settlement(0, 100, null, null, 0L, 0L, null));
         service.applyRefundResult(settled, Map.of("status", "FAILED", "error", "gateway timeout"));
+        verify(kafka).send(eq("refund.failed"), anyString(), org.mockito.ArgumentMatchers.contains("\"tries\":1,\"willRetry\":true"));
         var out = service.retryRefund(bookingId);
         var refund = JSON.readTree(out.getMenuDescription()).path("settlement").path("refund");
         assertThat(refund.path("status").asText()).isEqualTo("REQUESTED");

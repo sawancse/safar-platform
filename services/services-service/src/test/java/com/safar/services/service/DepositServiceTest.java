@@ -185,6 +185,26 @@ class DepositServiceTest {
     }
 
     @Test
+    void theTeamHearsAboutTheFirstAndTheLastFailureOnly() {
+        booking.setDepositStatus(DepositService.REFUND_REQUESTED);
+        booking.setDepositRefundPaise(500000L);
+        for (int tries = 1; tries <= 4; tries++) {
+            booking.setDepositRefundAttempts(tries);
+            service.applyResult(booking, DepositService.TYPE_REFUND, "FAILED", "no balance");
+        }
+        verify(kafka).send(eq("refund.failed"), anyString(), contains("\"amountPaise\":500000,\"tries\":1,\"willRetry\":true"));
+        verify(kafka).send(eq("refund.failed"), anyString(), contains("\"tries\":3,\"willRetry\":false"));
+        verify(kafka).send(eq("refund.failed"), anyString(), contains("\"tries\":4,\"willRetry\":false"));   // a manual retry
+        verify(kafka, times(3)).send(eq("refund.failed"), anyString(), anyString());
+
+        booking.setDepositAdjustPaise(5000L);
+        service.applyResult(booking, DepositService.TYPE_ADJUST, "FAILED", "no balance");
+        verify(kafka).send(eq("refund.failed"), anyString(), contains("Extra deposit refund\",\"amountPaise\":5000,\"tries\":1,\"willRetry\":false"));
+        service.applyResult(booking, DepositService.TYPE_REFUND, "PROCESSED", null);
+        verify(kafka, times(4)).send(eq("refund.failed"), anyString(), anyString());
+    }
+
+    @Test
     void adminCanGiveBackPartOfWhatWasKeptOnce() {
         claimAndSettle(200000L);
         EventBooking b = service.adminAdjust(booking.getId(), 50000L, "Customer showed the burner was cracked on delivery");

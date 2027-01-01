@@ -384,6 +384,10 @@ public class DriverBookingService {
         log.info("Driver trip {} refund {}: {}", b.getBookingRef(), refund.get("status"), refund.get("error"));
         if (REFUND_PROCESSED.equals(refund.get("status"))) {
             afterCommit(() -> eventBookingService.publish("event.booking.refunded", saved));   // customer: in-app + SMS
+        } else {
+            RefundAlert.send(kafka, b.getId(), b.getBookingRef(), "Trip refund (advance was more than the final bill)",
+                    num(refund.get("amountPaise")), num(refund.get("attempts")), MAX_AUTO_ATTEMPTS,
+                    String.valueOf(refund.get("error")), "service-bookings");
         }
     }
 

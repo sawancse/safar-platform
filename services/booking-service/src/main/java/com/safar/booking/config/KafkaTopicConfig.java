@@ -234,6 +234,11 @@ public class KafkaTopicConfig {
     }
 
     @Bean
+    public NewTopic refundFailedTopic() {
+        return new NewTopic("refund.failed", 1, (short) 1);
+    }
+
+    @Bean
     public NewTopic bookingRefundResultTopic() {
         return new NewTopic("booking.refund.result", 1, (short) 1);
     }

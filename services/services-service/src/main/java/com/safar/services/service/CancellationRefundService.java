@@ -211,9 +211,12 @@ public class CancellationRefundService {
         r.setStatus(REQUESTED);
         r.setAttempts(r.getAttempts() + 1);
         r.setRequestedAt(OffsetDateTime.now());
-        String ref = eventRepo.findById(r.getBookingId()).map(EventBooking::getBookingRef)
-                .or(() -> chefRepo.findById(r.getBookingId()).map(ChefBooking::getBookingRef)).orElse("");
-        sendAfterCommit(refundRepo.save(r), ref);
+        sendAfterCommit(refundRepo.save(r), bookingRef(r.getBookingId()));
+    }
+
+    private String bookingRef(UUID id) {
+        return eventRepo.findById(id).map(EventBooking::getBookingRef)
+                .or(() -> chefRepo.findById(id).map(ChefBooking::getBookingRef)).orElse("");
     }
 
     private void sendAfterCommit(CancellationRefund r, String bookingRef) {
@@ -270,6 +273,9 @@ public class CancellationRefundService {
         refundRepo.save(r);
         if (FAILED.equals(status)) {
             log.error("{} refund for booking {} FAILED (attempt {}): {}", kind, id, r.getAttempts(), r.getError());
+            RefundAlert.send(kafka, id, bookingRef(id),
+                    (ADVANCE.equals(kind) ? "Advance" : "Balance") + " refund of a cancelled booking",
+                    n.path("amountPaise").asLong(0), r.getAttempts(), MAX_ATTEMPTS, r.getError(), "refunds");
             return;
         }
         log.info("{} refund for booking {} done: {} paise", kind, id, r.getRefundedPaise());

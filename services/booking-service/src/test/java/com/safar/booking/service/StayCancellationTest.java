@@ -88,6 +88,10 @@ class StayCancellationTest {
             service.sweep();
         }
         assertThat(row[0].getAttempts()).isEqualTo(3);
+        // the team hears about the first failure once, not about the second
+        verify(kafka, times(1)).send(eq("refund.failed"), anyString(), contains("\"tries\":1,\"willRetry\":true"));
+        verify(kafka, never()).send(eq("refund.failed"), anyString(), contains("\"tries\":2"));
+        verify(kafka, atLeastOnce()).send(eq("refund.failed"), anyString(), contains("\"tries\":3,\"willRetry\":false"));
 
         String ok = "{\"bookingId\":\"" + b.getId() + "\",\"status\":\"PROCESSED\",\"amountPaise\":150000}";
         service.onRefundResult(ok);

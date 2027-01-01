@@ -160,6 +160,7 @@ public class StayRefundService {
             String err = n.path("error").asText("Refund failed");
             r.setError(err.length() > 500 ? err.substring(0, 500) : err);
             log.error("Refund for stay {} FAILED (attempt {}): {}", id, r.getAttempts(), r.getError());
+            alertTeam(r);
         } else {
             r.setProcessedAt(OffsetDateTime.now());
             r.setError(null);
@@ -176,6 +177,21 @@ public class StayRefundService {
             m.put("amountPaise", added);
             publishAfterCommit("booking.refund.completed", id, m);
         });
+    }
+
+    /** Our team gets an email for the first failure and for the last one, not for the tries in between. */
+    private void alertTeam(BookingRefund r) {
+        boolean willRetry = r.getAttempts() < MAX_ATTEMPTS;
+        if (willRetry && r.getAttempts() > 1) return;
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("bookingId", r.getBookingId().toString());
+        m.put("bookingRef", bookingRepo.findById(r.getBookingId()).map(Booking::getBookingRef).orElse(""));
+        m.put("what", "Refund of a cancelled stay");
+        m.put("tries", r.getAttempts());
+        m.put("willRetry", willRetry);
+        m.put("error", r.getError());
+        m.put("page", "refunds");
+        publishAfterCommit("refund.failed", r.getBookingId(), m);
     }
 
     private void publishAfterCommit(String topic, UUID bookingId, Map<String, Object> body) {
