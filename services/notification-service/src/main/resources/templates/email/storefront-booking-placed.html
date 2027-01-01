@@ -18,7 +18,7 @@
   <tr><td style="padding:28px 32px;">
     <p style="font-size:16px;color:#333;margin:0 0 14px;">Hi <span th:text="${ctx.customerName}">there</span>,</p>
     <p th:if="${ctx.extras['requestFirst'] != true}" style="font-size:15px;color:#555;line-height:1.6;margin:0 0 18px;">
-      Your booking is saved. Pay the <strong th:text="${ctx.advanceAmount}">advance</strong> advance to confirm it &mdash;
+      Your booking is saved. Pay <span th:if="${ctx.extras['deposit'] == null}">the </span><strong th:text="${ctx.advanceAmount}">advance</strong><span th:if="${ctx.extras['deposit'] == null}"> advance</span> to confirm it &mdash;
       <span th:text="${ctx.extras['vendorName']}">the vendor</span> is notified as soon as you pay.
     </p>
     <p th:if="${ctx.extras['requestFirst'] == true}" style="font-size:15px;color:#555;line-height:1.6;margin:0 0 18px;">
@@ -29,7 +29,9 @@
       <tr th:if="${ctx.extras['itemsSummary'] != ''}"><td style="padding:8px 0;color:#767676;width:40%;">Booked</td><td style="padding:8px 0;" th:text="${ctx.extras['itemsSummary']}">Item</td></tr>
       <tr><td style="padding:8px 0;color:#767676;">Date</td><td style="padding:8px 0;" th:text="${ctx.serviceDate} + ' ' + ${ctx.eventTime ?: ''}">Date</td></tr>
       <tr th:if="${ctx.extras['unpriced'] != true}"><td style="padding:8px 0;color:#767676;" th:text="${ctx.extras['requestFirst'] == true} ? 'Estimated total' : 'Total'">Total</td><td style="padding:8px 0;font-weight:700;" th:text="${ctx.totalAmount}">Total</td></tr>
-      <tr th:if="${ctx.extras['requestFirst'] != true}"><td style="padding:8px 0;color:#767676;">Advance to pay now</td><td style="padding:8px 0;font-weight:700;color:#ea580c;" th:text="${ctx.advanceAmount}">Advance</td></tr>
+      <tr th:if="${ctx.extras['requestFirst'] != true and ctx.extras['deposit'] != null}"><td style="padding:8px 0;color:#767676;">Advance</td><td style="padding:8px 0;" th:text="${ctx.extras['rentalAdvance']}">Amount</td></tr>
+      <tr th:if="${ctx.extras['requestFirst'] != true and ctx.extras['deposit'] != null}"><td style="padding:8px 0;color:#767676;">Refundable deposit (returned after the rental)</td><td style="padding:8px 0;" th:text="${ctx.extras['deposit']}">Amount</td></tr>
+      <tr th:if="${ctx.extras['requestFirst'] != true}"><td style="padding:8px 0;color:#767676;" th:text="${ctx.extras['deposit'] != null} ? 'Pay now' : 'Advance to pay now'">Advance to pay now</td><td style="padding:8px 0;font-weight:700;color:#ea580c;" th:text="${ctx.advanceAmount}">Advance</td></tr>
     </table>
     <div style="text-align:center;margin:28px 0 8px;">
       <a th:href="'https://bhramankaro.com/cooks/my-bookings/' + ${ctx.bookingId}" href="https://bhramankaro.com/cooks/my-bookings"

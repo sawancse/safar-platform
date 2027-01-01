@@ -61,10 +61,26 @@
                                     <p style="margin:0 0 16px; font-size:13px; font-weight:700; color:#767676; letter-spacing:1px; text-transform:uppercase; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">Payment Summary</p>
 
                                     <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
+                                        <tr th:if="${ctx.extras != null and ctx.extras['deposit'] != null}">
+                                            <td style="padding:12px 0; border-bottom:1px solid #F0F0F0;">
+                                                <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%"><tr>
+                                                    <td style="font-size:13px; color:#767676; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">Advance</td>
+                                                    <td align="right" style="font-size:15px; font-weight:700; color:#43A047; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;" th:text="${ctx.extras['rentalAdvance']}">&#8377;37,500</td>
+                                                </tr></table>
+                                            </td>
+                                        </tr>
+                                        <tr th:if="${ctx.extras != null and ctx.extras['deposit'] != null}">
+                                            <td style="padding:12px 0; border-bottom:1px solid #F0F0F0;">
+                                                <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%"><tr>
+                                                    <td style="font-size:13px; color:#767676; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">Refundable deposit (returned after the rental)</td>
+                                                    <td align="right" style="font-size:15px; font-weight:700; color:#43A047; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;" th:text="${ctx.extras['deposit']}">&#8377;37,500</td>
+                                                </tr></table>
+                                            </td>
+                                        </tr>
                                         <tr>
                                             <td style="padding:12px 0; border-bottom:1px solid #F0F0F0;">
                                                 <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%"><tr>
-                                                    <td style="font-size:13px; color:#767676; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">Advance Paid</td>
+                                                    <td style="font-size:13px; color:#767676; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;" th:text="${ctx.extras != null and ctx.extras['deposit'] != null} ? 'Total paid now' : 'Advance Paid'">Advance Paid</td>
                                                     <td align="right" style="font-size:15px; font-weight:700; color:#43A047; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;" th:text="${ctx.advanceAmount}">&#8377;37,500</td>
                                                 </tr></table>
                                             </td>

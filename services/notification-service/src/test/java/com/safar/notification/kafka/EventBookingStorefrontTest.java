@@ -253,6 +253,89 @@ class EventBookingStorefrontTest {
         assertThat(paid).contains("booking is confirmed").contains("View booking").doesNotContain("Please accept by");
     }
 
+    // ── Appliance rental: ₹531 total, ₹265.50 advance + ₹300 refundable deposit ──
+
+    String rental(boolean requestFirst) {
+        return event(String.format(SF, vendorId) + (requestFirst ? REQ : "") + ",\"depositPaise\":30000")
+                .replace("\"totalAmountPaise\":2300000", "\"totalAmountPaise\":53100")
+                .replace("\"advanceAmountPaise\":1150000", "\"advanceAmountPaise\":56550")
+                .replace("\"balanceAmountPaise\":1150000", "\"balanceAmountPaise\":26550");
+    }
+
+    /** The email that would be sent, rendered as in production, as plain text. */
+    String rendered(String to, String template) {
+        ArgumentCaptor<EmailContext> ctx = ArgumentCaptor.forClass(EmailContext.class);
+        verify(emailTemplates).sendHtmlEmail(eq(to), anyString(), eq(template), ctx.capture());
+        ClassLoaderTemplateResolver r = new ClassLoaderTemplateResolver();
+        r.setPrefix("templates/email/");
+        r.setSuffix(".html");
+        r.setTemplateMode("HTML");
+        r.setCharacterEncoding("UTF-8");
+        TemplateEngine engine = new org.thymeleaf.spring6.SpringTemplateEngine();
+        engine.setTemplateResolver(r);
+        Context c = new Context();
+        c.setVariable("ctx", ctx.getValue());
+        return engine.process(template, c).replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ");
+    }
+
+    void users() {
+        lenient().when(userClient.getUser(customerId)).thenReturn(new UserClient.UserInfo("asha@example.com", "Asha", "9876543210"));
+        lenient().when(userClient.getUser(vendorId)).thenReturn(new UserClient.UserInfo("vendor@example.com", "Ravi", "9123456789"));
+    }
+
+    @Test
+    void depositPaid_isShownApartFromTheAdvance() {
+        users();
+        consumer.onEventBookingEvent(rental(true), "event.booking.advance.paid");
+
+        assertThat(rendered("asha@example.com", "event-booking-advance-paid"))
+                .contains("Advance ₹265.50 Refundable deposit (returned after the rental) ₹300 Total paid now ₹565.50 Balance Due ₹265.50");
+        assertThat(rendered("vendor@example.com", "storefront-vendor-new-booking"))
+                .contains("Booking total ₹531 Advance paid by customer ₹265.50 Refundable deposit (held by BhramanKaro) ₹300")
+                .doesNotContain("₹565.50");
+        verify(inApp).create(eq(UUID.fromString(customerId)), any(),
+                startsWith("₹565.50 (₹265.50 advance + ₹300 refundable deposit) received for SF-TEST1234"), any(), any(), any());
+        verify(sms).sendServiceBookingPaid(any(), any(), any(), any(), eq("₹565.50"));   // what the customer paid
+        verify(sms).sendVendorAdvanceReceived(any(), any(), any(), eq("₹265.50"));       // the vendor's share of it
+    }
+
+    @Test
+    void depositToPay_isShownApartFromTheAdvance() {
+        users();
+        consumer.onEventBookingEvent(rental(true), "event.booking.quoted");
+        assertThat(rendered("asha@example.com", "storefront-quote-ready"))
+                .contains("Total ₹531 Advance ₹265.50 Refundable deposit (returned after the rental) ₹300 Pay now ₹565.50 Balance to the vendor later ₹265.50")
+                .contains("Pay ₹565.50 Not what");
+
+        consumer.onEventBookingEvent(rental(false), "event.booking.created");
+        assertThat(rendered("asha@example.com", "storefront-booking-placed"))
+                .contains("Pay ₹565.50 to confirm it")
+                .contains("Advance ₹265.50 Refundable deposit (returned after the rental) ₹300 Pay now ₹565.50");
+        verify(inApp).create(any(), eq("Booking placed with Sa Re Ga Ma Events"),
+                contains("Pay ₹565.50 (₹265.50 advance + ₹300 refundable deposit) to confirm it."), any(), any(), any());
+    }
+
+    @Test
+    void noDeposit_emailsReadAsBefore() {
+        users();
+        String sf = String.format(SF, vendorId);
+        consumer.onEventBookingEvent(event(sf + REQ), "event.booking.advance.paid");
+        consumer.onEventBookingEvent(event(sf + REQ), "event.booking.quoted");
+        consumer.onEventBookingEvent(event(sf), "event.booking.created");
+        assertThat(rendered("asha@example.com", "event-booking-advance-paid")).contains("Advance Paid ₹11,500 Balance Due").doesNotContain("deposit");
+        assertThat(rendered("vendor@example.com", "storefront-vendor-new-booking")).contains("Advance paid by customer ₹11,500").doesNotContain("deposit");
+        assertThat(rendered("asha@example.com", "storefront-quote-ready")).contains("Pay now (advance) ₹11,500").contains("Pay ₹11,500 advance").doesNotContain("deposit");
+        assertThat(rendered("asha@example.com", "storefront-booking-placed")).contains("Pay the ₹11,500 advance to confirm it").contains("Advance to pay now ₹11,500").doesNotContain("deposit");
+    }
+
+    @Test
+    void requestWithDeposit_asksForNothingYet() {
+        users();
+        consumer.onEventBookingEvent(rental(true), "event.booking.created");
+        assertThat(rendered("asha@example.com", "storefront-booking-placed")).contains("Nothing to pay yet")
+                .doesNotContain("Pay now").doesNotContain("₹565.50");
+    }
+
     @Test
     void smsVariables_areAsciiAndCapped() {
         assertThat(SmsService.truncate("Wedding sangeet ×1 (Sufi, with sound, arrive 18:30)", 30))

@@ -31,7 +31,8 @@
       <tr><td style="padding:8px 0;color:#767676;">Date &amp; time</td><td style="padding:8px 0;" th:text="${ctx.serviceDate} + ' ' + ${ctx.eventTime ?: ''}">Date</td></tr>
       <tr><td style="padding:8px 0;color:#767676;">City</td><td style="padding:8px 0;" th:text="${ctx.city}">City</td></tr>
       <tr><td style="padding:8px 0;color:#767676;">Booking total</td><td style="padding:8px 0;font-weight:700;" th:text="${ctx.totalAmount}">Total</td></tr>
-      <tr><td style="padding:8px 0;color:#767676;">Advance paid by customer</td><td style="padding:8px 0;color:#43A047;font-weight:700;" th:text="${ctx.advanceAmount}">Advance</td></tr>
+      <tr><td style="padding:8px 0;color:#767676;">Advance paid by customer</td><td style="padding:8px 0;color:#43A047;font-weight:700;" th:text="${ctx.extras['rentalAdvance'] ?: ctx.advanceAmount}">Advance</td></tr>
+      <tr th:if="${ctx.extras['deposit'] != null}"><td style="padding:8px 0;color:#767676;">Refundable deposit (held by BhramanKaro)</td><td style="padding:8px 0;" th:text="${ctx.extras['deposit']}">Amount</td></tr>
     </table>
     <p style="font-size:13px;color:#767676;margin:16px 0 0;">The full venue address, the customer's genre / sound / arrival-time choices and song requests are on the booking page.</p>
     <div style="text-align:center;margin:28px 0 8px;">

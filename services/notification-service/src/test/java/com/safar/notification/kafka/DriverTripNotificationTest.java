@@ -69,6 +69,6 @@ class DriverTripNotificationTest {
     @Test
     void quickBookDriverAdvanceSendsReceiptSms() {
         consumer.onEventBookingEvent(event(70_682, 42_409, 28_273, ""), "event.booking.advance.paid");
-        verify(sms).sendServiceBookingPaid("9876543210", "DR-TEST1234", "BhramanKaro Drivers", "2026-12-20", "₹424");
+        verify(sms).sendServiceBookingPaid("9876543210", "DR-TEST1234", "BhramanKaro Drivers", "2026-12-20", "₹424.09");
     }
 }

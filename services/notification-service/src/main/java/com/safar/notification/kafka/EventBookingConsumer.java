@@ -110,6 +110,14 @@ public class EventBookingConsumer {
             extras.put("listedTotal", formatINR(node.path("listedTotalPaise").asLong(0)));
             extras.put("quoteNote", txt(node, "quoteNote", ""));
 
+            // A refundable deposit (appliance rentals) is charged with the advance but isn't part of the
+            // price: show the two apart. advanceAmount stays what the customer pays.
+            long depositPaise = Math.min(node.path("depositPaise").asLong(0), advancePaise);
+            if (depositPaise > 0) {
+                extras.put("deposit", formatINR(depositPaise));
+                extras.put("rentalAdvance", formatINR(advancePaise - depositPaise));
+            }
+
             // Build shared context
             EmailContext ctx = new EmailContext();
             ctx.setBookingId(bookingId);
@@ -238,7 +246,7 @@ public class EventBookingConsumer {
                                         String bookingRef, String eventDate, EmailContext ctx) {
         String title = "Booking placed with " + vendorName;
         String body = "Your booking " + bookingRef + " with " + vendorName + " for " + eventDate
-                + " is saved. Pay the " + ctx.getAdvanceAmount() + " advance to confirm it.";
+                + " is saved. Pay " + advanceToPay(ctx) + " to confirm it.";
         if (customerId != null) {
             inAppNotificationService.create(UUID.fromString(customerId), title, body,
                     "EVENT_BOOKING_CREATED", bookingId, "EVENT_BOOKING");
@@ -343,7 +351,7 @@ public class EventBookingConsumer {
             inAppNotificationService.create(UUID.fromString(customerId), vendorName + " accepted your request",
                     vendorName + " accepted " + bookingRef + " for " + eventDate
                             + (changed ? " at a revised total of " + ctx.getTotalAmount() : "")
-                            + ". Pay the " + ctx.getAdvanceAmount() + " advance to confirm.",
+                            + ". Pay " + advanceToPay(ctx) + " to confirm.",
                     "EVENT_BOOKING_QUOTED", bookingId, "EVENT_BOOKING");
         }
         sendHtmlEmail(customerId, vendorName + " accepted — pay " + ctx.getAdvanceAmount() + " to confirm " + bookingRef,
@@ -369,7 +377,7 @@ public class EventBookingConsumer {
         // Customer: in-app + receipt email + SMS
         if (customerId != null) {
             inAppNotificationService.create(UUID.fromString(customerId), accepted ? "Booking confirmed" : "Payment Received",
-                    "Advance of " + ctx.getAdvanceAmount() + " received for " + bookingRef + " with " + vendorName
+                    advanceReceived(ctx) + " received for " + bookingRef + " with " + vendorName
                             + (accepted ? ". Your booking is confirmed." : ". " + vendorName + " will confirm shortly.")
                             + " Balance due: " + ctx.getBalanceAmount(),
                     "EVENT_BOOKING_ADVANCE_PAID", bookingId, "EVENT_BOOKING");
@@ -402,7 +410,8 @@ public class EventBookingConsumer {
                 }
             }
             if (accepted) {
-                smsService.sendVendorAdvanceReceived(phoneOf(vendorUserId), bookingRef, eventDate, ctx.getAdvanceAmount());
+                smsService.sendVendorAdvanceReceived(phoneOf(vendorUserId), bookingRef, eventDate,
+                        String.valueOf(ctx.getExtras().getOrDefault("rentalAdvance", ctx.getAdvanceAmount())));
             } else {
                 smsService.sendVendorNewBooking(phoneOf(vendorUserId), bookingRef, eventDate, items, respondBy);
             }
@@ -680,7 +689,22 @@ public class EventBookingConsumer {
         return node.has(field) && !node.get(field).isNull() ? node.get(field).asText() : defaultVal;
     }
 
+    /** "the ₹500 advance", or "₹565.50 (₹265.50 advance + ₹300 refundable deposit)". */
+    private static String advanceToPay(EmailContext ctx) {
+        return ctx.getExtras().containsKey("deposit") ? withDeposit(ctx) : "the " + ctx.getAdvanceAmount() + " advance";
+    }
+
+    private static String advanceReceived(EmailContext ctx) {
+        return ctx.getExtras().containsKey("deposit") ? withDeposit(ctx) : "Advance of " + ctx.getAdvanceAmount();
+    }
+
+    private static String withDeposit(EmailContext ctx) {
+        return ctx.getAdvanceAmount() + " (" + ctx.getExtras().get("rentalAdvance") + " advance + "
+                + ctx.getExtras().get("deposit") + " refundable deposit)";
+    }
+
+    /** With paise when there are any (₹265.50), so the lines of an email add up. */
     private String formatINR(long paise) {
-        return "\u20B9" + String.format("%,d", paise / 100);
+        return "\u20B9" + (paise % 100 == 0 ? String.format("%,d", paise / 100) : String.format("%,.2f", paise / 100.0));
     }
 }

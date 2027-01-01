@@ -30,13 +30,15 @@
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;color:#484848;">
       <tr th:if="${ctx.extras['itemsSummary'] != ''}"><td style="padding:8px 0;color:#767676;width:40%;vertical-align:top;">Booking</td><td style="padding:8px 0;" th:text="${ctx.extras['itemsSummary']}">Item</td></tr>
       <tr><td style="padding:8px 0;color:#767676;">Total</td><td style="padding:8px 0;font-weight:700;" th:text="${ctx.totalAmount}">Total</td></tr>
-      <tr><td style="padding:8px 0;color:#767676;">Pay now (advance)</td><td style="padding:8px 0;color:#E11D48;font-weight:700;" th:text="${ctx.advanceAmount}">Advance</td></tr>
+      <tr th:if="${ctx.extras['deposit'] != null}"><td style="padding:8px 0;color:#767676;">Advance</td><td style="padding:8px 0;" th:text="${ctx.extras['rentalAdvance']}">Amount</td></tr>
+      <tr th:if="${ctx.extras['deposit'] != null}"><td style="padding:8px 0;color:#767676;">Refundable deposit (returned after the rental)</td><td style="padding:8px 0;" th:text="${ctx.extras['deposit']}">Amount</td></tr>
+      <tr><td style="padding:8px 0;color:#767676;" th:text="${ctx.extras['deposit'] != null} ? 'Pay now' : 'Pay now (advance)'">Pay now (advance)</td><td style="padding:8px 0;color:#E11D48;font-weight:700;" th:text="${ctx.advanceAmount}">Advance</td></tr>
       <tr><td style="padding:8px 0;color:#767676;">Balance to the vendor later</td><td style="padding:8px 0;" th:text="${ctx.balanceAmount}">Balance</td></tr>
     </table>
     <div style="text-align:center;margin:28px 0 8px;">
       <a th:href="'https://bhramankaro.com/cooks/my-bookings?pay=' + ${ctx.bookingId}" href="https://bhramankaro.com/cooks/my-bookings"
          style="background:#FF5A5F;color:#fff;padding:14px 32px;border-radius:8px;text-decoration:none;font-size:16px;font-weight:bold;display:inline-block;"
-         th:text="'Pay ' + ${ctx.advanceAmount} + ' advance'">Pay advance</a>
+         th:text="'Pay ' + ${ctx.advanceAmount} + (${ctx.extras['deposit'] != null} ? '' : ' advance')">Pay advance</a>
     </div>
     <p style="font-size:12px;color:#999;text-align:center;margin:8px 0 0;">Not what you expected? You can cancel from My bookings at no charge before paying.</p>
   </td></tr>
