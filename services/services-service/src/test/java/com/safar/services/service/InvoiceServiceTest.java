@@ -35,6 +35,20 @@ class InvoiceServiceTest {
     }
 
     @Test
+    void fullyPaidWhileTheJobRuns_listsBothPayments() {
+        EventBooking e = new EventBooking();
+        e.setId(UUID.randomUUID());
+        e.setStatus(EventBookingStatus.IN_PROGRESS);
+        e.setInvoiceNumber("SINV-3");
+        e.setTotalAmountPaise(53100L);
+        e.setAdvanceAmountPaise(56550L);
+        e.setBalanceAmountPaise(26550L);
+        e.setDepositPaise(30000L);
+        e.setBalancePaidAt(java.time.OffsetDateTime.now());
+        assertThat(invoiceOf(e)).containsEntry("balancePaidPaise", 26550L).containsEntry("balanceDuePaise", 0L).containsEntry("advancePaid", true);
+    }
+
+    @Test
     void noDepositIsZero() {
         EventBooking e = new EventBooking();
         e.setId(UUID.randomUUID());

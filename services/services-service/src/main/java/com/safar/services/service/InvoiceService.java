@@ -35,7 +35,8 @@ public class InvoiceService {
         ChefBooking b = bookingRepo.findById(bookingId)
                 .orElseThrow(() -> new IllegalArgumentException("Booking not found"));
 
-        if (b.getStatus() != ChefBookingStatus.COMPLETED && b.getStatus() != ChefBookingStatus.CONFIRMED) {
+        if (b.getStatus() != ChefBookingStatus.COMPLETED && b.getStatus() != ChefBookingStatus.CONFIRMED
+                && b.getStatus() != ChefBookingStatus.IN_PROGRESS) {
             throw new IllegalArgumentException("Invoice only available for confirmed/completed bookings");
         }
 
@@ -63,6 +64,7 @@ public class InvoiceService {
         invoice.put("platformFeePaise", b.getPlatformFeePaise());
         invoice.put("totalPaise", b.getTotalAmountPaise());
         invoice.put("advancePaidPaise", b.getAdvanceAmountPaise());
+        invoice.put("balancePaidPaise", b.getBalancePaidAt() == null || b.getBalanceAmountPaise() == null ? 0L : b.getBalanceAmountPaise());
         invoice.put("balanceDuePaise", b.getBalancePaidAt() != null ? 0L : b.getBalanceAmountPaise());
         invoice.put("paidInCashPaise", CashPayment.paidPaise(b));
         invoice.put("paymentStatus", b.getPaymentStatus());
@@ -70,7 +72,6 @@ public class InvoiceService {
         invoice.put("status", b.getStatus().name());
         invoice.put("createdAt", b.getCreatedAt() != null ? b.getCreatedAt().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME) : "");
         invoice.put("company", "BhramanKaro India Pvt. Ltd.");
-        invoice.put("gstin", "36AADCS1234P1ZL");
 
         return invoice;
     }
@@ -81,7 +82,7 @@ public class InvoiceService {
                 .orElseThrow(() -> new IllegalArgumentException("Event not found"));
 
         if (e.getStatus() != EventBookingStatus.COMPLETED && e.getStatus() != EventBookingStatus.CONFIRMED
-                && e.getStatus() != EventBookingStatus.ADVANCE_PAID) {
+                && e.getStatus() != EventBookingStatus.ADVANCE_PAID && e.getStatus() != EventBookingStatus.IN_PROGRESS) {
             throw new IllegalArgumentException("Invoice only available for confirmed/completed events");
         }
 
@@ -113,14 +114,18 @@ public class InvoiceService {
         invoice.put("totalPaise", e.getTotalAmountPaise());
         invoice.put("advancePaidPaise", e.getAdvanceAmountPaise());
         // Included in advancePaidPaise but not in totalPaise: the invoice page shows it apart
+        invoice.put("advancePaid", e.getStatus() != EventBookingStatus.CONFIRMED || CashPayment.advancePaid(e));
         invoice.put("depositPaise", e.getDepositPaise() == null ? 0L : e.getDepositPaise());
+        invoice.put("depositStatus", e.getDepositStatus());
+        invoice.put("depositKeptPaise", e.getDepositKeptPaise() == null ? 0L : e.getDepositKeptPaise());
+        invoice.put("depositRefundPaise", e.getDepositRefundPaise() == null ? 0L : e.getDepositRefundPaise());
+        invoice.put("balancePaidPaise", e.getBalancePaidAt() == null || e.getBalanceAmountPaise() == null ? 0L : e.getBalanceAmountPaise());
         invoice.put("balanceDuePaise", e.getBalancePaidAt() != null ? 0L : e.getBalanceAmountPaise());
         invoice.put("paidInCashPaise", CashPayment.paidPaise(e));
 
         invoice.put("status", e.getStatus().name());
         invoice.put("createdAt", e.getCreatedAt() != null ? e.getCreatedAt().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME) : "");
         invoice.put("company", "BhramanKaro India Pvt. Ltd.");
-        invoice.put("gstin", "36AADCS1234P1ZL");
 
         return invoice;
     }
