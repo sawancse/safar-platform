@@ -37,6 +37,14 @@ function bookingPayment(r: any): PaymentView {
   return { label: 'Unpaid', color: 'red', sub: total ? `${INR(total)} due` : undefined };
 }
 
+/** The advance without the refundable deposit (appliance rentals), which is charged with it but isn't part of the price. */
+function eventAdvance(r: any): { label: string; paise: number; deposit: number } {
+  const deposit = r.depositPaise || 0;
+  const paise = Math.max(0, (r.advanceAmountPaise || 0) - deposit);
+  const pct = r.totalAmountPaise > 0 && paise > 0 ? ` (${Math.round(paise * 100 / r.totalAmountPaise)}%)` : '';
+  return { label: `Advance${pct}`, paise, deposit };
+}
+
 /** Same for a cook booking. */
 function cookCashDue(r: any): { advance: number; total: number } {
   if (['CANCELLED', 'NO_SHOW'].includes(r.status)) return { advance: 0, total: 0 };
@@ -913,7 +921,7 @@ export default function CooksPage({ section }: { section: 'bookings' | 'cooks' }
             </Space>
           </Descriptions.Item>
           <Descriptions.Item label="Total">{r.totalAmountPaise ? <Text strong>{INR(r.totalAmountPaise)}</Text> : '—'}</Descriptions.Item>
-          <Descriptions.Item label="Advance (50%)">{r.advanceAmountPaise ? INR(r.advanceAmountPaise) : '—'}</Descriptions.Item>
+          <Descriptions.Item label={eventAdvance(r).label}>{eventAdvance(r).paise ? INR(eventAdvance(r).paise) : '—'}{eventAdvance(r).deposit > 0 && ` + ${INR(eventAdvance(r).deposit)} deposit`}</Descriptions.Item>
           <Descriptions.Item label="Balance">{r.balanceAmountPaise ? INR(r.balanceAmountPaise) : '—'}</Descriptions.Item>
           <Descriptions.Item label="Food Cost">{r.totalFoodPaise ? INR(r.totalFoodPaise) : '—'}</Descriptions.Item>
           <Descriptions.Item label="Platform Fee">{r.platformFeePaise ? INR(r.platformFeePaise) : '—'}</Descriptions.Item>
@@ -1378,7 +1386,8 @@ table{width:100%;border-collapse:collapse}td{padding:6px 12px;border-bottom:1px 
 ${e.decorationPaise > 0 ? `<tr><td class="label">Decoration</td><td class="val">₹${(e.decorationPaise / 100).toLocaleString('en-IN')}</td></tr>` : ''}
 ${e.cakePaise > 0 ? `<tr><td class="label">Cake</td><td class="val">₹${(e.cakePaise / 100).toLocaleString('en-IN')}</td></tr>` : ''}
 ${e.staffPaise > 0 ? `<tr><td class="label">Staff</td><td class="val">₹${(e.staffPaise / 100).toLocaleString('en-IN')}</td></tr>` : ''}
-<tr><td class="label">Advance (50%)</td><td class="val" style="color:green">${e.advanceAmountPaise ? '₹' + (e.advanceAmountPaise / 100).toLocaleString('en-IN') : '—'}</td></tr>
+<tr><td class="label">${eventAdvance(e).label}</td><td class="val" style="color:green">${eventAdvance(e).paise ? INR(eventAdvance(e).paise) : '—'}</td></tr>
+${eventAdvance(e).deposit > 0 ? `<tr><td class="label">Refundable deposit</td><td class="val">${INR(eventAdvance(e).deposit)}</td></tr>` : ''}
 <tr><td class="label">Balance Due</td><td class="val" style="color:#f97316">${e.balanceAmountPaise ? '₹' + (e.balanceAmountPaise / 100).toLocaleString('en-IN') : '—'}</td></tr>
 <tr><td class="label">Platform Fee</td><td class="val">${e.platformFeePaise ? '₹' + (e.platformFeePaise / 100).toLocaleString('en-IN') : '—'}</td></tr>
 <tr><td class="label">Chef Earnings</td><td class="val">${e.chefEarningsPaise ? '₹' + (e.chefEarningsPaise / 100).toLocaleString('en-IN') : '—'}</td></tr>

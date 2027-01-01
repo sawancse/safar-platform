@@ -112,6 +112,8 @@ public class InvoiceService {
         invoice.put("platformFeePaise", e.getPlatformFeePaise());
         invoice.put("totalPaise", e.getTotalAmountPaise());
         invoice.put("advancePaidPaise", e.getAdvanceAmountPaise());
+        // Included in advancePaidPaise but not in totalPaise: the invoice page shows it apart
+        invoice.put("depositPaise", e.getDepositPaise() == null ? 0L : e.getDepositPaise());
         invoice.put("balanceDuePaise", e.getBalancePaidAt() != null ? 0L : e.getBalanceAmountPaise());
         invoice.put("paidInCashPaise", CashPayment.paidPaise(e));
 

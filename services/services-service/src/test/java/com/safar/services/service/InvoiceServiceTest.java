@@ -1,0 +1,53 @@
+package com.safar.services.service;
+
+import com.safar.services.entity.EventBooking;
+import com.safar.services.entity.enums.EventBookingStatus;
+import com.safar.services.repository.ChefBookingRepository;
+import com.safar.services.repository.EventBookingRepository;
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+class InvoiceServiceTest {
+
+    /** ₹531 rental: ₹565.50 was charged, of which ₹300 is the refundable deposit. */
+    @Test
+    void depositIsListedApartSoTheInvoiceAddsUp() {
+        EventBooking e = new EventBooking();
+        e.setId(UUID.randomUUID());
+        e.setStatus(EventBookingStatus.ADVANCE_PAID);
+        e.setInvoiceNumber("SINV-1");
+        e.setTotalAmountPaise(53100L);
+        e.setAdvanceAmountPaise(56550L);
+        e.setBalanceAmountPaise(26550L);
+        e.setDepositPaise(30000L);
+
+        Map<String, Object> inv = invoiceOf(e);
+
+        long advance = (long) inv.get("advancePaidPaise") - (long) inv.get("depositPaise");
+        assertThat((long) inv.get("totalPaise") - advance).isEqualTo(inv.get("balanceDuePaise"));
+    }
+
+    @Test
+    void noDepositIsZero() {
+        EventBooking e = new EventBooking();
+        e.setId(UUID.randomUUID());
+        e.setStatus(EventBookingStatus.CONFIRMED);
+        e.setInvoiceNumber("SINV-2");
+        e.setBalanceAmountPaise(0L);
+        e.setDepositPaise(null);
+        assertThat(invoiceOf(e).get("depositPaise")).isEqualTo(0L);
+    }
+
+    private static Map<String, Object> invoiceOf(EventBooking e) {
+        EventBookingRepository repo = mock(EventBookingRepository.class);
+        when(repo.findById(e.getId())).thenReturn(Optional.of(e));
+        return new InvoiceService(mock(ChefBookingRepository.class), repo).generateEventInvoice(e.getId());
+    }
+}
