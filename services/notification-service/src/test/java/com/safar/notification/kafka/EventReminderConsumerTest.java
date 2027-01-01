@@ -119,6 +119,28 @@ class EventReminderConsumerTest {
     }
 
     @Test
+    void aRefundableDeposit_isNamedApartFromTheAdvance() {
+        String split = "\u20B9565.50 (\u20B9265.50 advance + \u20B9300 refundable deposit)";
+        String msg = """
+                {"kind":"%s","bookingId":"b1","bookingRef":"SE-1","customerId":"%s","partnerId":"","partnerName":"Asha Rentals",
+                 "date":"4 Jan","daysOver":1,"onlinePayment":true,"advancePaise":56550,"depositPaise":30000,"balancePaise":26550}""";
+        consumer.onReminder(msg.formatted("ADVANCE_1", customer));
+        verify(inApp).create(eq(customer), any(), contains("Pay " + split + " to confirm 4 Jan."), any(), any(), any());
+        consumer.onReminder(msg.formatted("OVERDUE", ""));
+        verify(email).send(eq("team@example.com"), any(), contains(split + " was paid online. Balance of \u20B9265.50 is not recorded"));
+    }
+
+    @Test
+    void withoutADeposit_theWordingStays() {
+        consumer.onReminder("""
+                {"kind":"OVERDUE","bookingId":"b1","bookingRef":"SE-1","customerId":"","partnerId":"","date":"30 Apr 2026",
+                 "daysOver":1,"onlinePayment":true,"advancePaise":76700,"depositPaise":0,"balancePaise":0}""");
+        verify(email).send(any(), any(), contains("Advance of \u20B9767 was paid online."));
+        send("ADVANCE_1");
+        verify(inApp).create(eq(customer), any(), contains("Pay \u20B95,000 to confirm 26 Dec."), any(), any(), any());
+    }
+
+    @Test
     void anUnreadableMessage_isSkipped() {
         consumer.onReminder("not json");
         verifyNoInteractions(inApp, email);

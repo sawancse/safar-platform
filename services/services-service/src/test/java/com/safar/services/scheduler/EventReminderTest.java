@@ -235,6 +235,8 @@ class EventReminderTest {
     @Test
     void runningTwice_sendsOnce_withoutPhoneNumbers() {
         EventBooking b = paid("2026-12-26", "19:00");
+        b.setAdvanceAmountPaise(56550L);
+        b.setDepositPaise(30000L);
         EventBookingRepository events = mock(EventBookingRepository.class);
         EventBookingVendorRepository assignments = mock(EventBookingVendorRepository.class);
         PartnerVendorRepository vendors = mock(PartnerVendorRepository.class);
@@ -257,6 +259,7 @@ class EventReminderTest {
         ArgumentCaptor<String> sent = ArgumentCaptor.forClass(String.class);
         verify(kafka, times(1)).send(eq("event.booking.reminder"), eq(b.getId().toString()), sent.capture());
         assertThat(sent.getValue()).contains("TOMORROW", "Asha Music", vendorUser.toString()).doesNotContain("90000000");
+        assertThat(sent.getValue()).contains("\"advancePaise\":56550,\"depositPaise\":30000");
     }
 
     @Test

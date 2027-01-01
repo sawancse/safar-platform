@@ -174,6 +174,7 @@ public class EventReminderJob {
             if (!paid && due.kind() == EventReminderRules.Kind.REPLY_1) m.put("others", others(b, v));
         }
         m.put("advancePaise", b.getAdvanceAmountPaise() == null ? 0 : b.getAdvanceAmountPaise());
+        m.put("depositPaise", b.getDepositPaise() == null ? 0 : b.getDepositPaise());   // part of advancePaise
         m.put("balancePaise", b.getBalanceAmountPaise() == null ? 0 : b.getBalanceAmountPaise());
         return m;
     }

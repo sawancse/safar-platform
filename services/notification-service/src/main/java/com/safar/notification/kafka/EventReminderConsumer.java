@@ -119,8 +119,8 @@ public class EventReminderConsumer {
             email.send(team, "Close or refund: paid booking " + ref + " is past its date", PlainMail.html(
                     "Booking " + ref + " was for " + n.path("date").asText() + " and is still open, " + days
                     + (days == 1 ? " day" : " days") + " after it should have ended.\n\n"
-                    + (n.path("onlinePayment").asBoolean(false) ? "Advance of " + inr(n, "advancePaise") + " was paid online."
-                            : n.path("cashPayment").asBoolean(false) ? "Advance of " + inr(n, "advancePaise") + " was paid in cash."
+                    + (n.path("onlinePayment").asBoolean(false) ? advance(n, "Advance of ") + " was paid online."
+                            : n.path("cashPayment").asBoolean(false) ? advance(n, "Advance of ") + " was paid in cash."
                             : "It is marked as advance paid, but has no online payment ID. Check whether the money was received.")
                     + (balance > 0 ? " Balance of " + inr(n, "balancePaise") + " is not recorded as paid." : "")
                     + "\n\nIf the job was done, mark it completed. If not, cancel it and check the refund. "
@@ -157,7 +157,7 @@ public class EventReminderConsumer {
         return switch (n.path("kind").asText()) {
             case "REPLY_1" -> waiting(n, ref, vendor, date);
             case "ADVANCE_1", "ADVANCE_2" -> new Text("Pay the advance to confirm " + ref, "Your booking " + ref + " with "
-                    + vendor + " is waiting. Pay " + inr(n, "advancePaise") + " to confirm"
+                    + vendor + " is waiting. Pay " + advance(n, "") + " to confirm"
                     + (date.isEmpty() ? "." : " " + date + "."));
             case "VISIT" -> new Text("Site visit tomorrow", vendor + " is visiting tomorrow" + at(n) + " for " + ref + ".");
             case "TOMORROW" -> new Text("Your booking is tomorrow", vendor + " is coming tomorrow" + at(n) + " for " + ref
@@ -237,7 +237,19 @@ public class EventReminderConsumer {
         return t.isBlank() ? "" : " at " + t;
     }
 
+    /** What is charged first; a refundable deposit in it is named apart, as it isn't part of the price. */
+    private static String advance(JsonNode n, String label) {
+        long all = n.path("advancePaise").asLong(0), deposit = n.path("depositPaise").asLong(0);
+        return deposit <= 0 || deposit > all ? label + inr(all)
+                : inr(all) + " (" + inr(all - deposit) + " advance + " + inr(deposit) + " refundable deposit)";
+    }
+
     private static String inr(JsonNode n, String field) {
-        return "\u20B9" + String.format("%,d", n.path(field).asLong(0) / 100);
+        return inr(n.path(field).asLong(0));
+    }
+
+    /** With paise when there are any, like the booking emails. */
+    private static String inr(long paise) {
+        return "\u20B9" + (paise % 100 == 0 ? String.format("%,d", paise / 100) : String.format("%,.2f", paise / 100.0));
     }
 }

@@ -114,6 +114,7 @@ public class OverduePaidBookingJob {
         m.put("onlinePayment", advance);
         m.put("cashPayment", b.getAdvanceCashAt() != null);
         m.put("advancePaise", b.getAdvanceAmountPaise() == null ? 0 : b.getAdvanceAmountPaise());
+        m.put("depositPaise", b.getDepositPaise() == null ? 0 : b.getDepositPaise());   // part of advancePaise
         m.put("balancePaise", b.getBalancePaidAt() != null || b.getBalanceAmountPaise() == null ? 0 : b.getBalanceAmountPaise());
         return m;
     }

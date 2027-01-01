@@ -64,4 +64,15 @@ class OverduePaidBookingJobTest {
         verify(events, never()).save(any());
         assertThat(b.getStatus()).isEqualTo(EventBookingStatus.ADVANCE_PAID);
     }
+
+    @Test
+    void theRefundableDepositIsSentAlong() {
+        EventBooking b = booking("2026-12-10", "09:00", 4, null);
+        b.setAdvanceAmountPaise(56550L);
+        b.setDepositPaise(30000L);
+        when(events.findByStatusInAndEventDateBefore(any(), any())).thenReturn(List.of(b));
+        when(reminders.claim(any(), any(), any())).thenReturn(1);
+        job.run(ZonedDateTime.parse("2026-12-11T08:00:00+05:30"));
+        verify(kafka).send(any(), any(), contains("\"advancePaise\":56550,\"depositPaise\":30000"));
+    }
 }
