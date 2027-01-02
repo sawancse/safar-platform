@@ -609,6 +609,17 @@ public class EventBookingService {
         return saved;
     }
 
+    /** Closes a job that is done. Empty when it was already closed or cancelled. The caller tells the customer. */
+    @Transactional
+    public java.util.Optional<EventBooking> finish(UUID eventId) {
+        if (eventRepo.finish(eventId, OffsetDateTime.now()) == 0) return java.util.Optional.empty();
+        EventBooking event = eventRepo.findById(eventId).orElseThrow();
+        if (event.getChefId() != null) {   // same count as completeEvent
+            chefProfileRepo.findById(event.getChefId()).ifPresent(c -> c.setTotalBookings((c.getTotalBookings() == null ? 0 : c.getTotalBookings()) + 1));
+        }
+        return java.util.Optional.of(event);
+    }
+
     @Transactional
     public EventBooking cancelEvent(UUID userId, UUID eventId, String reason) {
         EventBooking event = eventRepo.findById(eventId)

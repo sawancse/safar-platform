@@ -119,7 +119,10 @@ class CookHomeJobsTest {
 
         links.start(row.getJobToken(), b.getStartJobOtp());
         assertThat(b.getStatus()).isEqualTo(ChefBookingStatus.IN_PROGRESS);
-        service.completeBooking(sunita.getUserId(), b.getId());
+        new JobCompletion(links, null, service, events).finish(row.getJobToken());
+        assertThat(b.getStatus()).isEqualTo(ChefBookingStatus.COMPLETED);
+        assertThat(sunita.getTotalBookings()).isEqualTo(1);
+        verify(kafka).send(eq("chef.booking.completed"), anyString(), anyString());
         assertThat(row.getStatus()).isEqualTo(VendorAssignmentStatus.DELIVERED);
         assertThat(row.getPayoutStatus()).isEqualTo("PENDING");
     }

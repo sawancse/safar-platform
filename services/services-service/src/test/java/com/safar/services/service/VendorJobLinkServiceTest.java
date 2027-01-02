@@ -238,6 +238,29 @@ class VendorJobLinkServiceTest {
     }
 
     @Test
+    void onlyAStartedJobCanBeFinished() {
+        assertThat(service.view(TOKEN).canFinish()).isFalse();
+        refused(HttpStatus.CONFLICT, () -> service.finishable(TOKEN));
+        b.setStatus(EventBookingStatus.IN_PROGRESS);
+        assertThat(service.view(TOKEN).canFinish()).isTrue();
+        assertThat(service.finishable(TOKEN)).isEqualTo(new VendorJobLinkService.Finishable(bookingId, false));
+        b.setDepositPaise(30_000L);   // closes by itself after the return
+        refused(HttpStatus.CONFLICT, () -> service.finishable(TOKEN));
+        b.setDepositPaise(0L);
+        b.setMenuDescription("{\"partnerQuote\":true}");   // driver without the final bill
+        refused(HttpStatus.CONFLICT, () -> service.finishable(TOKEN));
+        b.setMenuDescription(null);
+        b.setEventType("MONTHLY_COOK");
+        refused(HttpStatus.CONFLICT, () -> service.finishable(TOKEN));
+        assertThat(VendorJobLinkService.canFinish(b, b.getEventDate().plusDays(27))).isTrue();
+        b.setStatus(EventBookingStatus.COMPLETED);
+        refused(HttpStatus.NOT_FOUND, () -> service.finishable(TOKEN));
+        a.setStatus(VendorAssignmentStatus.CANCELLED);
+        b.setStatus(EventBookingStatus.IN_PROGRESS);
+        refused(HttpStatus.NOT_FOUND, () -> service.finishable(TOKEN));
+    }
+
+    @Test
     void ourTeamCanConfirmOnlyAJobThatWaitsForAnAnswer() {
         var assign = new EventBookingVendorService(assignments, vendors, bookings, mock(PartnerVendorService.class),
                 told, mock(ServiceListingRepository.class), mock(VendorRewardService.class), service, homeJobs, mock(VendorCommission.class));

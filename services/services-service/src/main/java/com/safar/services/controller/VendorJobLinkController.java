@@ -1,5 +1,6 @@
 package com.safar.services.controller;
 
+import com.safar.services.service.JobCompletion;
 import com.safar.services.service.RentalCheckService;
 import com.safar.services.service.RentalCheckService.RentalView;
 import com.safar.services.service.RentalCheckService.Side;
@@ -25,6 +26,7 @@ public class VendorJobLinkController {
 
     private final VendorJobLinkService jobs;
     private final RentalCheckService rentals;
+    private final JobCompletion completion;
 
     public record LocationRequest(double lat, double lng) {}
     public record StartRequest(String code) {}
@@ -54,6 +56,12 @@ public class VendorJobLinkController {
     @PostMapping("/start")
     public ResponseEntity<JobView> start(@PathVariable String token, @RequestBody StartRequest req) {
         return ok(jobs.start(token, req.code()));
+    }
+
+    @PostMapping("/finish")
+    public ResponseEntity<Map<String, Boolean>> finish(@PathVariable String token) {
+        completion.finish(token);
+        return ResponseEntity.ok(Map.of("finished", true));
     }
 
     // ── Rented items: photos and return ───────────────────────

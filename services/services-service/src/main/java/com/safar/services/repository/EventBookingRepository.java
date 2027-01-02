@@ -138,6 +138,30 @@ public interface EventBookingRepository extends JpaRepository<EventBooking, UUID
     @Query("update EventBooking e set e.depositStatus = :to where e.id = :id and e.depositStatus = :from")
     int moveDeposit(UUID id, String from, String to);
 
+    /** 1 for the one caller that closes the job; 0 when it was already closed or cancelled. */
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+        update EventBooking e set e.status = com.safar.services.entity.enums.EventBookingStatus.COMPLETED, e.completedAt = :now, e.updatedAt = :now
+        where e.id = :id and e.status in (com.safar.services.entity.enums.EventBookingStatus.ADVANCE_PAID,
+                                          com.safar.services.entity.enums.EventBookingStatus.IN_PROGRESS)
+        """)
+    int finish(UUID id, java.time.OffsetDateTime now);
+
+    /**
+     * Open rentals with nothing left to do: the vendor recorded the return, any damage claim is settled and the
+     * balance is paid. Not those whose deposit went back only because the vendor never answered.
+     */
+    @Query("""
+        select e.id from EventBooking e
+        where e.status in (com.safar.services.entity.enums.EventBookingStatus.ADVANCE_PAID,
+                           com.safar.services.entity.enums.EventBookingStatus.IN_PROGRESS)
+          and e.depositPaise > 0 and e.depositReturnedAt is not null
+          and e.depositStatus in ('REFUND_REQUESTED', 'REFUND_FAILED', 'REFUNDED', 'KEPT')
+          and (e.balancePaidAt is not null or coalesce(e.balanceAmountPaise, 0) = 0)
+          and (e.depositKeptReason is null or e.depositKeptReason not like concat(:autoRefund, '%'))
+        """)
+    List<UUID> findFinishedRentals(String autoRefund);
+
     /** Payment reconciler: CONFIRMED awaiting the advance, or advance paid with a balance still due. */
     @Query("""
         SELECT e FROM EventBooking e

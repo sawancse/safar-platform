@@ -33,6 +33,8 @@ public class CookHomeJobs {
 
     private static final SecureRandom RANDOM = new SecureRandom();
     static final int MONTH_HOURS = 30 * 24;
+    /** A one-month booking can be closed from this many days after its first day. */
+    static final int MONTH_DONE_AFTER_DAYS = 27;
 
     private final ChefBookingRepository bookings;
     private final ChefProfileRepository cooks;

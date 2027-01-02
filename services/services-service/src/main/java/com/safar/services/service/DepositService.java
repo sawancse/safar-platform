@@ -59,6 +59,8 @@ public class DepositService {
     static final String TYPE_REFUND = "DEPOSIT_REFUND";
     static final String TYPE_ADJUST = "DEPOSIT_ADJUSTMENT";
     static final int MAX_AUTO_ATTEMPTS = 3;
+    /** Start of the note when nobody confirmed the return; such a rental is not closed by itself. */
+    static final String AUTO_REFUND_NOTE = "Refunded automatically";
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -257,7 +259,7 @@ public class DepositService {
                             && b.getStatus() != EventBookingStatus.COMPLETED) continue;
                     LocalDate end = rentalEnd(b);
                     if (end != null && today.isAfter(end.plusDays(autoRefundDays))) {
-                        settle(b, 0, null, null, "Refunded automatically: no problem reported within "
+                        settle(b, 0, null, null, AUTO_REFUND_NOTE + ": no problem reported within "
                                 + autoRefundDays + " days of the rental ending");
                         log.info("Deposit for {} refunded automatically (rental ended {})", b.getBookingRef(), end);
                     }

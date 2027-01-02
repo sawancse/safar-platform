@@ -413,11 +413,25 @@ public class ChefBookingService {
         if (!chef.getId().equals(booking.getChefId())) {
             throw new IllegalArgumentException("Not authorized to complete this booking");
         }
+        return complete(booking, chef);
+    }
+
+    /** The cook closes the job on the job link, which has already been checked. */
+    @Transactional
+    public ChefBooking completeFromJobLink(UUID bookingId) {
+        ChefBooking booking = bookingRepo.findById(bookingId)
+                .orElseThrow(() -> new IllegalArgumentException("Booking not found"));
+        ChefProfile chef = chefProfileRepo.findById(booking.getChefId())
+                .orElseThrow(() -> new IllegalArgumentException("Chef profile not found"));
+        return complete(booking, chef);
+    }
+
+    private ChefBooking complete(ChefBooking booking, ChefProfile chef) {
         if (booking.getStatus() != ChefBookingStatus.CONFIRMED && booking.getStatus() != ChefBookingStatus.IN_PROGRESS) {
             throw new IllegalArgumentException("Booking must be CONFIRMED or IN_PROGRESS to complete");
         }
         if (booking.getServiceType() == ServiceType.MONTHLY && booking.getServiceDate() != null
-                && LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).isBefore(booking.getServiceDate().plusDays(27))) {
+                && LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).isBefore(booking.getServiceDate().plusDays(CookHomeJobs.MONTH_DONE_AFTER_DAYS))) {
             throw new IllegalArgumentException("The month is not over yet. If it ended early, please call BhramanKaro");
         }
 
@@ -429,7 +443,7 @@ public class ChefBookingService {
         chefProfileRepo.save(chef);
 
         ChefBooking saved = bookingRepo.save(booking);
-        log.info("Chef booking completed: {}", bookingId);
+        log.info("Chef booking completed: {}", saved.getId());
         cookVendors.homeDone(saved);
         homeJobs.send("chef.booking.completed", saved);
         return saved;

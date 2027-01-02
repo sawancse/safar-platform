@@ -65,7 +65,7 @@ public class VendorJobLinkService {
                           String customerName, String customerPhone, String address, String city, String pincode,
                           String specialRequests, Long payoutPaise, boolean started, boolean canStart,
                           boolean canShare, OffsetDateTime shareFrom, OffsetDateTime locationUpdatedAt, boolean rental,
-                          boolean accepted, boolean canAnswer) {}
+                          boolean accepted, boolean canAnswer, boolean canFinish) {}
 
     /** Carries its own status, so the page can show the reason. */
     public static class JobLinkException extends RuntimeException {
@@ -220,6 +220,19 @@ public class VendorJobLinkService {
         return b.getId();
     }
 
+    /** A job the vendor may close with this link. {@code home}: a cook-at-home booking. */
+    public record Finishable(UUID bookingId, boolean home) {}
+
+    /** "The job is done": checks the link. {@link JobCompletion} closes the booking. */
+    @Transactional(readOnly = true)
+    public Finishable finishable(String token) {
+        Job job = open(token);
+        if (!canFinish(job.booking(), LocalDate.now(INDIA))) {
+            throw new JobLinkException(HttpStatus.CONFLICT, "यह काम अभी बंद नहीं हो सकता। BhramanKaro को कॉल करें। / This job can't be closed yet. Please call BhramanKaro.");
+        }
+        return new Finishable(job.booking().getId(), job.home());
+    }
+
     // ── Rules ─────────────────────────────────────────────────
 
     private Job open(String token) {
@@ -255,6 +268,15 @@ public class VendorJobLinkService {
                 && (b.getEventDate() == null || !b.getEventDate().isBefore(today));
     }
 
+    /** Only a started job. A rental with a deposit closes by itself after the return; a driver first enters the final bill. */
+    static boolean canFinish(EventBooking b, LocalDate today) {
+        return b.getStatus() == EventBookingStatus.IN_PROGRESS
+                && DepositService.depositOf(b) == 0
+                && !DriverBookingService.needsSettlement(b.getMenuDescription())
+                && !("MONTHLY_COOK".equals(b.getEventType()) && b.getEventDate() != null
+                     && today.isBefore(b.getEventDate().plusDays(CookHomeJobs.MONTH_DONE_AFTER_DAYS)));
+    }
+
     static boolean canShare(EventBooking b, ZonedDateTime now) {
         boolean live = b.getStatus() == EventBookingStatus.CONFIRMED || b.getStatus() == EventBookingStatus.ADVANCE_PAID
                 || b.getStatus() == EventBookingStatus.IN_PROGRESS;
@@ -285,6 +307,7 @@ public class VendorJobLinkService {
                 b.getJobStartedAt() != null, canStart(b, ZonedDateTime.now(INDIA)), canShare(b, ZonedDateTime.now(INDIA)),
                 b.getEventDate() == null ? null : startOf(b).minusHours(SHARE_HOURS_BEFORE).toOffsetDateTime(),
                 b.getLocationUpdatedAt(), RentalCheckService.isRental(b),
-                job.assignment().getStatus() == VendorAssignmentStatus.CONFIRMED, canAnswer(job, LocalDate.now(INDIA)));
+                job.assignment().getStatus() == VendorAssignmentStatus.CONFIRMED, canAnswer(job, LocalDate.now(INDIA)),
+                canFinish(job.booking(), LocalDate.now(INDIA)));
     }
 }

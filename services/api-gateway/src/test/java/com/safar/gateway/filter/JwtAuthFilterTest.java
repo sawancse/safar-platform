@@ -269,14 +269,15 @@ class JwtAuthFilterTest {
         java.util.List<String> reached = new java.util.ArrayList<>();
         for (var req : java.util.List.of(MockServerHttpRequest.get(job), MockServerHttpRequest.post(job + "/location"),
                 MockServerHttpRequest.post(job + "/start"), MockServerHttpRequest.post(job + "/accept"),
-                MockServerHttpRequest.post(job + "/decline"), MockServerHttpRequest.get(job + "/accept"), MockServerHttpRequest.post(job),
+                MockServerHttpRequest.post(job + "/decline"), MockServerHttpRequest.post(job + "/finish"),
+                MockServerHttpRequest.get(job + "/finish"), MockServerHttpRequest.get(job + "/accept"), MockServerHttpRequest.post(job),
                 MockServerHttpRequest.get(job + "/location"), MockServerHttpRequest.post(job + "/other"),
                 MockServerHttpRequest.post("/api/v1/chef-events/" + USER_ID + "/vendor/" + USER_ID + "/job-link"))) {
             MockServerWebExchange ex = MockServerWebExchange.from(req.build());
             filter.filter(ex, e -> { reached.add(e.getRequest().getMethod() + " " + e.getRequest().getPath().value()); return Mono.empty(); }).block();
         }
         assertThat(reached).containsExactly("GET " + job, "POST " + job + "/location", "POST " + job + "/start",
-                "POST " + job + "/accept", "POST " + job + "/decline");
+                "POST " + job + "/accept", "POST " + job + "/decline", "POST " + job + "/finish");
         assertThat(RequestLoggingFilter.hideSecret(job + "/start")).isEqualTo("/api/v1/services/jobs/***/start");
         assertThat(RequestLoggingFilter.hideSecret("/api/v1/services/listings/x")).isEqualTo("/api/v1/services/listings/x");
     }
