@@ -768,7 +768,7 @@ export default function CooksPage({ section }: { section: 'bookings' | 'cooks' }
           </>
         );
       })()}
-      <Tooltip title="Print"><Button size="small" icon={<PrinterOutlined />} onClick={() => printEvent(r, chefMap[r.chefId])} /></Tooltip>
+      <Tooltip title="Print"><Button size="small" icon={<PrinterOutlined />} onClick={() => printEvent(r, chefMap[r.chefId], vendorByBookingId[r.id])} /></Tooltip>
     </Space>
   );
 
@@ -1344,7 +1344,7 @@ ${b.razorpayPaymentId ? `<tr><td class="label">Razorpay ID</td><td class="val" s
   if (w) { w.document.write(html); w.document.close(); }
 }
 
-function printEvent(e: any, chef: any) {
+function printEvent(e: any, chef: any, vendor?: any) {
   const addr = [e.venueAddress, e.locality, e.city, e.pincode].filter(Boolean).join(', ');
   const { tags } = parseMenuDesc(e.menuDescription);
   const html = `<!DOCTYPE html><html><head><title>Event ${e.bookingRef}</title>
@@ -1360,10 +1360,10 @@ table{width:100%;border-collapse:collapse}td{padding:6px 12px;border-bottom:1px 
 <div><h1>BhramanKaro Cooks</h1><p style="margin:4px 0;color:#888">Event Booking Details</p></div>
 <div style="text-align:right"><p style="font-family:monospace;font-size:16px;font-weight:700">${e.bookingRef}</p>
 <span style="background:${e.status === 'CONFIRMED' ? '#1890ff' : e.status === 'COMPLETED' ? '#52c41a' : '#faad14'};color:#fff;padding:2px 10px;border-radius:12px;font-size:12px">${e.status}</span></div></div>
-<h2>Cook Details</h2><div class="section"><table>
-<tr><td class="label">Cook Name</td><td class="val">${e.chefName || 'Unassigned'}</td></tr>
-<tr><td class="label">Cook Phone</td><td class="val">${chef?.phone || '—'}</td></tr>
-<tr><td class="label">Cook Email</td><td class="val">${chef?.email || '—'}</td></tr>
+<h2>Vendor Details</h2><div class="section"><table>
+<tr><td class="label">Name</td><td class="val">${vendor?.vendorBusinessName || e.chefName || 'Unassigned'}</td></tr>
+<tr><td class="label">Phone</td><td class="val">${(vendor ? vendor.vendorPhone : chef?.phone) || '—'}</td></tr>
+<tr><td class="label">Email</td><td class="val">${(vendor ? vendor.vendorEmail : chef?.email) || '—'}</td></tr>
 </table></div>
 <h2>Customer Details</h2><div class="section"><table>
 <tr><td class="label">Customer Name</td><td class="val">${e.customerName || '—'}</td></tr>

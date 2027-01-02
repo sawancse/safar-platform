@@ -2,10 +2,14 @@ package com.safar.services.service;
 
 import com.safar.services.entity.ChefBooking;
 import com.safar.services.entity.EventBooking;
+import com.safar.services.entity.PartnerVendor;
 import com.safar.services.entity.enums.ChefBookingStatus;
 import com.safar.services.entity.enums.EventBookingStatus;
+import com.safar.services.entity.enums.VendorAssignmentStatus;
 import com.safar.services.repository.ChefBookingRepository;
 import com.safar.services.repository.EventBookingRepository;
+import com.safar.services.repository.EventBookingVendorRepository;
+import com.safar.services.repository.PartnerVendorRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -25,6 +29,8 @@ public class InvoiceService {
 
     private final ChefBookingRepository bookingRepo;
     private final EventBookingRepository eventRepo;
+    private final EventBookingVendorRepository assignments;
+    private final PartnerVendorRepository vendors;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     /** Our GST number, the same setting as on stay invoices. Blank: the bill has no GSTIN line. */
@@ -83,6 +89,13 @@ public class InvoiceService {
         return invoice;
     }
 
+    /** A vendor given the job by our team is only on the assignment; the booking itself names just a cook or a vendor's own page. */
+    private String providerName(EventBooking e) {
+        return assignments.findFirstByEventBookingIdAndStatusNot(e.getId(), VendorAssignmentStatus.CANCELLED)
+                .flatMap(a -> vendors.findById(a.getVendorId())).map(PartnerVendor::getBusinessName)
+                .filter(n -> !n.isBlank()).orElse(e.getChefName());
+    }
+
     @Transactional
     public Map<String, Object> generateEventInvoice(UUID eventId) {
         EventBooking e = eventRepo.findById(eventId)
@@ -103,7 +116,7 @@ public class InvoiceService {
         invoice.put("type", "EVENT_BOOKING");
         invoice.put("bookingRef", e.getBookingRef());
         invoice.put("customerName", e.getCustomerName());
-        invoice.put("chefName", e.getChefName());
+        invoice.put("chefName", providerName(e));
         invoice.put("eventType", e.getEventType());
         invoice.put("eventDate", e.getEventDate() != null ? e.getEventDate().toString() : "");
         invoice.put("eventTime", e.getEventTime());
